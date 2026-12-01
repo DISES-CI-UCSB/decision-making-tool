@@ -17,6 +17,7 @@ import {
   type TestAccount,
   type TestAccountFactory,
 } from '../../../../support/downloads/test-accounts.ts';
+import { serviceConfig } from '../../../../support/downloads/service-config.ts';
 import { totpCode } from '../../../../support/downloads/totp.ts';
 import { observeLiveReadiness } from '../../../../support/network/live-readiness.ts';
 import { narrateCatalogTest } from '../../../../support/reporting/test-narration.ts';
@@ -91,7 +92,7 @@ test.describe('FBT-016', () => {
           const nextSteps = notice.getByRole('listitem');
           await expect(nextSteps.filter({ hasText: /Set up your authenticator again/ })).toHaveCount(1);
           await expect(nextSteps.filter({ hasText: /Set up your authenticator again/ })).toContainText(/email/);
-          await expect(nextSteps.filter({ hasText: /IT team/ })).toContainText('dises-decision-making-tool.firebaseapp.com');
+          await expect(nextSteps.filter({ hasText: /IT team/ })).toContainText(serviceConfig.firebaseWebConfig.authDomain);
           await expect(nextSteps.filter({ hasText: /DISES administrator/ })).toHaveCount(1);
         });
 

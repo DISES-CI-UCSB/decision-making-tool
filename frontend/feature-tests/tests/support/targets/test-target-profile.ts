@@ -237,10 +237,12 @@ export function resolveTestTarget(options: ResolveTestTargetOptions = {}): Resol
       env.DMT_TEST_PUBLIC_BLOB_HOST ?? `${bucketOrigin}/${profile.publicBucket}`,
     ),
     catalogReleaseIndexUrl: env.DMT_TEST_CATALOG_RELEASE_INDEX_URL ?? profile.catalogReleaseIndexUrl,
+    // Test-only: these change the Firebase project the tests' own clients use (throwaway users, Firestore
+    // records). They never change the web app's build, which keeps its configured Firebase project.
     firebaseWebConfig: {
       apiKey: env.DMT_TEST_FIREBASE_API_KEY ?? profile.currentFirebase.apiKey,
-      authDomain: profile.currentFirebase.authDomain,
-      projectId: profile.currentFirebase.projectId,
+      authDomain: env.DMT_TEST_FIREBASE_AUTH_DOMAIN ?? profile.currentFirebase.authDomain,
+      projectId: env.DMT_TEST_FIREBASE_PROJECT_ID ?? profile.currentFirebase.projectId,
     },
     expectedFirebaseProjectId: profile.expectedFirebaseProjectId,
     firebaseNote: profile.firebaseNote ?? null,
