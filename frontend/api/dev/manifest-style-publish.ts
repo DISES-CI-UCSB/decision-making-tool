@@ -7,7 +7,6 @@ const FIREBASE_PROJECT_ID_ENV_VAR = 'FIREBASE_PROJECT_ID';
 const FIREBASE_SERVICE_ACCOUNT_JSON_ENV_VAR = 'FIREBASE_SERVICE_ACCOUNT_JSON';
 const FIREBASE_CLIENT_EMAIL_ENV_VAR = 'FIREBASE_CLIENT_EMAIL';
 const FIREBASE_PRIVATE_KEY_ENV_VAR = 'FIREBASE_PRIVATE_KEY';
-const DEFAULT_FIREBASE_PROJECT_ID = 'dises-decision-making-tool';
 const FIRESTORE_COLLECTION = 'manifestStyleRequests';
 const TARGET_PATH = RUNTIME_MANIFEST_BLOB_PATHNAME;
 const ARCHIVE_PREFIX = 'manifest/archive/';
@@ -409,7 +408,10 @@ function getFirebaseAdminApp(appModule: FirebaseAdminAppModule): FirebaseAdminAp
     return existingApp;
   }
 
-  const projectId = process.env[FIREBASE_PROJECT_ID_ENV_VAR] ?? DEFAULT_FIREBASE_PROJECT_ID;
+  const projectId = process.env[FIREBASE_PROJECT_ID_ENV_VAR]?.trim();
+  if (!projectId) {
+    throw new HttpError(500, `${FIREBASE_PROJECT_ID_ENV_VAR} is not configured.`);
+  }
   const serviceAccountJson = process.env[FIREBASE_SERVICE_ACCOUNT_JSON_ENV_VAR]?.trim();
   if (serviceAccountJson) {
     let serviceAccount: Record<string, unknown>;
