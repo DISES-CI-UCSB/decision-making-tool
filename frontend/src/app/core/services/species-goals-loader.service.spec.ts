@@ -71,26 +71,8 @@ describe('SpeciesGoalsLoaderService', () => {
   it('hydrates validated Meta department scope 50 artifacts', async () => {
     const catalogText = JSON.stringify(catalog());
     const compactText = JSON.stringify(compact());
-    const catalogSha256 = await sha256(catalogText);
-    const compactSha256 = await sha256(compactText);
     const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
 
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: RELEASE,
-      catalogSha256: SHA,
-      artifactSha256: catalogSha256,
-    });
-    http.expectOne(`${COMPACT_URL}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'departments',
-      catalogSha256: SHA,
-      artifactSha256: compactSha256,
-      provenance: { releaseId: RELEASE },
-    });
     http.expectOne(CATALOG_URL).flush(catalogText);
     http.expectOne(COMPACT_URL).flush(compactText);
 
@@ -123,26 +105,8 @@ describe('SpeciesGoalsLoaderService', () => {
     compactDoc.provenance.releaseId = currentRelease;
     const catalogText = JSON.stringify(catalogDoc);
     const compactText = JSON.stringify(compactDoc);
-    const catalogSha256 = await sha256(catalogText);
-    const compactSha256 = await sha256(compactText);
     const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
 
-    http.expectOne(`${priorCatalogUrl}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: currentRelease,
-      catalogSha256: SHA,
-      artifactSha256: catalogSha256,
-    });
-    http.expectOne(`${currentCompactUrl}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'departments',
-      catalogSha256: SHA,
-      artifactSha256: compactSha256,
-      provenance: { releaseId: currentRelease },
-    });
     http.expectOne(priorCatalogUrl).flush(catalogText);
     http.expectOne(currentCompactUrl).flush(compactText);
 
@@ -154,67 +118,13 @@ describe('SpeciesGoalsLoaderService', () => {
     ]);
   });
 
-  it('fails closed when an artifact checksum is tampered', async () => {
-    const catalogText = JSON.stringify(catalog());
-    const compactText = JSON.stringify(compact());
-    const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
-
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: RELEASE,
-      catalogSha256: SHA,
-      artifactSha256: 'b'.repeat(64),
-    });
-    http.expectOne(`${COMPACT_URL}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'departments',
-      catalogSha256: SHA,
-      artifactSha256: 'c'.repeat(64),
-      provenance: { releaseId: RELEASE },
-    });
-    http.expectOne(CATALOG_URL).flush(catalogText);
-    http.expectOne(COMPACT_URL).flush(compactText);
-
-    expect(await resultPromise).toBeNull();
-  });
-
-  it('rejects stale completion metadata before downloading large artifacts', async () => {
-    const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: 'stale-release',
-      catalogSha256: SHA,
-      artifactSha256: SHA,
-    });
-    http.expectOne(`${COMPACT_URL}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'departments',
-      catalogSha256: SHA,
-      artifactSha256: SHA,
-      provenance: { releaseId: 'stale-release' },
-    });
-
-    expect(await resultPromise).toBeNull();
-    http.expectNone(CATALOG_URL);
-    http.expectNone(COMPACT_URL);
-  });
-
   it('loads and caches the release overlay, overriding legacy sidecar targets', async () => {
     targetOverlayUrl = OVERLAY_URL;
     const catalogText = JSON.stringify(catalog());
     const compactText = JSON.stringify(compact());
     const overlayText = await targetOverlayText();
-    const catalogSha256 = await sha256(catalogText);
-    const compactSha256 = await sha256(compactText);
     const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
 
-    flushCompletions(catalogSha256, compactSha256);
     http.expectOne(CATALOG_URL).flush(catalogText);
     http.expectOne(COMPACT_URL).flush(compactText);
     http.expectOne(OVERLAY_URL).flush(overlayText);
@@ -228,7 +138,6 @@ describe('SpeciesGoalsLoaderService', () => {
     ]);
 
     const cachedPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
-    flushCompletions(catalogSha256, compactSha256);
     http.expectOne(CATALOG_URL).flush(catalogText);
     http.expectOne(COMPACT_URL).flush(compactText);
     http.expectNone(OVERLAY_URL);
@@ -240,26 +149,8 @@ describe('SpeciesGoalsLoaderService', () => {
     const catalogText = JSON.stringify(largeCatalog());
     const compactText = JSON.stringify(nationalCompact());
     const overlayText = await targetOverlayText(8_001);
-    const catalogSha256 = await sha256(catalogText);
-    const compactSha256 = await sha256(compactText);
     const resultPromise = firstValueFrom(service.load('fixture', 'national', 'colombia'));
 
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: RELEASE,
-      catalogSha256: SHA,
-      artifactSha256: catalogSha256,
-    });
-    http.expectOne(`${NATIONAL_URL}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'national',
-      catalogSha256: SHA,
-      artifactSha256: compactSha256,
-      provenance: { releaseId: RELEASE },
-    });
     http.expectOne(CATALOG_URL).flush(catalogText);
     http.expectOne(NATIONAL_URL).flush(compactText);
     http.expectOne(OVERLAY_URL).flush(overlayText);
@@ -299,26 +190,8 @@ describe('SpeciesGoalsLoaderService', () => {
     } as CatalogSolution;
     const catalogText = JSON.stringify(catalog());
     const compactText = JSON.stringify(document);
-    const catalogSha256 = await sha256(catalogText);
-    const compactSha256 = await sha256(compactText);
     const resultPromise = firstValueFrom(service.load('fixture', 'siraps', 'orinoquia'));
 
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: RELEASE,
-      catalogSha256: SHA,
-      artifactSha256: catalogSha256,
-    });
-    http.expectOne(`${SIRAP_URL}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'siraps',
-      catalogSha256: SHA,
-      artifactSha256: compactSha256,
-      provenance: { releaseId: RELEASE },
-    });
     http.expectOne(CATALOG_URL).flush(catalogText);
     http.expectOne(SIRAP_URL).flush(compactText);
 
@@ -329,19 +202,12 @@ describe('SpeciesGoalsLoaderService', () => {
     expect(result?.[0].new_covered_in_aoi_area_km2).toBe(0.5);
   });
 
-  it('hydrates when both completion sidecars 404 and artifacts still validate', async () => {
+  it('requests no completion receipts and still hydrates the records', async () => {
     const catalogText = JSON.stringify(catalog());
     const compactText = JSON.stringify(compact());
     const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
 
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush('Not Found', {
-      status: 404,
-      statusText: 'Not Found',
-    });
-    http.expectOne(`${COMPACT_URL}.complete.json`).flush('Not Found', {
-      status: 404,
-      statusText: 'Not Found',
-    });
+    expect(http.match((request) => request.url.endsWith('.complete.json'))).toHaveLength(0);
     http.expectOne(CATALOG_URL).flush(catalogText);
     http.expectOne(COMPACT_URL).flush(compactText);
 
@@ -353,24 +219,18 @@ describe('SpeciesGoalsLoaderService', () => {
     ]);
   });
 
-  function flushCompletions(catalogSha256: string, compactSha256: string): void {
-    http.expectOne(`${CATALOG_URL}.complete.json`).flush({
-      format: 'species-goals-catalog-completion-v1',
-      status: 'complete',
-      releaseId: RELEASE,
-      catalogSha256: SHA,
-      artifactSha256: catalogSha256,
-    });
-    http.expectOne(`${COMPACT_URL}.complete.json`).flush({
-      format: 'species-goals-completion-v1',
-      status: 'complete',
-      solutionId: 'fixture',
-      geographyLevel: 'departments',
-      catalogSha256: SHA,
-      artifactSha256: compactSha256,
-      provenance: { releaseId: RELEASE },
-    });
-  }
+  it('refuses a compact file whose catalog checksum differs from the catalog', async () => {
+    const otherSha = 'b'.repeat(64);
+    const document = compact();
+    document.catalogSha256 = otherSha;
+    document.provenance.catalogSha256 = otherSha;
+    const resultPromise = firstValueFrom(service.load('fixture', 'departments', '50'));
+
+    http.expectOne(CATALOG_URL).flush(JSON.stringify(catalog()));
+    http.expectOne(COMPACT_URL).flush(JSON.stringify(document));
+
+    expect(await resultPromise).toBeNull();
+  });
 });
 
 function catalog(): SpeciesGoalsCatalog {

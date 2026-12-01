@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   GeographyLevel,
@@ -14,17 +14,7 @@ import {
   isSpeciesTargetOverlaysDocument,
   selectSpeciesTargetOverlay,
 } from '@core/models';
-import {
-  Observable,
-  catchError,
-  forkJoin,
-  from,
-  map,
-  of,
-  shareReplay,
-  switchMap,
-  throwError,
-} from 'rxjs';
+import { Observable, catchError, forkJoin, from, map, of, shareReplay, switchMap } from 'rxjs';
 
 import { SolutionCatalogService } from './solution-catalog.service';
 
@@ -56,101 +46,34 @@ export class SpeciesGoalsLoaderService {
     }
 
     return forkJoin({
-      catalogCompletion: this.loadOptionalCompletion(`${catalogUrl}.complete.json`),
-      compactCompletion: this.loadOptionalCompletion(`${partitionUrl}.complete.json`),
+      catalogText: this.http.get(catalogUrl, { responseType: 'text' }),
+      compactText: this.http.get(partitionUrl, { responseType: 'text' }),
+      targetOverlay: targetOverlayUrl
+        ? this.loadTargetOverlay(targetOverlayUrl, releaseId, catalogUrl)
+        : of(undefined),
     }).pipe(
-      switchMap(({ catalogCompletion, compactCompletion }) => {
-        const sidecarsMissing = catalogCompletion === null && compactCompletion === null;
+      map(({ catalogText, compactText, targetOverlay }) => {
+        const catalog = JSON.parse(catalogText) as SpeciesGoalsCatalog;
+        const compact = JSON.parse(compactText) as SpeciesGoalsCompactDocument;
         if (
-          !sidecarsMissing &&
-          !isValidCompletionPair(
-            catalogCompletion,
-            compactCompletion,
-            releaseId,
-            solutionId,
-            geographyLevel,
-          )
+          !isSpeciesGoalsCatalog(catalog) ||
+          !isSpeciesGoalsCompactDocument(compact) ||
+          compact.solutionId !== solutionId ||
+          compact.geographyLevel !== geographyLevel ||
+          compact.provenance.releaseId !== releaseId ||
+          (targetOverlay !== undefined &&
+            (targetOverlay.releaseId !== releaseId ||
+              targetOverlay.catalogSha256 !== catalog.catalogSha256))
         ) {
-          throw new Error('Species goals completion metadata failed validation.');
+          throw new Error('Species goals artifacts failed validation.');
         }
-        return forkJoin({
-          catalogText: this.http.get(catalogUrl, { responseType: 'text' }),
-          compactText: this.http.get(partitionUrl, { responseType: 'text' }),
-          targetOverlay: targetOverlayUrl
-            ? this.loadTargetOverlay(targetOverlayUrl, releaseId, catalogUrl)
-            : of(undefined),
-        }).pipe(
-          switchMap(({ catalogText, compactText, targetOverlay }) =>
-            from(Promise.all([sha256Text(catalogText), sha256Text(compactText)])).pipe(
-              map(([catalogArtifactSha256, compactArtifactSha256]) => ({
-                catalog: JSON.parse(catalogText) as SpeciesGoalsCatalog,
-                compact: JSON.parse(compactText) as SpeciesGoalsCompactDocument,
-                targetOverlay,
-                catalogArtifactSha256,
-                compactArtifactSha256,
-                catalogCompletion,
-                compactCompletion,
-              })),
-            ),
-          ),
-        );
+        const targetMap =
+          targetOverlay === undefined
+            ? undefined
+            : selectSpeciesTargetOverlay(targetOverlay, solutionId);
+        return hydrateSpeciesGoals(catalog, compact, scopeId, targetMap);
       }),
-      map(
-        ({
-          catalog,
-          compact,
-          targetOverlay,
-          catalogArtifactSha256,
-          compactArtifactSha256,
-          catalogCompletion,
-          compactCompletion,
-        }) => {
-          const sidecarsMissing = catalogCompletion === null && compactCompletion === null;
-          if (
-            !isSpeciesGoalsCatalog(catalog) ||
-            !isSpeciesGoalsCompactDocument(compact) ||
-            compact.solutionId !== solutionId ||
-            compact.geographyLevel !== geographyLevel ||
-            compact.provenance.releaseId !== releaseId ||
-            (!sidecarsMissing &&
-              (catalogCompletion === null ||
-                compactCompletion === null ||
-                catalogCompletion['format'] !== 'species-goals-catalog-completion-v1' ||
-                catalogCompletion['status'] !== 'complete' ||
-                catalogCompletion['releaseId'] !== releaseId ||
-                catalogCompletion['catalogSha256'] !== catalog.catalogSha256 ||
-                catalogCompletion['artifactSha256'] !== catalogArtifactSha256 ||
-                compactCompletion['format'] !== 'species-goals-completion-v1' ||
-                compactCompletion['status'] !== 'complete' ||
-                compactCompletion['solutionId'] !== solutionId ||
-                compactCompletion['geographyLevel'] !== geographyLevel ||
-                compactCompletion['catalogSha256'] !== catalog.catalogSha256 ||
-                compactCompletion['artifactSha256'] !== compactArtifactSha256)) ||
-            (targetOverlay !== undefined &&
-              (targetOverlay.releaseId !== releaseId ||
-                targetOverlay.catalogSha256 !== catalog.catalogSha256))
-          ) {
-            throw new Error('Species goals artifacts failed validation.');
-          }
-          const targetMap =
-            targetOverlay === undefined
-              ? undefined
-              : selectSpeciesTargetOverlay(targetOverlay, solutionId);
-          return hydrateSpeciesGoals(catalog, compact, scopeId, targetMap);
-        },
-      ),
       catchError(() => of(null)),
-    );
-  }
-
-  private loadOptionalCompletion(url: string): Observable<Record<string, unknown> | null> {
-    return this.http.get<Record<string, unknown>>(url).pipe(
-      catchError((error: unknown) => {
-        if (error instanceof HttpErrorResponse && error.status === 404) {
-          return of(null);
-        }
-        return throwError(() => error);
-      }),
     );
   }
 
@@ -181,36 +104,6 @@ function releaseIdFromUrl(value: string): string | null {
   } catch {
     return null;
   }
-}
-
-function isValidCompletionPair(
-  catalog: Record<string, unknown> | null,
-  compact: Record<string, unknown> | null,
-  releaseId: string,
-  solutionId: string,
-  geographyLevel: GeographyLevel,
-): boolean {
-  if (!catalog || !compact) {
-    return false;
-  }
-  const compactProvenance = compact['provenance'];
-  const sha256Pattern = /^[0-9a-f]{64}$/;
-  return (
-    catalog['format'] === 'species-goals-catalog-completion-v1' &&
-    catalog['status'] === 'complete' &&
-    catalog['releaseId'] === releaseId &&
-    sha256Pattern.test(String(catalog['catalogSha256'])) &&
-    sha256Pattern.test(String(catalog['artifactSha256'])) &&
-    compact['format'] === 'species-goals-completion-v1' &&
-    compact['status'] === 'complete' &&
-    compact['solutionId'] === solutionId &&
-    compact['geographyLevel'] === geographyLevel &&
-    compact['catalogSha256'] === catalog['catalogSha256'] &&
-    sha256Pattern.test(String(compact['artifactSha256'])) &&
-    compactProvenance !== null &&
-    typeof compactProvenance === 'object' &&
-    (compactProvenance as Record<string, unknown>)['releaseId'] === releaseId
-  );
 }
 
 async function sha256Text(value: string): Promise<string> {
