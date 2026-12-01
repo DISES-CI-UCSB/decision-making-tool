@@ -43,6 +43,8 @@ export interface RegionalFileInventory {
   colombiaWide: string[];
   /** Keys that regional records of more than one region reference outside Colombia-wide fields. */
   usedByMoreThanOneRegion: Array<{ objectName: string; sirapIds: string[] }>;
+  /** Keys a national record, or any manifest field outside layers and solutions, references. Sorted. */
+  nationalFiles: string[];
 }
 
 /** Thrown when a manifest host is unreachable, rate limited, or failing (429 or 5xx), so the checks never ran. */
@@ -109,7 +111,8 @@ export async function loadRegionalFileInventory(): Promise<RegionalFileInventory
   const colombiaWide = [...colombiaWideKeys]
     .filter((key) => !regionsByKey.has(key) && !nationalKeys.has(key))
     .sort();
-  return { manifestUrls, files, sharedWithNational, colombiaWide, usedByMoreThanOneRegion };
+  const nationalFiles = [...nationalKeys].sort();
+  return { manifestUrls, files, sharedWithNational, colombiaWide, usedByMoreThanOneRegion, nationalFiles };
 }
 
 /** Turns a manifest string into a bucket object key, or null when it does not point at a stored file. */

@@ -12,6 +12,10 @@
     {
       "id": "FS-300",
       "name": "Account and region access"
+    },
+    {
+      "id": "FS-400",
+      "name": "Deployment migration"
     }
   ],
   "features": [
@@ -89,6 +93,20 @@
       "id": "F-320",
       "featureSetId": "FS-300",
       "name": "What each role sees",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
+      "id": "F-410",
+      "featureSetId": "FS-400",
+      "name": "Files and the Metrics API come from the target's own hosts",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
+      "id": "F-420",
+      "featureSetId": "FS-400",
+      "name": "Sign-in uses the target's own Firebase project",
       "lifecycle": "active",
       "lifecycleChange": null
     }
@@ -779,6 +797,89 @@
       "durationBudgetMs": 180000,
       "fast": false,
       "sourceFile": "tests/features/FS-100-sign-in-and-authenticator-protection/F-110-authenticator-setup/supporting/FST-002.test.ts"
+    },
+    {
+      "id": "FBT-033",
+      "name": "Browsing the map signed out loads every layer, metadata file, and metric from the target's own hosts, and nothing from Vercel or Spatial Lab's VM.",
+      "methodology": "Proves that a signed-out visit to the selected Test Target Profile's site draws data only from hosts that target owns, so nothing still comes from the deployment it replaced (for gtic-test, Vercel and Spatial Lab's VM). Hosts and expectations come only from the profile in test-targets.json chosen with DMT_TEST_TARGET (siteUrl, apiUrl, and networkAllowlist); nothing is hardcoded to one target, and DMT_TEST_APP_URL or DMT_TEST_SERVICE_URL can override the site and API. App opened: the real deployed site in desktop Chromium with a fresh browser profile and no saved sign-in. What it checks: from before the page opens, every request in the browser context, including workers, is recorded and sorted by tests/support/network/target-host-allowlist.ts into target data, approved third party, forbidden, or unknown, whatever status it got, because a 404 from a forbidden host still proves the site is wired to it. The visitor closes the welcome video, switches to English, opens Select scenario, chooses View map for the default national scenario, and displays three national public layers (Ramsar Wetlands, Biosphere Reserves, and Forest Reserves under Law 2 of 1959), each waiting for its GeoJSON file to load and the layer to read as displayed. The visitor then selects the Overview tab and waits for a scenario metrics file to load with 200 or 206, then selects the Area of Interest tab, presses Draw area, draws a small triangle in the middle of the map, and waits until the panel names Custom drawn AOI and a POST to the profile's apiUrl returns 200. It then asserts that no request went to a forbidden host and no request went to an unknown host; approved third parties such as the ArcGIS basemap, fonts, and Firebase are allowed. The attached report lists, per host, the count of 200 and 206 responses first, then every other status, browser error, or unfinished request, with every address stripped of its query string. A readiness step that fails during HTTP 429 or 5xx responses, or a network, DNS, TLS, or graphics failure, is reported inconclusive; the host checks are never downgraded. Real: the deployed site, its published Runtime Catalog, the public file bucket, the target's Metrics API, and the ArcGIS basemap; nothing is mocked. Test-only: nothing; no account signs in. Not checked: signed-in or regional files (FBT-042), the Firebase project the site signs in with (FBT-043), every file in the catalog (FBT-034), that each layer's shapes render, the comparison panel, or requests made after the last step.",
+      "category": "feature-behavior",
+      "owner": "F-410",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 120000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-033.live.spec.ts"
+    },
+    {
+      "id": "FBT-042",
+      "name": "A signed-in regional user's map loads public files from the target's public bucket, regional files through signed links from its private bucket, and metrics from its own API.",
+      "methodology": "Proves that when a regional (SIRAP) user signs in on the selected Test Target Profile's site, the map still uses only that target's hosts: public files from its public bucket, Orinoquía files through signed links from its Private Layer Bucket, and signing requests to its own Metrics API, never Spatial Lab's VM. Hosts and expectations come only from the profile chosen with DMT_TEST_TARGET (siteUrl, apiUrl, privateBucket, and networkAllowlist); nothing is hardcoded to one target. App opened: the real deployed site in desktop Chromium with a fresh browser profile. The deployed production build has no Test Sign-In Hook, so, as in FBT-040, the test signs the account in outside the browser (email and password, then the authenticator's second-factor code, through the Firebase client library), writes that saved Firebase sign-in into the site's own browser storage (IndexedDB database firebaseLocalStorageDb), and reloads until the app shows SIRAP access. What it checks: a throwaway active Orinoquía user (role sirap-user, allowedSirapIds [orinoquia], authenticator enrolled) opens the site in English, chooses SIRAP and SIRAP Orinoquía in Select scenario, then View map, then displays Orinoquía Savannas. From before the page opens, every request in the browser context is recorded and sorted by tests/support/network/target-host-allowlist.ts, whatever its status. It asserts that no request went to a forbidden or unknown host; that at least one Orinoquía file (a path naming Orinoquía, other than a catalog manifest) loaded with 200 or 206 from https://storage.googleapis.com/<privateBucket>/ with an X-Goog-Signature value (or through the site's own /private-files/ proxy carrying that signed link), and that no Orinoquía file was requested any other way; and that the page sent at least one POST to /downloads/signed-url and every one went to the profile's apiUrl. The attached report lists, per host, the count of 200 and 206 responses first, then every other outcome, with every address stripped of its query string, so no signature or token is stored. A readiness step that fails during HTTP 429 or 5xx responses, or a network, DNS, TLS, or graphics failure, is reported inconclusive; the host and signing checks are never downgraded. Real: the deployed site and its Runtime Catalog, Firebase Authentication including the second-factor sign-in, Firestore reads through the deployed rules, the target's Blob URL Signing Service, and the real buckets. Test-only: the Firebase user, created by the Admin SDK with a verified @dmt-test.invalid address so no email is sent, its Firestore users record, the sign-in made outside the browser and written into the site's storage, and codes computed in memory; the user, record, and directory row are deleted afterward. Not checked: the Firebase project the site signs in with (FBT-043), refusals for other users (FBT-041), every regional file (FBT-021), the overview and area-of-interest panels for a regional scenario, or Eje Cafetero layers.",
+      "category": "feature-behavior",
+      "owner": "F-410",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 120000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-042.live.spec.ts"
+    },
+    {
+      "id": "FBT-043",
+      "name": "The site signs people in with the target's own Firebase project.",
+      "methodology": "Proves that the selected Test Target Profile's deployed site is built to sign people in with the Firebase project that target expects, so accounts no longer live in the project of the deployment it replaced. Hosts and expectations come only from the profile chosen with DMT_TEST_TARGET (siteUrl and expectedFirebaseProjectId); DMT_TEST_APP_URL can override the site. What it checks: it fetches the site's index.html, finds its main-*.js script, and reads the Firebase web settings the Angular build ships (the environment object's firebase.config projectId and authDomain), looking in main-*.js first and then in each chunk main-*.js imports until one holds them. The shipped projectId must equal the profile's expectedFirebaseProjectId, and when authDomain is a Firebase-hosted domain (<project>.firebaseapp.com or <project>.web.app) it must name the same project. When expectedFirebaseProjectId is null, as for gtic-test until the GTIC Firebase project exists, the test fails on purpose with the message \"GTIC Firebase project not set yet (UCS-233); the site signs in with <projectId>\". The attached report holds the target, site, expected project, shipped projectId and authDomain, and the script that held them. Real: the deployed site's own index.html and JavaScript. Test-only: nothing; no browser opens and no account signs in. Not checked: that sign-in works, which project Firebase actually answers from, the Firebase apiKey or appId, or a custom authDomain's project.",
+      "category": "feature-behavior",
+      "owner": "F-420",
+      "additionalFeatureAssociations": [],
+      "scope": "integration",
+      "environment": "non-browser",
+      "browserMode": "not-applicable",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "nonblocking",
+      "enforcementChange": {
+        "reason": "The GTIC Firebase project does not exist yet (UCS-233), so this test fails against gtic-test until it is created. It runs and reports the project the site ships without blocking a release while that work is pending.",
+        "affectedBehaviors": [
+          "The site signs people in with the target's own Firebase project."
+        ],
+        "consequences": "FBT-043 runs in feature, feature-set, features, and all commands and shows its result in the catalog, but the release gate neither requires nor counts it. Restore required enforcement once gtic-test has an expectedFirebaseProjectId.",
+        "approvalEvidence": "Approved by the developer (Will) on 2026-12-01 in the UCS-348 Migration Test plan: FBT-043 enforcement nonblocking."
+      },
+      "durationBudgetMs": 30000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-400-deployment-migration/F-420-sign-in-uses-the-targets-own-firebase-project/behavior/FBT-043.api.spec.ts"
+    },
+    {
+      "id": "FBT-034",
+      "name": "Every public file the app lists opens from the target's public bucket without sign-in, and no regional file is in it.",
+      "methodology": "Proves that the selected Test Target Profile's public bucket holds every public file the web app lists, open to anyone, and holds no regional (SIRAP) file. Hosts come only from the profile chosen with DMT_TEST_TARGET (catalogReleaseIndexUrl and publicBucket); DMT_TEST_CATALOG_RELEASE_INDEX_URL and DMT_TEST_PUBLIC_BLOB_HOST can override them. Files requested: every stored file the published Runtime Catalog names. The test reads the profile's catalog release index and every manifest it lists, the same way FBT-021 does: a layer or solution with a nonempty sirapId is regional, everything else is national, and every string naming a stored file (a public-file address, a storage.googleapis.com or gs:// address, or a relative *Path value) is a reference. Public files are those any national record or other manifest field references, plus the Colombia-wide files (mecNationalDenominator, speciesGoalsCatalog, speciesGoalsTargetOverlay); regional files are those only regional records reference. What it checks: for each public file, an anonymous ranged GET of its first 1024 bytes at <publicBucket>/<object key> must return 200 or 206; for each regional file, an anonymous HEAD of its plain address in the public bucket must return 404 or 403. Requests run with at most bulkCheckConcurrency in flight (16 by default, DMT_TEST_BULK_CHECK_CONCURRENCY), every result is collected before asserting, a request that got no reply at all is sent once more, and each check reports its failure count, counts by status, and the first five object keys; an attached JSON lists every failing key with its status. A 429, a 5xx, or no reply is inconclusive; the test reports INCONCLUSIVE only when nothing failed outright. Real: the published manifests and the public bucket; nothing is mocked and no account signs in. Test-only: nothing. Not checked: files inside nested manifests such as the species manifest, file contents beyond the first bytes, the Private Layer Bucket (FBT-021), or what the web app requests (FBT-033). It is slow, so it is marked fast: false and is meant for the check before a release.",
+      "category": "feature-behavior",
+      "owner": "F-410",
+      "additionalFeatureAssociations": [],
+      "scope": "integration",
+      "environment": "non-browser",
+      "browserMode": "not-applicable",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 300000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-034.api.spec.ts"
     }
   ]
 }
