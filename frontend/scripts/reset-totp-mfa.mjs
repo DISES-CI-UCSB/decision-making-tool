@@ -13,7 +13,13 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
-const PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim() || 'dises-decision-making-tool';
+const PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim();
+if (!PROJECT_ID) {
+  console.error(
+    'Set FIREBASE_PROJECT_ID to the target Firebase project ID. There is no default project.',
+  );
+  process.exit(1);
+}
 
 function resolveCredential() {
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
@@ -24,7 +30,10 @@ function resolveCredential() {
 }
 
 function readEmail(argv) {
-  const email = argv.find((value) => value.includes('@'))?.trim().toLowerCase();
+  const email = argv
+    .find((value) => value.includes('@'))
+    ?.trim()
+    .toLowerCase();
   if (!email) {
     throw new Error('Pass the user email: yarn reset:totp -- you@example.com');
   }
@@ -60,7 +69,9 @@ async function main() {
     ),
   );
   if (remaining > 0) {
-    throw new Error('Firebase still reports an enrolled factor. Reset the user in Firebase Console.');
+    throw new Error(
+      'Firebase still reports an enrolled factor. Reset the user in Firebase Console.',
+    );
   }
 }
 

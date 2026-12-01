@@ -10,7 +10,13 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
-const PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim() || 'dises-decision-making-tool';
+const PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim();
+if (!PROJECT_ID) {
+  console.error(
+    'Set FIREBASE_PROJECT_ID to the target Firebase project ID. There is no default project.',
+  );
+  process.exit(1);
+}
 const ADJACENT_INTERVALS = Number(process.env.TOTP_ADJACENT_INTERVALS ?? 5);
 
 function resolveCredential() {
@@ -29,18 +35,20 @@ async function main() {
     });
   }
 
-  const updated = await getAuth().projectConfigManager().updateProjectConfig({
-    multiFactorConfig: {
-      providerConfigs: [
-        {
-          state: 'ENABLED',
-          totpProviderConfig: {
-            adjacentIntervals: ADJACENT_INTERVALS,
+  const updated = await getAuth()
+    .projectConfigManager()
+    .updateProjectConfig({
+      multiFactorConfig: {
+        providerConfigs: [
+          {
+            state: 'ENABLED',
+            totpProviderConfig: {
+              adjacentIntervals: ADJACENT_INTERVALS,
+            },
           },
-        },
-      ],
-    },
-  });
+        ],
+      },
+    });
 
   const totp = updated.multiFactorConfig?.providerConfigs?.find(
     (provider) => provider.totpProviderConfig,

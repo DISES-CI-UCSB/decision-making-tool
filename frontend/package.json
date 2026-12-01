@@ -24,6 +24,7 @@
     "test:firestore-rules": "node ./scripts/run-firestore-rules-tests.mjs",
     "reset:totp": "node ./scripts/reset-totp-mfa.mjs",
     "backfill:user-directory": "node ./scripts/backfill-user-directory.mjs",
+    "firebase-setup:verify": "node ./scripts/firebase-setup/verify-firebase-config.mjs",
     "test:auth:totp:live": "node ./scripts/live-totp-enroll.mjs",
     "test:auth:totp:offline": "node --test ./scripts/live-totp-enroll.spec.mjs",
     "format": "prettier --write \"src/**/*.{ts,html,scss,css,json,md}\"",
