@@ -74,7 +74,7 @@ GTIC should treat concurrent-user capacity as **unrated** until Parques approves
 
 **Client type:** Web SPA in a modern browser (Canvas and WebGL). There is no installed desktop client and no native mobile app.
 
-Identity is Firebase Authentication (Google sign-in). Authorization is Cloud Firestore on project `dises-decision-making-tool`. Signing in does not by itself grant SIRAP or admin privileges. A person's first Google sign-in creates their own default user record without anyone approving it. TOTP (Time-based One-Time Password) multi-factor enrollment, a time-based 6-digit code from an authenticator app, is required in-app before any access beyond the public product.
+Identity is Firebase Authentication (Google sign-in). Authorization is Cloud Firestore on GTIC's own Firebase project (see the [setup guide](./firebase-project-setup.md)). Signing in does not by itself grant SIRAP or admin privileges. A person's first Google sign-in creates their own default user record without anyone approving it. TOTP (Time-based One-Time Password) multi-factor enrollment, a time-based 6-digit code from an authenticator app, is required in-app before any access beyond the public product.
 
 Five product roles (same set UAT will use):
 
@@ -100,7 +100,7 @@ Actors and the trust boundary they sit on:
 | --- | --- |
 | User browser | Untrusted client. Talks HTTPS to the SPA host, Firebase/Google identity, Firestore, public Blob URLs, ArcGIS / CDN dependencies, and (for drawn AOIs) the metrics API via the Vercel `/metrics-api` rewrite or the API origin. |
 | Vercel (Angular SPA) | Presentation host. Serves static files. Rewrites `/metrics-api/*` to `https://api.decision-making-support-tool.xyz`. |
-| Firebase Authentication | Identity provider (Google sign-in). Auth host: `dises-decision-making-tool.firebaseapp.com`. |
+| Firebase Authentication | Identity provider (Google sign-in). Auth host: the project's `<site>.firebaseapp.com`. |
 | Cloud Firestore | Authorization and user records (`users`, `userDirectory`, `sirapAccessRequests`, SIRAP grants, saved scenarios). |
 | Vercel Blob | Public-read object storage for manifests, rasters, solutions, and precomputed metrics. Reads are reachable without application authentication. |
 | Metrics VM (FastAPI) | Custom-AOI compute. No application authentication or production rate-limit evidence on the custom-polygon path. Species jobs: 1 worker, ~10 queued, then HTTP 429. |
@@ -180,7 +180,7 @@ Do not write storage as “1–2 GB.” That was an earlier planning estimate. T
 | Metrics API | `api.decision-making-support-tool.xyz` | Health, ready, custom-polygon, area-profile, species jobs | Yes — current production API |
 | Intended bare custom domain | `decision-making-support-tool.xyz` | HTTP 404 (one GET). **Not** the backend. | Not until DNS actually serves the app |
 | Public Blob | `aagibolq28slyfof.public.blob.vercel-storage.com` | Object GETs | Public asset host (already published) |
-| Firebase Auth defaults | `dises-decision-making-tool.firebaseapp.com`, `dises-decision-making-tool.web.app` | Identity hosts | Keep on the Firebase authorized-domain list |
+| Firebase Auth defaults | The project's `<site>.firebaseapp.com` and `<site>.web.app` | Identity hosts | Keep on the Firebase authorized-domain list (setup guide, step 7) |
 | SPA rewrite (not a second API) | `decision-making-tool-tau.vercel.app/metrics-api/*` | `/health` HTTP 200; custom-polygon was not exercised through this rewrite in the 7 Sep sample | Same-origin convenience path only |
 
 **DNS administrator: TBD.** No Parques or Spatial Lab DNS owner is recorded in this handoff. Confirm Vercel project DNS, the `decision-making-support-tool.xyz` zone, and metrics-VM TLS/DNS before treating any custom domain as production.
@@ -207,7 +207,8 @@ Honest reception answers. “Partial” means a control or integration exists bu
 | Need | Document |
 | --- | --- |
 | System picture, components, ports, configuration categories, FastAPI surface | [`architecture.md`](../architecture.md) |
-| Trust boundaries, controls, risk register, Firebase transfer checklist | [`cybersecurity.md`](../cybersecurity.md) |
+| Trust boundaries, controls, risk register, Firebase account access | [`cybersecurity.md`](../cybersecurity.md) |
+| Setting up GTIC's Firebase project, step by step | [`firebase-project-setup.md`](./firebase-project-setup.md) |
 | Load / stress / saturation / soak **plan** and current evidence gaps | [`performance-testing.md`](../performance-testing.md) |
 | Measured client-side samples (7 Sep 2026) | [`performance-results-2026-09-07.md`](../performance-results-2026-09-07.md) |
 | UAT / usability plan (not yet executed) | [`usability-testing.md`](../usability-testing.md) |

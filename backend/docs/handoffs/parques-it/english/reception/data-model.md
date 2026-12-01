@@ -112,7 +112,7 @@ erDiagram
 | `sirapAccessRequests.status` (admin decision) | `approved` or `denied` from `pending`; `denied` from `approved` |
 | `savedSolutionScenarios.label` | string, length 1–80 |
 
-Application-tier wording used in the handoff: every active user who is not a super-admin is Decision Maker (`tier` 2); Manager is `tier` 3, for super-admins only. See [`cybersecurity.md`](../cybersecurity.md#firebase-project-transfer-checklist).
+Application-tier wording used in the handoff: every active user who is not a super-admin is Decision Maker (`tier` 2); Manager is `tier` 3, for super-admins only. See [`cybersecurity.md`](../cybersecurity.md#firebase-project-setup-and-access).
 
 ---
 
@@ -198,7 +198,7 @@ Dashboard numbers for **known** areas are precomputed JSON on Blob. Live math fo
 ## Related pages
 
 - Architecture and FastAPI surface: [`architecture.md`](../architecture.md)
-- Firestore collections and Firebase transfer: [`cybersecurity.md`](../cybersecurity.md#firebase-project-transfer-checklist)
+- Firestore collections and account access: [`cybersecurity.md`](../cybersecurity.md#firebase-project-setup-and-access). Setting up GTIC's Firebase project: [`firebase-project-setup.md`](./firebase-project-setup.md)
 - Blob and catalog flow: [`docs/architecture/data-flow-and-blob-storage.md`](../../../architecture/data-flow-and-blob-storage.md)
 - Operator runbooks: [`data-operations/README.md`](../data-operations/README.md)
 - Spin-up vs publish: [repository `README.md`](../../../../../README.md)

@@ -2,7 +2,7 @@
 
 # System Administration Manual
 
-> **Status: repository-derived operating picture for PNNC form E3-FO-35.** Spatial Lab still runs production today. Firebase project Owner transfer to PNNC-GTIC (Grupo de Tecnologías de Información y Comunicaciones at Parques Nacionales Naturales de Colombia) is pending. This page does not claim completed backups, monitoring, SLAs, or penetration tests.
+> **Status: repository-derived operating picture for PNNC form E3-FO-35.** Spatial Lab still runs production today. PNNC-GTIC (Grupo de Tecnologías de Información y Comunicaciones at Parques Nacionales Naturales de Colombia) builds and owns its own Firebase project from the start; nothing transfers from Spatial Lab's project, and everyone signs in and sets up an authenticator again. The build is described in the [Firebase project setup guide](./firebase-project-setup.md). This page does not claim completed backups, monitoring, SLAs, or penetration tests.
 
 Cite this file on E3-FO-35 as the System Administration Manual. For the form’s hardware-sizing study pointer, use [Hardware sizing](#hardware-sizing). For service accounts and in-app roles, use [`service-users-and-permissions.md`](./service-users-and-permissions.md).
 
@@ -13,24 +13,24 @@ GTIC operators use this page to see who runs each layer, what day-2 work looks l
 Related pages:
 
 - Architecture and runtime surface: [`architecture.md`](../architecture.md)
-- Firebase Owner transfer and security decisions: [`cybersecurity.md`](../cybersecurity.md)
+- Setting up GTIC's Firebase project: [`firebase-project-setup.md`](./firebase-project-setup.md). Account access and security decisions: [`cybersecurity.md`](../cybersecurity.md)
 - Data-change runbook index: [`data-operations/README.md`](../data-operations/README.md)
 - Client-side measurements used for VM planning: [`performance-results-2026-09-07.md`](../performance-results-2026-09-07.md)
 
 ## Who operates what today
 
-Two ownership layers exist, and Parques needs both before Spatial Lab steps down: Google Cloud / Firebase **project Owner**, and the in-app **super-admin** stored on `users/{uid}`. See the [Firebase project transfer checklist](../cybersecurity.md#firebase-project-transfer-checklist).
+Two ownership layers exist, and Parques needs both: Google Cloud / Firebase **project Owner**, and the in-app **super-admin** stored on `users/{uid}`. See [Firebase project setup and access](../cybersecurity.md#firebase-project-setup-and-access).
 
-| Layer | What it is | Who operates it today | Pending PNNC-GTIC transfer |
+| Layer | What it is | Who operates it today | PNNC-GTIC to decide or do |
 | --- | --- | --- | --- |
 | Angular SPA (single-page application) | Static frontend on Vercel | Spatial Lab Vercel project. Live host as of 7 Sep 2026: `https://decision-making-tool-tau.vercel.app`. The intended custom domain returned 404 when last probed. | Confirm whether Vercel remains the approved production host, and who owns the project, domains, and build env. |
 | Vercel Blob | Public-read geospatial assets, catalogs, and generated outputs. Store name `decision-making-tool-blob`. | Spatial Lab holds `BLOB_READ_WRITE_TOKEN` and publishes releases. | Token custody, rotation, and whether public-read remains acceptable (SEC-01). |
-| Firebase Authentication + Cloud Firestore | Google sign-in identity; Firestore authorization records. Project ID `dises-decision-making-tool`. | Spatial Lab still has project Owner. In-app super-admins assign roles and SIRAP regions and reset lost authenticators. | Owner, billing, authorized domains, Admin credentials, and in-app super-admins — checklist in [`cybersecurity.md`](../cybersecurity.md#firebase-project-transfer-checklist). |
+| Firebase Authentication + Cloud Firestore | Google sign-in identity; Firestore authorization records. | GTIC's own Firebase project, built by GTIC with the [setup guide](./firebase-project-setup.md). GTIC project Owners control it; in-app super-admins assign roles and SIRAP regions and reset lost authenticators. | Project, Owners, billing, Firestore location, and the first super-admin are GTIC's own choices. Access rules in [`cybersecurity.md`](../cybersecurity.md#firebase-project-setup-and-access). |
 | Custom-area metrics VM | FastAPI (Python web API) in Docker Compose behind Caddy TLS (Transport Layer Security). Live host: `https://api.decision-making-support-tool.xyz`. | Spatial Lab operates the VM and hydrate/recreate cycle. | DNS, Caddy certificate renewal, OS patching, firewall, scaling, and artifact rebuilds are **TBD** with PNNC. |
 | Offline pipelines | Prioritizr solutions, Cloud Optimized GeoTIFFs, manifests, precomputed metrics | Spatial Lab / science publishers. Not an end-user runtime. | Assign data-publisher and scientific-reviewer roles after handoff. |
 | Archived R/Shiny stack | `legacy-r-shiny-app/` | Not part of the current production path. | Formally exclude it from reception, or treat it as a separate maintenance surface. |
 
-Do not treat leftover Spatial Lab logins as the recovery plan after step-down.
+Do not treat leftover Spatial Lab logins as the recovery plan after handoff.
 
 ## Day-2 operations
 
@@ -43,7 +43,7 @@ Day-2 work on this layer:
 - Deploy from the approved release commit through the Vercel project.
 - Keep SPA fallback routing to `index.html`.
 - Keep build-time environment variable **names** in a vault (see [`service-users-and-permissions.md`](./service-users-and-permissions.md)). Never paste values into tickets.
-- Confirm authorized Firebase domains still match the live frontend host after any domain change.
+- Confirm authorized Firebase domains still match the live frontend host after any domain change (setup guide, step 7).
 
 The leftover Vercel serverless publisher (`frontend/api/dev/manifest-style-publish.ts`) is retired. Layer appearance in the map layers panel is the supported styling path. Do not use that endpoint as a GTIC workflow.
 
@@ -72,7 +72,7 @@ Day-2 Console work (project Owner):
 - Billing and IAM (Identity and Access Management)
 - User approval is an **in-app super-admin** task; regional SIRAP admins cannot create new Firebase accounts
 
-Until the [transfer checklist](../cybersecurity.md#firebase-project-transfer-checklist) is finished, Spatial Lab remains the project Owner. Scheduled Firestore exports and Authentication user exports are **not** enabled in any documented procedure.
+GTIC's Owners run these. Spatial Lab holds no Owner role and no key on GTIC's project. Scheduled Firestore exports and Authentication user exports are **not** enabled in any documented procedure.
 
 ### Blob publish
 
@@ -113,7 +113,7 @@ Current, documented state:
 
 RTO (Recovery Time Objective) and RPO (Recovery Point Objective) are **undefined**. ANS (Acuerdo de Nivel de Servicio) documents are a GTIC gap (REQ-14). A release archive is not a complete disaster-recovery plan.
 
-Before Spatial Lab steps down, Parques should complete the backup hygiene in [cybersecurity checklist §8](../cybersecurity.md#firebase-project-transfer-checklist): scheduled Firestore exports to a private Parques bucket (include `savedSolutionScenarios`), confirm point-in-time recovery if RPO requires it, and test a restore into a non-production project if policy requires it. Store exports in a private bucket — not in public Vercel Blob.
+Before go-live, GTIC should complete the backup hygiene in [`cybersecurity.md` §7](../cybersecurity.md#7-backups-and-exports): scheduled Firestore exports to a private Parques bucket (include `savedSolutionScenarios`), confirm point-in-time recovery if RPO requires it, and test a restore into a non-production project if policy requires it. Store exports in a private bucket — not in public Vercel Blob.
 
 ## Monitoring and alerting
 
@@ -125,7 +125,7 @@ Operators can still probe:
 - `GET /health` and `GET /ready` on the metrics VM
 - Vercel and Firebase Console dashboards (platform defaults; not a Parques-owned alert policy)
 
-Budget-alert recipients on the Firebase billing account still need a Parques cost center after transfer. There is no documented on-call roster.
+Budget-alert recipients on the Firebase billing account still need a Parques cost center once GTIC links its billing account. There is no documented on-call roster.
 
 ## Hardware sizing
 
@@ -147,11 +147,11 @@ Custom-AOI compute is the limiter when someone draws a polygon. Known-solution c
 
 **TBD with PNNC.** No institutional on-call list, severity matrix, or escalation path is recorded in this repository.
 
-Until the Firebase step-down checks pass, Spatial Lab remains a break-glass contact for a short agreed window, then that window closes. After transfer, leftover Spatial Lab Owner accounts must be downgraded or removed (never remove the last Owner) and Admin / Blob credentials Spatial Lab held must be rotated.
+Spatial Lab remains a break-glass contact for the Vercel, Blob, and Metrics VM layers for a short agreed window, then that window closes. It has no access to GTIC's Firebase project. After handoff, Blob credentials Spatial Lab held must be rotated.
 
 ## Open gaps
 
-1. Firebase project Owner, billing, authorized domains, and in-app super-admins are not yet transferred to PNNC-GTIC.
+1. GTIC has not yet built its own Firebase project (Owners, billing, authorized domains, rules, first super-admin) from the [setup guide](./firebase-project-setup.md).
 2. No automated Vercel Blob backup; no scheduled Firestore export; no tested restore; RTO/RPO undefined.
 3. No documented monitoring, log shipping, or alerting.
 4. Metrics VM OS patching, Caddy renewal, DNS, firewall, and scaling owners are TBD with PNNC.
