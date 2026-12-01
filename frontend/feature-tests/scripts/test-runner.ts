@@ -8,9 +8,11 @@
  *   npm run test:single -- FBT-002        One permanent test, by catalog test identifier
  *
  * Options, after the selector:
- *   --headed   Show the browser window for browser tests. API and Vitest tests have no window.
- *   --record   Keep a Playwright trace of each selected Playwright test, plus a video for browser tests,
- *              in .test-results/playwright-recordings/<test id>/. Only the latest recording per test is kept.
+ *   --headed         Show the browser window for browser tests. API and Vitest tests have no window.
+ *   --record         Keep a Playwright trace of each selected Playwright test, plus a video for browser tests,
+ *                    in .test-results/playwright-recordings/<test id>/. Only the latest recording per test is kept.
+ *   --target <name>  Test Target Profile from test-targets.json, such as gtic-test. Same as DMT_TEST_TARGET=<name>;
+ *                    defaults to vercel-staging. Every DMT_TEST_* variable still overrides the profile's values.
  *
  * Watching tests. These runs are not stored in .test-results/latest.json:
  *   npm run test:ui -- feature F-210 | feature-set FS-200 | test FBT-002 | features | all
@@ -26,7 +28,6 @@ import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import playwrightConfig from '../playwright.config.ts';
 import type { CatalogTest, TestCatalog } from '../tests/support/catalog/test-catalog.ts';
 import { runReleaseGate } from '../tests/support/reporting/gate.ts';
 import {
@@ -51,6 +52,39 @@ import {
   type PlannedTest,
 } from '../tests/support/reporting/run-progress.ts';
 import { validateTestingFoundations } from '../tests/support/validation/foundations.ts';
+import {
+  resolveTestTarget,
+  testTargetSummaryLine,
+  type ResolvedTestTarget,
+} from '../tests/support/targets/test-target-profile.ts';
+
+/** Reads --target <name> or --target=<name> into DMT_TEST_TARGET, which Playwright inherits, and removes it from argv. */
+function takeTargetOption(argv: string[]): string[] {
+  const rest: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === '--target' || argument.startsWith('--target=')) {
+      const name = argument === '--target' ? argv[++index] : argument.slice('--target='.length);
+      if (!name || name.startsWith('--')) throw new Error('--target needs a profile name, for example: --target gtic-test');
+      process.env.DMT_TEST_TARGET = name;
+      continue;
+    }
+    rest.push(argument);
+  }
+  return rest;
+}
+
+let runnerArguments: string[];
+let testTarget: ResolvedTestTarget;
+try {
+  runnerArguments = takeTargetOption(process.argv.slice(2));
+  testTarget = resolveTestTarget();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
+// Imported after --target is read, because the Playwright config resolves the target when it loads.
+const { default: playwrightConfig } = await import('../playwright.config.ts');
 
 const root = process.cwd();
 const resultsDirectory = path.join(root, '.test-results');
@@ -267,7 +301,17 @@ const testPort = process.env.TNC_TEST_PORT ?? String(42000 + (process.pid % 1000
 function playwrightEnvironment(projects: PlaywrightProject[], options: RunOptions): Record<string, string> {
   const browserProjects = projects.filter((project) => project !== 'api');
   return {
-    TNC_WEB_SERVER: projects.includes('deterministic') || projects.includes('live-local') ? 'on' : 'off',
+    // Playwright's synchronous module hooks (Node 22 module.registerHooks) fail with "request for
+    // './jwe/compact/decrypt.js' is not in cache" when firebase-admin -> jwks-rsa require()s the ESM-only jose 6.
+    // The asynchronous loader handles that require(esm) chain.
+    PLAYWRIGHT_FORCE_ASYNC_LOADER: '1',
+    // The `local` target points live tests at the local page server too.
+    TNC_WEB_SERVER:
+      projects.includes('deterministic') ||
+      projects.includes('live-local') ||
+      (projects.includes('live') && testTarget.usesLocalSite)
+        ? 'on'
+        : 'off',
     TNC_WEB_SERVER_CONFIGURATION: projects.includes('live-local') ? 'e2e' : 'development',
     TNC_PLAYWRIGHT_RECORD: options.record ? '1' : '0',
     TNC_TEST_PORT: testPort,
@@ -619,7 +663,7 @@ function commandLine(argv: string[]) {
   const flags = argv.filter((argument) => argument.startsWith('--'));
   const unknown = flags.filter((flag) => !supportedFlags.has(flag));
   if (unknown.length) {
-    throw new Error(`Unknown option ${unknown.join(' ')}. Supported options: --headed, --record.`);
+    throw new Error(`Unknown option ${unknown.join(' ')}. Supported options: --headed, --record, --target <name>.`);
   }
   const positional = argv.filter((argument) => !argument.startsWith('--'));
   return {
@@ -631,12 +675,13 @@ function commandLine(argv: string[]) {
 await mkdir(resultsDirectory, { recursive: true });
 await mkdir(cacheDirectory, { recursive: true });
 console.log(`Test cache: ${cacheDirectory}.`);
+console.log(testTargetSummaryLine(testTarget));
 
 try {
   const foundationErrors = await validateTestingFoundations(root, testCatalog);
   if (foundationErrors.length) throw new Error(foundationErrors.join('\n'));
 
-  const { positional, options } = commandLine(process.argv.slice(2));
+  const { positional, options } = commandLine(runnerArguments);
   const [mode, selector] = positional;
   if (mode === 'ui') {
     if (options.headed || options.record) {

@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 import { deterministicRequestAllowlist } from './tests/support/browser/deterministic-allowlist.ts';
+import { resolveTestTarget } from './tests/support/targets/test-target-profile.ts';
 
 type DeterministicProjectOptions = {
   deterministicRequestAllowlist: string[];
@@ -15,14 +16,12 @@ const artifactDirectory =
 const recording = process.env.TNC_PLAYWRIGHT_RECORD === '1';
 
 /**
- * Live browser tests open the deployed web app. Set DMT_TEST_APP_URL to target a preview deployment,
- * or a page server you started yourself, such as `yarn start` in frontend/ on http://localhost:4200.
+ * Live browser tests open the site of the selected Test Target Profile (test-targets.json, DMT_TEST_TARGET).
+ * Set DMT_TEST_APP_URL to target a preview deployment, or a page server you started yourself, such as
+ * `yarn start` in frontend/ on http://localhost:4200. The `local` profile opens the local page server below.
  * A protected Vercel preview also needs VERCEL_AUTOMATION_BYPASS_SECRET (tests/support/browser/vercel-preview-bypass.ts).
  */
-const liveAppUrl = (process.env.DMT_TEST_APP_URL ?? 'https://decision-making-tool-tau.vercel.app').replace(
-  /\/+$/,
-  '',
-);
+const liveAppUrl = resolveTestTarget({ localSiteUrl: testBaseUrl }).siteUrl;
 
 /**
  * Projects that open the local web app. The `live` project opens the deployed app; `api` only sends HTTP requests.

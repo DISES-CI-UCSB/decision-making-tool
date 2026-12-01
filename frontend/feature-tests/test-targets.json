@@ -1,0 +1,158 @@
+{
+  "$comment": "Test Target Profiles (provisional name). Each profile names one deployment the release tests can point at. Choose one with DMT_TEST_TARGET=<name> or --target <name>; every DMT_TEST_* environment variable still overrides the matching value. Relative file paths start at the repository root (the folder holding frontend/ and backend/). {backendDir} means the backend checkout: DMT_TEST_BACKEND_DIR when set, otherwise backend/ in the repository root. Key files are named by path only and are never read into this file. The Firebase apiKey values are the public web configuration already in frontend/src/environments, not secrets.",
+  "defaultProfile": "vercel-staging",
+  "profiles": {
+    "vercel-staging": {
+      "description": "The Vercel staging site and the Metrics API on the VM. These are the values the tests used before profiles existed.",
+      "siteUrl": "https://decision-making-tool-tau.vercel.app",
+      "apiUrl": "https://api.decision-making-support-tool.xyz",
+      "publicBucket": "pnn-priorizando-la-naturaleza-public",
+      "privateBucket": "pnn-priorizando-la-naturaleza",
+      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1/catalog-release-index.json",
+      "currentFirebase": {
+        "projectId": "dises-decision-making-tool",
+        "authDomain": "dises-decision-making-tool.firebaseapp.com",
+        "apiKey": "AIzaSyBlZ0fv5aT5ZSB9GVRAfvmV8mi8fxvf45E"
+      },
+      "expectedFirebaseProjectId": "dises-decision-making-tool",
+      "firebaseNote": "The staging site signs in with the DISES Firebase project.",
+      "firebaseAdminKeyFile": "{backendDir}/secrets/dises-decision-making-tool-firebase-adminsdk-fbsvc-e3654dc485.json",
+      "testObjects": {
+        "national": "inputs/reference/ramsar/v0.1.0/ramsar.geojson",
+        "orinoquia": "inputs/reference/orinoquia_savannas/v0.1.0/orinoquia_savannas.metadata.json",
+        "ejeCafetero": "inputs/reference/eje_cafetero_wetlands/v0.1.0/eje_cafetero_wetlands.metadata.json",
+        "unlisted": "releases/catalog-v3-7-1/manifest.json"
+      },
+      "networkAllowlist": {
+        "dataHosts": [
+          { "host": "decision-making-tool-tau.vercel.app", "purpose": "The staging site" },
+          { "host": "api.decision-making-support-tool.xyz", "purpose": "Metrics API on the VM" },
+          { "host": "aagibolq28slyfof.public.blob.vercel-storage.com", "purpose": "Vercel Blob public files" },
+          { "host": "storage.googleapis.com", "pathPrefix": "/pnn-priorizando-la-naturaleza/", "purpose": "Private Layer Bucket" }
+        ],
+        "approvedThirdPartyHosts": [
+          { "host": "js.arcgis.com", "purpose": "ArcGIS Maps SDK (map engine)" },
+          { "host": "cdn.arcgis.com", "purpose": "ArcGIS map styles and fonts" },
+          { "host": "static.arcgis.com", "purpose": "ArcGIS static assets" },
+          { "host": "basemaps.arcgis.com", "purpose": "Esri basemap vector tiles" },
+          { "host": "services.arcgisonline.com", "purpose": "Esri basemap services" },
+          { "host": "server.arcgisonline.com", "purpose": "Esri basemap tiles" },
+          { "host": "cdnjs.cloudflare.com", "pathPrefix": "/ajax/libs/font-awesome/", "purpose": "Font Awesome icons" },
+          { "host": "fonts.googleapis.com", "purpose": "Google Fonts stylesheets (frontend/src/index.html)" },
+          { "host": "fonts.gstatic.com", "purpose": "Google Fonts files (frontend/src/index.html)" },
+          { "host": "identitytoolkit.googleapis.com", "purpose": "Firebase Authentication" },
+          { "host": "securetoken.googleapis.com", "purpose": "Firebase Authentication token refresh" },
+          { "host": "firestore.googleapis.com", "purpose": "Cloud Firestore (account and region access records)" },
+          { "host": "dises-decision-making-tool.firebaseapp.com", "purpose": "Firebase sign-in helper pages (authDomain)" },
+          { "host": "apis.google.com", "purpose": "Google sign-in popup loader used by Firebase Authentication" },
+          { "host": "accounts.google.com", "purpose": "Google Identity Services sign-in" },
+          { "host": "www.gstatic.com", "purpose": "Google sign-in assets; not referenced in frontend/src, owner to confirm" }
+        ],
+        "forbiddenHosts": []
+      }
+    },
+    "gtic-test": {
+      "description": "The GTIC (Colombian national parks IT) test site and its Metrics API. Data must come only from GTIC hosts and buckets; any Vercel or VM address is a migration leak.",
+      "siteUrl": "https://test-priorizandolanaturaleza.parquesnacionales.gov.co",
+      "apiUrl": "https://test-priorizandolanaturaleza-api.parquesnacionales.gov.co",
+      "publicBucket": "pnn-priorizando-la-naturaleza-public",
+      "privateBucket": "pnn-priorizando-la-naturaleza",
+      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1-test-site-stage-b/catalog-release-index.json",
+      "currentFirebase": {
+        "projectId": "dises-decision-making-tool",
+        "authDomain": "dises-decision-making-tool.firebaseapp.com",
+        "apiKey": "AIzaSyBlZ0fv5aT5ZSB9GVRAfvmV8mi8fxvf45E"
+      },
+      "expectedFirebaseProjectId": null,
+      "firebaseNote": "GTIC Firebase project not created yet (UCS-233). The site signs in with the DISES project today, so tests create throwaway users there.",
+      "firebaseAdminKeyFile": "dises-decision-making-tool-firebase-adminsdk-fbsvc-e3654dc485.json",
+      "testObjects": {
+        "national": "inputs/reference/ramsar/v0.1.0/ramsar.geojson",
+        "orinoquia": "inputs/reference/orinoquia_savannas/v0.1.0/orinoquia_savannas.metadata.json",
+        "ejeCafetero": "inputs/reference/eje_cafetero_wetlands/v0.1.0/eje_cafetero_wetlands.metadata.json",
+        "unlisted": "releases/catalog-v3-7-1/manifest.json"
+      },
+      "networkAllowlist": {
+        "dataHosts": [
+          { "host": "test-priorizandolanaturaleza.parquesnacionales.gov.co", "purpose": "The GTIC test site" },
+          { "host": "test-priorizandolanaturaleza-api.parquesnacionales.gov.co", "purpose": "GTIC Metrics API" },
+          { "host": "storage.googleapis.com", "pathPrefix": "/pnn-priorizando-la-naturaleza-public/", "purpose": "Public file bucket" },
+          { "host": "storage.googleapis.com", "pathPrefix": "/pnn-priorizando-la-naturaleza/", "purpose": "Private Layer Bucket" }
+        ],
+        "approvedThirdPartyHosts": [
+          { "host": "js.arcgis.com", "purpose": "ArcGIS Maps SDK (map engine)" },
+          { "host": "cdn.arcgis.com", "purpose": "ArcGIS map styles and fonts" },
+          { "host": "static.arcgis.com", "purpose": "ArcGIS static assets" },
+          { "host": "basemaps.arcgis.com", "purpose": "Esri basemap vector tiles" },
+          { "host": "services.arcgisonline.com", "purpose": "Esri basemap services" },
+          { "host": "server.arcgisonline.com", "purpose": "Esri basemap tiles" },
+          { "host": "cdnjs.cloudflare.com", "pathPrefix": "/ajax/libs/font-awesome/", "purpose": "Font Awesome icons" },
+          { "host": "fonts.googleapis.com", "purpose": "Google Fonts stylesheets (frontend/src/index.html)" },
+          { "host": "fonts.gstatic.com", "purpose": "Google Fonts files (frontend/src/index.html)" },
+          { "host": "identitytoolkit.googleapis.com", "purpose": "Firebase Authentication" },
+          { "host": "securetoken.googleapis.com", "purpose": "Firebase Authentication token refresh" },
+          { "host": "firestore.googleapis.com", "purpose": "Cloud Firestore (account and region access records)" },
+          { "host": "dises-decision-making-tool.firebaseapp.com", "purpose": "Firebase sign-in helper pages (authDomain)" },
+          { "host": "apis.google.com", "purpose": "Google sign-in popup loader used by Firebase Authentication" },
+          { "host": "accounts.google.com", "purpose": "Google Identity Services sign-in" },
+          { "host": "www.gstatic.com", "purpose": "Google sign-in assets; not referenced in frontend/src, owner to confirm" }
+        ],
+        "forbiddenHosts": [
+          { "host": "*.blob.vercel-storage.com", "purpose": "Vercel Blob storage" },
+          { "host": "*.vercel.app", "purpose": "Vercel-hosted sites" },
+          { "host": "api.decision-making-support-tool.xyz", "purpose": "Metrics API on the VM" }
+        ]
+      }
+    },
+    "local": {
+      "description": "This checkout's web app, served by the test runner's local page server (http://127.0.0.1:<TNC_TEST_PORT>). Its /metrics-api proxy and the API tests use the VM Metrics API unless DMT_TEST_SERVICE_URL names another one.",
+      "siteUrl": null,
+      "apiUrl": "https://api.decision-making-support-tool.xyz",
+      "publicBucket": "pnn-priorizando-la-naturaleza-public",
+      "privateBucket": "pnn-priorizando-la-naturaleza",
+      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1/catalog-release-index.json",
+      "currentFirebase": {
+        "projectId": "dises-decision-making-tool",
+        "authDomain": "dises-decision-making-tool.firebaseapp.com",
+        "apiKey": "AIzaSyBlZ0fv5aT5ZSB9GVRAfvmV8mi8fxvf45E"
+      },
+      "expectedFirebaseProjectId": "dises-decision-making-tool",
+      "firebaseNote": "The local app signs in with the DISES Firebase project.",
+      "firebaseAdminKeyFile": "{backendDir}/secrets/dises-decision-making-tool-firebase-adminsdk-fbsvc-e3654dc485.json",
+      "testObjects": {
+        "national": "inputs/reference/ramsar/v0.1.0/ramsar.geojson",
+        "orinoquia": "inputs/reference/orinoquia_savannas/v0.1.0/orinoquia_savannas.metadata.json",
+        "ejeCafetero": "inputs/reference/eje_cafetero_wetlands/v0.1.0/eje_cafetero_wetlands.metadata.json",
+        "unlisted": "releases/catalog-v3-7-1/manifest.json"
+      },
+      "networkAllowlist": {
+        "dataHosts": [
+          { "host": "127.0.0.1", "purpose": "Local page server and its /metrics-api and /private-files proxies" },
+          { "host": "localhost", "purpose": "Local page server" },
+          { "host": "api.decision-making-support-tool.xyz", "purpose": "Metrics API on the VM" },
+          { "host": "storage.googleapis.com", "pathPrefix": "/pnn-priorizando-la-naturaleza-public/", "purpose": "Public file bucket" },
+          { "host": "storage.googleapis.com", "pathPrefix": "/pnn-priorizando-la-naturaleza/", "purpose": "Private Layer Bucket" }
+        ],
+        "approvedThirdPartyHosts": [
+          { "host": "js.arcgis.com", "purpose": "ArcGIS Maps SDK (map engine)" },
+          { "host": "cdn.arcgis.com", "purpose": "ArcGIS map styles and fonts" },
+          { "host": "static.arcgis.com", "purpose": "ArcGIS static assets" },
+          { "host": "basemaps.arcgis.com", "purpose": "Esri basemap vector tiles" },
+          { "host": "services.arcgisonline.com", "purpose": "Esri basemap services" },
+          { "host": "server.arcgisonline.com", "purpose": "Esri basemap tiles" },
+          { "host": "cdnjs.cloudflare.com", "pathPrefix": "/ajax/libs/font-awesome/", "purpose": "Font Awesome icons" },
+          { "host": "fonts.googleapis.com", "purpose": "Google Fonts stylesheets (frontend/src/index.html)" },
+          { "host": "fonts.gstatic.com", "purpose": "Google Fonts files (frontend/src/index.html)" },
+          { "host": "identitytoolkit.googleapis.com", "purpose": "Firebase Authentication" },
+          { "host": "securetoken.googleapis.com", "purpose": "Firebase Authentication token refresh" },
+          { "host": "firestore.googleapis.com", "purpose": "Cloud Firestore (account and region access records)" },
+          { "host": "dises-decision-making-tool.firebaseapp.com", "purpose": "Firebase sign-in helper pages (authDomain)" },
+          { "host": "apis.google.com", "purpose": "Google sign-in popup loader used by Firebase Authentication" },
+          { "host": "accounts.google.com", "purpose": "Google Identity Services sign-in" },
+          { "host": "www.gstatic.com", "purpose": "Google sign-in assets; not referenced in frontend/src, owner to confirm" }
+        ],
+        "forbiddenHosts": []
+      }
+    }
+  }
+}
