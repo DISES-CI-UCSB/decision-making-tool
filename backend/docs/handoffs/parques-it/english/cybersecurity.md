@@ -60,7 +60,7 @@ Each finding below combines what was found, why it matters, the likelihood/impac
 - Accept public unauthenticated reads of published geospatial assets, or require private authenticated delivery (SEC-01).
 - Choose the metrics API’s long-term home and whether it stays unauthenticated (SEC-02).
 - Keep Firebase Google sign-in, or require a Parques institutional identity provider.
-- Complete Firebase project Owner transfer, billing, authorized domains, and backups — see the checklist later on this page. Likelihood/impact ratings in the register below are unchanged.
+- Build GTIC's own Firebase project (Owners, billing, authorized domains, backups) — see the [Firebase project setup guide](./reception/firebase-project-setup.md) and the access notes later on this page. Likelihood/impact ratings in the register below are unchanged.
 
 | ID     | Finding                                                                                                                      | Why it matters                                                                                                                                       | Likelihood / impact                                               | Required response                                                                                                             | Owner to confirm                             |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
@@ -77,7 +77,7 @@ Each finding below combines what was found, why it matters, the likelihood/impac
 - Is public, unauthenticated access acceptable for every currently published geospatial layer and generated output?
 - Must the application use a Parques institutional identity provider instead of Firebase Google sign-in?
 - Should the metrics service be public, authenticated through an API gateway, restricted by network policy, or hosted entirely inside Parques infrastructure?
-- Who owns the Firebase project, Blob storage, server credentials, backups, monitoring, vulnerability management, and incident response after handoff?
+- Who owns Blob storage, server credentials, backups, monitoring, vulnerability management, and incident response after handoff? (GTIC owns its Firebase project from the start.)
 - What retention, audit, encryption, data-classification, and Colombian privacy requirements apply to user records, logs, and planning datasets?
 - Is Vercel an approved production platform, and which WAF, header, TLS, domain, and availability standards must apply?
 
@@ -98,54 +98,50 @@ Each finding below combines what was found, why it matters, the likelihood/impac
 
 </details>
 
-<a id="firebase-project-transfer-checklist"></a>
-## Firebase project transfer checklist
+<a id="firebase-project-setup-and-access"></a>
+## Firebase project setup and access
 
-This is the procedure for making Parques / PNNC-GTIC the operator of the existing Firebase project. It does not close the still-open policy question of whether Google sign-in should later be replaced by an institutional identity provider. It is also not a capacity study: **no Firebase load, quota, or saturation tests have been run**, and this checklist does not claim any.
+GTIC (Grupo de Tecnologías de Información y Comunicaciones) creates and owns its own Firebase project from the start. Nothing is transferred from Spatial Lab's project, `dises-decision-making-tool`, and no accounts are imported: everyone signs in and sets up an authenticator again. The step-by-step procedure, the switch-over runbook, and the Google Support case text are in the [Firebase project setup guide](./reception/firebase-project-setup.md). This section covers what that guide does not: who controls what, how accounts get access, and backups.
 
-Do not copy Admin SDK keys, service-account JSON, or other privileged credentials into this document, tickets, or chat. The Angular web config (`projectId` and other public client fields) is not a privileged secret. Treat Admin credentials as vault material only.
+This does not close the still-open policy question of whether Google sign-in should later be replaced by an institutional identity provider. It is also not a capacity study: **no Firebase load, quota, or saturation tests have been run**, and this section does not claim any.
 
-Current project ID: `dises-decision-making-tool`. Auth hostname used by the app: `dises-decision-making-tool.firebaseapp.com`. Older sign-in flow notes live in [`parques-it-auth-blob-storage-eng.md`](../parques-it-auth-blob-storage-eng.md); that file is superseded for architecture and should be used only as background.
+Do not copy Admin SDK keys, service-account JSON, or other privileged credentials into this document, tickets, or chat. The Angular web config (`projectId` and other public client fields) is not a privileged secret. Treat Admin credentials as vault material only. Spatial Lab never holds a key for GTIC's project.
 
-There are two different “owner” roles, and Parques needs both:
+Spatial Lab's own project, `dises-decision-making-tool`, is the history this setup copies. Older sign-in flow notes live in [`parques-it-auth-blob-storage-eng.md`](../parques-it-auth-blob-storage-eng.md); that file is superseded for architecture and should be used only as background.
+
+There are two different "owner" roles, and Parques needs both:
 
 | Layer | What it controls | Where it lives |
 | --- | --- | --- |
 | Google Cloud / Firebase **project Owner** | Billing, authorized domains, Auth providers, Firestore rules deploys, exports, IAM | Firebase Console / Google Cloud IAM |
 | In-app **super-admin** | Assign roles and SIRAP regions, appoint SIRAP regional admins, reset lost authenticators | Cloud Firestore `users/{uid}` |
 
-### 1. Add Parques as project Owner
+### 1. Project Owners and billing
 
-- In Google Cloud IAM for `dises-decision-making-tool`, add at least two Parques / PNNC-GTIC Google accounts as **Owner**. Prefer institutional accounts, not personal Gmail, if Parques policy requires it.
-- Also grant those accounts Firebase Console access. Owner is enough; do not invent extra custom roles unless Parques IAM policy says otherwise.
-- Confirm the project’s Google Cloud organization/folder. If Parques requires the project to live in a PNNC organization, complete that org move while Spatial Lab still has Owner — do not leave a single remaining Owner mid-move.
-- Keep at least one Spatial Lab Owner in place until the later step-down checks pass.
-- Verify a Parques Owner can open Authentication, Firestore, Billing, and IAM without borrowing a Spatial Lab login.
+GTIC chooses the Google Cloud project, its name and ID, where it sits in GTIC's organization, who the Owners are, and the billing account. Spatial Lab does not need to know any of these (guide steps 1 and 2).
 
-### 2. Move billing
-
-- Identify the Google Cloud billing account currently attached to the project.
-- Attach a Parques-owned billing account before the last Spatial Lab Owner is removed. Firebase Authentication + Firestore in production typically require a billed (Blaze) project; confirm the plan in Console rather than assuming it.
+- Name at least two GTIC Google accounts as **Owner**. Prefer institutional accounts, not personal Gmail, if Parques policy requires it. Owner is enough; do not invent extra custom roles unless Parques IAM policy says otherwise.
+- Link a GTIC billing account (Blaze plan). The Identity Platform upgrade that authenticator setup needs only runs on a billed project.
 - Confirm who receives budget alerts, and that invoices go to a Parques cost center.
 - Do not store billing account numbers, payment instruments, or API keys in this handoff.
+- Verify an Owner can open Authentication, Firestore, Billing, and IAM.
 
-### 3. Confirm authorized domains
+### 2. Authorized domains
 
-In Firebase Authentication → Settings → Authorized domains, keep only the hosts that should be allowed to complete Google sign-in:
+In Firebase Authentication → Settings → Authorized domains, keep only the hosts that should be allowed to complete Google sign-in. The guide's step 7 adds them with a script, which only adds and never removes:
 
-- `localhost` (local development)
-- `dises-decision-making-tool.firebaseapp.com` and `dises-decision-making-tool.web.app` (Firebase defaults)
-- The live production frontend host (as of this writing the Vercel app is `decision-making-tool-tau.vercel.app`)
-- Any **approved** custom domain, once DNS actually serves the app — do not add a domain that is still 404
-- Preview or staging hosts only if Parques wants sign-in on those URLs
+- `localhost` (local development; test projects only)
+- The project's own `<site>.firebaseapp.com` and `<site>.web.app` (Firebase's sign-in helper pages; they exist once step 8 creates the default Hosting site)
+- GTIC's test site, `test-priorizandolanaturaleza.parquesnacionales.gov.co`
+- The production host, added the same way when it exists. Do not add a domain that is still 404.
 
-After the list is correct, have a Parques Owner complete a Google sign-in on production and on localhost. A domain missing from this list looks like a broken login, not an application bug.
+After the list is correct, have a GTIC Owner complete a Google sign-in on the site and on localhost. A domain missing from this list looks like a broken login, not an application bug.
 
-### 4. Review Authentication and Firestore
+### 3. Review Authentication and Firestore
 
 - **Identity** is Firebase Authentication (Google sign-in). **Authorization** is Cloud Firestore. Signing in does not by itself grant decision-maker, manager, or admin privileges.
-- Leave the Google sign-in provider enabled until Parques formally chooses a different identity provider.
-- Review and, if Parques will operate the project, take ownership of deploying `firestore.rules` from this repository. Rules deny unmatched access by default.
+- Leave the Google sign-in provider enabled until Parques formally chooses a different identity provider. The Email/Password provider is on in a test project and off in production (guide step 5).
+- GTIC deploys `firestore.rules` from this repository with guide step 10. Rules deny unmatched access by default.
 - Principal collections to know (do not paste document contents into tickets):
 
 | Collection | Purpose |
@@ -154,33 +150,33 @@ After the list is correct, have a Parques Owner complete a Google sign-in on pro
 | `users/{uid}` | User records: `status`, `tier`, `role`, SIRAP grants, `mfaEnrolledAt` (the person's own authenticator-setup time) |
 | `userDirectory/{uid}` | Name and email row for each active user, written only by that person at sign-in |
 | `sirapAccessRequests/{uid}_{sirapId}` | Per-region SIRAP data-access requests |
-| `users/{uid}/savedSolutionScenarios/{id}` | Signed-in users’ saved scenarios (user data; include in backups) |
+| `users/{uid}/savedSolutionScenarios/{id}` | Signed-in users' saved scenarios (user data; include in backups) |
 | `mail` | Reserved for admin-notification documents; nothing in the app writes it now, and client access is denied by rules |
 
-- Privileged server credentials (Firebase Admin / service accounts) stay in a Parques secrets vault. Rotate any key that Spatial Lab previously held before step-down.
-- The Metrics API reads Firebase with its own dedicated service account, `dmt-metrics-api-firebase`, which holds only Firebase Authentication Admin and Cloud Datastore User. Setup and rotation are in the [Metrics API VM runbook](./reception/metrics-api-vm-runbook.md#service-account-keys).
+- Privileged server credentials (Firebase Admin / service accounts) stay in a Parques secrets vault.
+- The Metrics API reads Firebase with its own dedicated service account, `dmt-metrics-api-firebase`, which holds only Firebase Authentication Admin and Cloud Datastore User. Guide step 11 creates it. Mounting and rotation are in the [Metrics API VM runbook](./reception/metrics-api-vm-runbook.md#service-account-keys).
 
-### 5. How accounts get access
+### 4. How accounts get access
 
 Google identity and application access are separate. Nobody approves ordinary accounts.
 
 - **New accounts.** The user signs in with Google, which creates their own default `users/{uid}` record (`role: user`, `tier: 2`, `status: active`, no regions). They must then set up an authenticator before getting access beyond the public tier. Rules let a person create only that default record, and nobody can approve themselves, admins included.
 - **Roles and account status.** Only super-admins change roles and account status.
 - **SIRAP data access.** After setup, the user can request Orinoquía and/or Eje Cafetero. A super-admin, or a regional admin for that SIRAP, approves or denies the region. A regional admin can grant a region only to someone who already holds one of their regions or has a pending request for it. Denial removes that region from `allowedSirapIds` without deleting the Google account.
-- **Account-level block.** Set `users/{uid}.status` to `denied`; the person's next sign-in ends with an “account is not active” message. The Admin console has no control for it, so a super-admin or project Owner does it in Firestore Console. Do not leave someone you mean to block as `status: active`.
+- **Account-level block.** Set `users/{uid}.status` to `denied`; the person's next sign-in ends with an "account is not active" message. The Admin console has no control for it, so a super-admin or project Owner does it in Firestore Console. Do not leave someone you mean to block as `status: active`.
 - **Lost or removed authenticator.** A super-admin resets it from the Admin console after verifying identity. See [Resetting a lost authenticator](./reception/service-users-and-permissions.md#resetting-a-lost-authenticator).
 - Regional SIRAP admins **cannot** change roles or reset authenticators. They can only grant or revoke SIRAP regions they administer.
 
-### 6. Promote Parques staff
+### 5. First super-admin and promoting Parques staff
 
-Do this after at least one Parques operator can sign in and set up an authenticator.
+A new GTIC project starts with no super-admin, so a project Owner bootstraps the first one with guide step 13.
 
-- If Spatial Lab still has an in-app super-admin, that person promotes the first Parques staff account from the Admin console by choosing the **Super admin** role.
-- If no in-app super-admin remains, a Firebase project Owner bootstraps the first Parques super-admin by editing that person's `users/{uid}` record in Firestore Console **after that person has signed in once** (the first sign-in creates the record): `role: super-admin`, `tier: 3`, `status: active`. Then that Parques super-admin promotes everyone else. Do not share that uid in this document.
-- Promote at least two Parques super-admins so one departure cannot lock role changes and authenticator resets.
+- The person signs in once with Google and sets up an authenticator (the first sign-in creates their `users/{uid}` record). A project Owner then runs `13-bootstrap-super-admin.mjs --project <id> --email <person>`, which sets `role: super-admin`, `tier: 3`, `status: active`. It refuses if the person has not signed in or has no authenticator yet. The person signs out and back in with a code. Do not share their uid in this document.
+- Then that super-admin promotes everyone else from the Admin console by choosing the **Super admin** role.
+- Promote at least two GTIC super-admins so one departure cannot lock role changes and authenticator resets.
 - Tier 3 (Manager) belongs to super-admins only; every other active role is tier 2 (Decision Maker). The separate `science_publisher` role is retired.
 
-### 7. SIRAP regional admins versus global admin
+### 6. SIRAP regional admins versus global admin
 
 These are application roles in `users/{uid}`, not Google Cloud IAM roles.
 
@@ -194,9 +190,9 @@ Assign regional admins by writing `administeredSirapIds` to `orinoquia` and/or `
 
 A regional admin is not a Cloud project Owner. Do not grant Google Cloud Owner to people who only need to approve regional access requests.
 
-### 8. Backups and exports
+### 7. Backups and exports
 
-No Firebase backup/restore drill is documented in this repository today. Before Spatial Lab steps down, Parques should:
+No Firebase backup/restore drill is documented in this repository today. A new project has none of this configured, so GTIC should, before go-live:
 
 - Enable or confirm scheduled **Cloud Firestore managed exports** to a Parques-owned Cloud Storage bucket. Include subcollections (saved scenarios).
 - Export Authentication users if Parques identity/retention policy requires a copy of Google-linked accounts.
@@ -206,21 +202,13 @@ No Firebase backup/restore drill is documented in this repository today. Before 
 
 This is backup hygiene, not a load test, and it does not measure Auth or Firestore quotas under concurrent users.
 
-### 9. Step down Spatial Lab
+### 8. Switching over from Spatial Lab's project
 
-Only after a Parques Owner has demonstrated all of the following:
+GTIC's project depends on nothing in Spatial Lab's. The switch-over runbook is in section 4 of the [setup guide](./reception/firebase-project-setup.md#4-switch-over-runbook). Before go-live, GTIC confirms:
 
-- Open Firebase Console as Owner without a Spatial Lab account
-- Change (or verify) authorized domains
-- Run a Firestore export to a Parques bucket
-- Sign in to the production app
-- Promote at least one additional Parques staff user
-- Decide a test SIRAP access request and grant/revoke one SIRAP region
+- The deployed API and the built site name GTIC's project ID. A search of the deployment finds no `dises-decision-making-tool`.
+- Spatial Lab's Firebase key is removed from GTIC's API.
+- A GTIC Owner has signed in to the app, bootstrapped a super-admin (step 13), and decided a test SIRAP access request, granting and revoking one SIRAP region.
+- The Google Support case for the email action link is answered (guide step 12) before anyone sets up an authenticator.
 
-Then:
-
-- Downgrade or remove Spatial Lab Google Cloud Owner/Editor accounts. Never remove the last Owner.
-- Revoke or rotate Admin SDK / service-account keys Spatial Lab used.
-- Leave a dated break-glass contact for a short agreed window, then close it.
-- Keep this checklist as the operator record; do not treat a leftover Spatial Lab login as the recovery plan.
-
+Spatial Lab keeps its own project for its own use. Saved scenarios in that project stay there. Keep this section as the operator record.

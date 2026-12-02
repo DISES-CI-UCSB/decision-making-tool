@@ -21,7 +21,7 @@ Never paste key contents, tokens, or `.env` values into tickets, chat, logs, or 
 | A DNS name for the API, for example `api.<gtic-domain>` | GTIC | Step 3 and the release gate |
 | The web address of the DISES Web App, for example `https://decision-making-tool-tau.vercel.app` | Spatial Lab | Step 5 (`DMT_CORS_ORIGINS`) and the bucket CORS rule |
 | GCS signer key: JSON key for a service account with only Storage Object Viewer on the Private Layer Bucket | GTIC (bucket owner) | Step 6 |
-| Firebase key: JSON key for the dedicated `dmt-metrics-api-firebase` service account with only Firebase Authentication Admin and Cloud Datastore User on the Firebase project | Firebase project owner (Spatial Lab today) | Step 6 |
+| Firebase key: JSON key for the dedicated `dmt-metrics-api-firebase` service account with only Firebase Authentication Admin and Cloud Datastore User on the Firebase project | GTIC (project Owner), from [setup guide step 11](./firebase-project-setup.md#step-11-create-the-metrics-api-service-account-script) | Step 6 |
 | The repository commit to deploy | Spatial Lab | Step 4 |
 
 See [Service-account keys](#service-account-keys) for how to create both keys with the smallest permissions.
@@ -165,7 +165,7 @@ Names only. Set them in `backend/.env` on the VM. Container paths are the defaul
 
 | Name | Set to | Required |
 | --- | --- | --- |
-| `DMT_FIREBASE_PROJECT_ID` | Firebase project id. Default `dises-decision-making-tool`. | Yes |
+| `DMT_FIREBASE_PROJECT_ID` | GTIC's Firebase project ID. Set it to the project you built with the [setup guide](./firebase-project-setup.md). | Yes |
 | `DMT_GCS_BUCKET` | Private Layer Bucket name. Default `pnn-priorizando-la-naturaleza`. | Yes |
 | `DMT_DOWNLOAD_CATALOG_PATH` | `/backend/runtime-artifacts/download-catalog.json` | Yes |
 | `DMT_FIREBASE_SERVICE_ACCOUNT_FILE` | `/run/secrets/dmt/firebase-admin.json` | Yes |
@@ -260,17 +260,25 @@ The service uses the key to:
 
 Grant **Firebase Authentication Admin** (`roles/firebaseauth.admin`) and **Cloud Datastore User** (`roles/datastore.user`) on the Firebase project to a dedicated service account. Without them, downloads return 503 `session_check_failed` and resets return 503 `account_update_failed`. Do not reuse the default Firebase Admin SDK account, which can also change project settings, security rules, and other Firebase products.
 
+The [Firebase project setup guide](./firebase-project-setup.md#step-11-create-the-metrics-api-service-account-script), step 11, does this with one script. Run it from `frontend/` as a GTIC project Owner, writing the key straight to the VM's secret mount or a safe path you copy from:
+
 ```bash
-gcloud iam service-accounts create dmt-metrics-api-firebase --project=dises-decision-making-tool \
+node scripts/firebase-setup/11-metrics-api-service-account.mjs --project <id> --key-out <path>
+```
+
+The manual equivalent, with `<id>` as GTIC's Firebase project ID:
+
+```bash
+gcloud iam service-accounts create dmt-metrics-api-firebase --project=<id> \
   --display-name="DISES Metrics API Firebase access"
-gcloud projects add-iam-policy-binding dises-decision-making-tool \
-  --member="serviceAccount:dmt-metrics-api-firebase@dises-decision-making-tool.iam.gserviceaccount.com" \
+gcloud projects add-iam-policy-binding <id> \
+  --member="serviceAccount:dmt-metrics-api-firebase@<id>.iam.gserviceaccount.com" \
   --role="roles/firebaseauth.admin"
-gcloud projects add-iam-policy-binding dises-decision-making-tool \
-  --member="serviceAccount:dmt-metrics-api-firebase@dises-decision-making-tool.iam.gserviceaccount.com" \
+gcloud projects add-iam-policy-binding <id> \
+  --member="serviceAccount:dmt-metrics-api-firebase@<id>.iam.gserviceaccount.com" \
   --role="roles/datastore.user"
 gcloud iam service-accounts keys create firebase-key.json \
-  --iam-account="dmt-metrics-api-firebase@dises-decision-making-tool.iam.gserviceaccount.com"
+  --iam-account="dmt-metrics-api-firebase@<id>.iam.gserviceaccount.com"
 ```
 
 Firestore IAM cannot limit access to one collection, so these roles can read and write every Firestore document and Authentication account in the project. They cannot deploy security rules, change project settings, or reach other Google Cloud services.
@@ -307,7 +315,7 @@ $env:DMT_TEST_SERVICE_URL = 'https://api.<gtic-domain>'
 npm run test:gate
 ```
 
-The gate needs the test-only Firebase Admin key on the workstation, at the repository root or at the path in `DMT_TEST_FIREBASE_ADMIN_KEY_FILE`. That key creates throwaway test accounts. It is a different key from the two on the VM and never goes on the VM. Other test overrides (`DMT_TEST_GCS_BUCKET` and the `DMT_TEST_*_OBJECT` names) are in [`tests/support/downloads/service-config.ts`](../../../../../tests/support/downloads/service-config.ts).
+The gate needs the test-only Firebase Admin key on the workstation (created by [setup guide step 14](./firebase-project-setup.md#step-14-test-only-admin-key-script-test-projects-only), test projects only), at the repository root or at the path in `DMT_TEST_FIREBASE_ADMIN_KEY_FILE`. That key creates throwaway test accounts. It is a different key from the two on the VM and never goes on the VM. Other test overrides (`DMT_TEST_GCS_BUCKET` and the `DMT_TEST_*_OBJECT` names) are in [`tests/support/downloads/service-config.ts`](../../../../../tests/support/downloads/service-config.ts).
 
 Pass means the command exits `0` and reports the release gate as passed. Do not send traffic to the new host until it does.
 
@@ -344,7 +352,7 @@ Not run yet. It needs GTIC's GCS signer key and a fresh VM. Steps:
 
 GTIC should complete these before go-live.
 
-1. **Firebase email links, only if GTIC creates a new Firebase project.** Open a Google Support request to set the project's email action link target (`notification.sendEmail.callbackUri`) to the DISES Web App's `/auth/action` page, for example `https://<app-web-address>/auth/action`. Without it, Firebase email links, such as email verification, open the default Firebase page instead of the app. A new project also changes `DMT_FIREBASE_PROJECT_ID`, the frontend Firebase settings, and the Firebase settings in `tests/support/downloads/service-config.ts`.
+1. **Firebase project and email links.** Build GTIC's own Firebase project with the [Firebase project setup guide](./firebase-project-setup.md), steps 0 to 14. Open the Google Support case in step 12 (one case per Firebase project) to set the project's email action link target (`notification.sendEmail.callbackUri`) to the DISES Web App's `/auth/action` page, for example `https://<app-web-address>/auth/action`. Without it, Firebase email links open the default Firebase page, which undoes a new authenticator the moment an email scanner opens the link. Your project also sets `DMT_FIREBASE_PROJECT_ID` and the frontend Firebase settings, and Spatial Lab sets the Firebase settings in `tests/support/downloads/service-config.ts`.
 2. **Bucket CORS rule for the DISES Web App address.** The browser will fetch signed links directly from `storage.googleapis.com`. CORS only lets that page read the response; the bucket stays private. Save as `cors.json` (replace the origin):
 
    ```json
@@ -364,6 +372,6 @@ GTIC should complete these before go-live.
    ```
 
 3. **Least-privilege keys.** Issue the GCS signer key with only Storage Object Viewer on `pnn-priorizando-la-naturaleza`, as in [Service-account keys](#service-account-keys).
-4. **Key rotation with overlap.** Rotate both keys on a schedule and when people leave, following [Rotating a key with overlap](#rotating-a-key-with-overlap). Rotate any key Spatial Lab held before step-down.
+4. **Key rotation with overlap.** Rotate both keys on a schedule and when people leave, following [Rotating a key with overlap](#rotating-a-key-with-overlap). Spatial Lab never holds a key for GTIC's Firebase project.
 5. **Uptime alerting.** Choose the monitor and the on-call contact in [Uptime](#uptime).
 6. **Release gate before go-live.** Run [Verification](#verification-release-gate) against the GTIC host. Point the DISES Web App at it only after the gate passes.

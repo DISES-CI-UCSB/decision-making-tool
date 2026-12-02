@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from ..config import _env_int
 
-DEFAULT_FIREBASE_PROJECT_ID = "dises-decision-making-tool"
 DEFAULT_GCS_BUCKET = "pnn-priorizando-la-naturaleza"
 DEFAULT_SIGNED_URL_TTL_SECONDS = 900
 # Google's V4 signed URLs reject lifetimes over 7 days, so larger values clamp here.
@@ -33,7 +32,8 @@ class DownloadSettings:
 
     def credentials_configured(self) -> bool:
         return bool(
-            self.catalog_path
+            self.firebase_project_id
+            and self.catalog_path
             and (self.firebase_service_account_json or self.firebase_service_account_file)
             and (self.gcs_service_account_json or self.gcs_service_account_file)
         )
@@ -53,7 +53,7 @@ def get_download_settings() -> DownloadSettings:
     if access_allow_ttl_seconds > 0 and access_deny_ttl_seconds >= access_allow_ttl_seconds:
         access_deny_ttl_seconds = max(access_allow_ttl_seconds - 1, 0)
     return DownloadSettings(
-        firebase_project_id=os.getenv("DMT_FIREBASE_PROJECT_ID", DEFAULT_FIREBASE_PROJECT_ID),
+        firebase_project_id=os.getenv("DMT_FIREBASE_PROJECT_ID", "").strip(),
         gcs_bucket=os.getenv("DMT_GCS_BUCKET", DEFAULT_GCS_BUCKET),
         catalog_path=os.getenv("DMT_DOWNLOAD_CATALOG_PATH") or None,
         firebase_service_account_json=os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or None,

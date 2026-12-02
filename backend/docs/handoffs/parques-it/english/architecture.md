@@ -7,7 +7,7 @@
 ## Read this if
 
 - You are reviewing the system picture, components, runtime, and configuration — continue on this page.
-- You need Firebase project ownership, billing, authorized domains, or admin transfer — that checklist is in [`cybersecurity.md`](./cybersecurity.md#firebase-project-transfer-checklist), not an Architecture runbook.
+- You need to set up GTIC's Firebase project (ownership, billing, authorized domains, first admin) — that guide is [`reception/firebase-project-setup.md`](./reception/firebase-project-setup.md), not an Architecture runbook. Account-access rules are in [`cybersecurity.md`](./cybersecurity.md#firebase-project-setup-and-access).
 - You need the live FastAPI routes, job queue, and artifact variables — skip to [Custom-area FastAPI surface](#custom-area-fastapi-surface) on this page.
 
 ## System purpose

@@ -134,7 +134,8 @@ test.describe('FBT-029', () => {
           const layerSearch = layerPanel.getByRole('textbox', {
             name: /Buscar capas disponibles|Search available layers/,
           });
-          const searchResultCount = layerPanel.getByText(/\b(coincidencias?|match(es)?)\b/);
+          // Only the count line ("3 matches"). An empty-result message such as "No layers match your search" is not a count.
+          const searchResultCount = layerPanel.getByText(/^\s*\d+\s+(coincidencias?|match(es)?)\b/);
           for (const label of regionalLayerLabels) {
             // A national match first, so a count of 0 below comes from this search and not an earlier one.
             await layerSearch.fill('RAMSAR');

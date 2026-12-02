@@ -60,7 +60,7 @@ Cada hallazgo que aparece a continuación combina lo que se encontró, por qué 
 - Aceptar las lecturas públicas sin autenticación de los activos geoespaciales publicados, o exigir una entrega privada autenticada (SEC-01).
 - Elegir la ubicación a largo plazo de la API de métricas y si permanece sin autenticación (SEC-02).
 - Conservar el inicio de sesión con Google mediante Firebase, o exigir un proveedor de identidad institucional de Parques.
-- Completar la transferencia del Owner del proyecto de Firebase, la facturación, los dominios autorizados y las copias de seguridad; consulte la [lista de verificación más adelante en esta página](#firebase-project-transfer-checklist). Las calificaciones de probabilidad/impacto del registro siguiente no cambian.
+- Construir el proyecto de Firebase propio de GTIC (Owners, facturación, dominios autorizados, copias de seguridad); consulte la [guía de configuración del proyecto de Firebase](./firebase-project-setup.md) y las notas de acceso más adelante en esta página. Las calificaciones de probabilidad/impacto del registro siguiente no cambian.
 
 | ID     | Hallazgo                                                                                                                           | Por qué es importante                                                                                                                                                            | Probabilidad / impacto                                                | Respuesta requerida                                                                                                                                            | Responsable por confirmar                                    |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -77,7 +77,7 @@ Cada hallazgo que aparece a continuación combina lo que se encontró, por qué 
 - ¿Es aceptable el acceso público sin autenticación para todas las capas geoespaciales y los resultados generados que se publican actualmente?
 - ¿Debe la aplicación utilizar un proveedor de identidad institucional de Parques en lugar del inicio de sesión con Google mediante Firebase?
 - ¿El servicio de métricas debe ser público, autenticarse mediante una puerta de enlace de API, restringirse mediante una política de red o alojarse completamente en la infraestructura de Parques?
-- ¿Quién será responsable del proyecto de Firebase, el almacenamiento Blob, las credenciales del servidor, las copias de seguridad, el monitoreo, la gestión de vulnerabilidades y la respuesta a incidentes después de la entrega técnica?
+- ¿Quién será responsable del almacenamiento Blob, las credenciales del servidor, las copias de seguridad, el monitoreo, la gestión de vulnerabilidades y la respuesta a incidentes después de la entrega técnica? (GTIC es dueño de su proyecto de Firebase desde el comienzo.)
 - ¿Qué requisitos de retención, auditoría, cifrado, clasificación de datos y privacidad de Colombia se aplican a los registros de usuarios, los registros de eventos y los conjuntos de datos de planificación?
 - ¿Vercel es una plataforma de producción aprobada y qué estándares de WAF, encabezados, TLS, dominio y disponibilidad deben aplicarse?
 
@@ -98,14 +98,16 @@ Cada hallazgo que aparece a continuación combina lo que se encontró, por qué 
 
 </details>
 
-<a id="firebase-project-transfer-checklist"></a>
-## Lista de verificación de transferencia del proyecto Firebase
+<a id="firebase-project-setup-and-access"></a>
+## Configuración del proyecto Firebase y acceso
 
-Este es el procedimiento para que Parques / PNNC-GTIC pase a operar el proyecto de Firebase existente. No cierra la pregunta de política aún abierta de si el inicio de sesión con Google debe reemplazarse más adelante por un proveedor de identidad institucional.
+GTIC (Grupo de Tecnologías de Información y Comunicaciones) crea su propio proyecto de Firebase y es su dueño desde el comienzo. No se transfiere nada del proyecto de Spatial Lab, `dises-decision-making-tool`, y no se importa ninguna cuenta: todas las personas inician sesión de nuevo y configuran de nuevo su autenticador. El procedimiento paso a paso, la guía operativa del cambio de proyecto y el texto del caso de soporte de Google están en la [guía de configuración del proyecto de Firebase](./firebase-project-setup.md). Esta sección cubre lo que esa guía no cubre: quién controla qué, cómo obtienen acceso las cuentas y las copias de seguridad.
 
-No copie claves del Admin SDK, JSON de cuentas de servicio ni otras credenciales privilegiadas en este documento, en tickets ni en el chat. La configuración web de Angular (`projectId` y otros campos públicos del cliente) no es un secreto privilegiado. Trate las credenciales de administrador únicamente como material de la bóveda.
+Esto no cierra la pregunta de política aún abierta de si el inicio de sesión con Google debe reemplazarse más adelante por un proveedor de identidad institucional. Tampoco es un estudio de capacidad: **no se ha ejecutado ninguna prueba de carga, de cuotas ni de saturación de Firebase**, y esta sección no afirma ninguna.
 
-ID actual del proyecto: `dises-decision-making-tool`. Nombre de host de autenticación que usa la aplicación: `dises-decision-making-tool.firebaseapp.com`. Notas anteriores sobre el flujo de inicio de sesión están en [`parques-it-auth-blob-storage-eng.md`](../parques-it-auth-blob-storage-eng.md); ese archivo está reemplazado en lo que respecta a la arquitectura y debe usarse solo como contexto de fondo.
+No copie claves del Admin SDK, JSON de cuentas de servicio ni otras credenciales privilegiadas en este documento, en tickets ni en el chat. La configuración web de Angular (`projectId` y otros campos públicos del cliente) no es un secreto privilegiado. Trate las credenciales de administrador únicamente como material de la bóveda. Spatial Lab nunca tiene una clave del proyecto de GTIC.
+
+El proyecto propio de Spatial Lab, `dises-decision-making-tool`, es el antecedente que esta configuración copia. Notas anteriores sobre el flujo de inicio de sesión están en [`parques-it-auth-blob-storage-eng.md`](../parques-it-auth-blob-storage-eng.md); ese archivo está reemplazado en lo que respecta a la arquitectura y debe usarse solo como contexto de fondo.
 
 Hay dos roles de «propietario» distintos, y Parques necesita ambos:
 
@@ -114,38 +116,32 @@ Hay dos roles de «propietario» distintos, y Parques necesita ambos:
 | Google Cloud / Firebase **project Owner** | Facturación, dominios autorizados, proveedores de Auth, despliegues de reglas de Firestore, exportaciones, IAM | Firebase Console / Google Cloud IAM |
 | **super-admin** de la aplicación | Asignar roles y regiones SIRAP, nombrar administradores regionales SIRAP, restablecer autenticadores perdidos | Cloud Firestore `users/{uid}` |
 
-### 1. Agregar a Parques como Owner del proyecto
+### 1. Owners del proyecto y facturación
 
-- En Google Cloud IAM para `dises-decision-making-tool`, agregue al menos dos cuentas de Google de Parques / PNNC-GTIC como **Owner**. Prefiera cuentas institucionales, no Gmail personal, si la política de Parques lo exige.
-- Otorgue también a esas cuentas acceso a Firebase Console. Owner es suficiente; no invente roles personalizados adicionales a menos que la política de IAM de Parques indique lo contrario.
-- Confirme la organización o carpeta de Google Cloud del proyecto. Si Parques exige que el proyecto viva en una organización de PNNC, complete ese traslado de organización mientras Spatial Lab aún tenga Owner; no deje un único Owner restante a mitad del traslado.
-- Conserve al menos un Owner de Spatial Lab hasta que las comprobaciones posteriores de retiro se superen.
-- Verifique que un Owner de Parques pueda abrir Authentication, Firestore, Billing e IAM sin prestar un inicio de sesión de Spatial Lab.
+GTIC elige el proyecto de Google Cloud, su nombre y ID, dónde queda dentro de la organización de GTIC, quiénes son los Owners y la cuenta de facturación. Spatial Lab no necesita saber nada de esto (pasos 1 y 2 de la guía).
 
-### 2. Trasladar la facturación
-
-- Identifique la cuenta de facturación de Google Cloud actualmente asociada al proyecto.
-- Asocie una cuenta de facturación de Parques antes de quitar al último Owner de Spatial Lab. Firebase Authentication + Firestore en producción suelen exigir un proyecto facturado (Blaze); confirme el plan en la consola en lugar de asumirlo.
+- Designe al menos dos cuentas de Google de GTIC como **Owner**. Prefiera cuentas institucionales, no Gmail personal, si la política de Parques lo exige. Owner es suficiente; no invente roles personalizados adicionales a menos que la política de IAM de Parques indique lo contrario.
+- Vincule una cuenta de facturación de GTIC (plan Blaze). La actualización a Identity Platform que necesita la configuración del autenticador solo se ejecuta en un proyecto con facturación.
 - Confirme quién recibe las alertas de presupuesto y que las facturas lleguen a un centro de costos de Parques.
 - No almacene números de cuentas de facturación, instrumentos de pago ni claves de API en esta entrega técnica.
+- Verifique que un Owner pueda abrir Authentication, Firestore, Billing e IAM.
 
-### 3. Confirmar los dominios autorizados
+### 2. Dominios autorizados
 
-En Firebase Authentication → Settings → Authorized domains, conserve únicamente los hosts que deban poder completar el inicio de sesión con Google:
+En Firebase Authentication → Settings → Authorized domains, conserve únicamente los hosts que deban poder completar el inicio de sesión con Google. El paso 7 de la guía los agrega con un script, que solo agrega y nunca quita:
 
-- `localhost` (desarrollo local)
-- `dises-decision-making-tool.firebaseapp.com` y `dises-decision-making-tool.web.app` (valores predeterminados de Firebase)
-- El host de producción del frontend en vivo (al momento de redactar esto, la aplicación de Vercel es `decision-making-tool-tau.vercel.app`)
-- Cualquier dominio personalizado **aprobado**, una vez que el DNS realmente sirva la aplicación; no agregue un dominio que aún responda 404
-- Hosts de vista previa o de ensayo solo si Parques quiere inicio de sesión en esas URL
+- `localhost` (desarrollo local; solo proyectos de prueba)
+- Los dominios propios del proyecto, `<site>.firebaseapp.com` y `<site>.web.app` (las páginas auxiliares de inicio de sesión de Firebase; existen una vez que el paso 8 crea el sitio de Hosting predeterminado)
+- El sitio de prueba de GTIC, `test-priorizandolanaturaleza.parquesnacionales.gov.co`
+- El host de producción, que se agrega de la misma forma cuando exista. No agregue un dominio que aún responda 404.
 
-Cuando la lista sea correcta, pida a un Owner de Parques que complete un inicio de sesión con Google en producción y en localhost. Un dominio ausente de esta lista se ve como un inicio de sesión roto, no como un error de la aplicación.
+Cuando la lista sea correcta, pida a un Owner de GTIC que complete un inicio de sesión con Google en el sitio y en localhost. Un dominio ausente de esta lista se ve como un inicio de sesión roto, no como un error de la aplicación.
 
-### 4. Revisar Authentication y Firestore
+### 3. Revisar Authentication y Firestore
 
 - La **identidad** es Firebase Authentication (inicio de sesión con Google). La **autorización** es Cloud Firestore. Iniciar sesión no otorga por sí solo privilegios de Decision Maker, Manager o admin.
-- Deje habilitado el proveedor de inicio de sesión con Google hasta que Parques elija formalmente un proveedor de identidad distinto.
-- Revise y, si Parques operará el proyecto, asuma la responsabilidad de desplegar `firestore.rules` desde este repositorio. Las reglas deniegan de forma predeterminada todo acceso que no coincida.
+- Deje habilitado el proveedor de inicio de sesión con Google hasta que Parques elija formalmente un proveedor de identidad distinto. El proveedor Email/Password está activo en un proyecto de prueba y apagado en producción (paso 5 de la guía).
+- GTIC despliega `firestore.rules` desde este repositorio con el paso 10 de la guía. Las reglas deniegan de forma predeterminada todo acceso que no coincida.
 - Colecciones principales que conviene conocer (no pegue el contenido de los documentos en tickets):
 
 | Colección | Propósito |
@@ -157,10 +153,10 @@ Cuando la lista sea correcta, pida a un Owner de Parques que complete un inicio 
 | `users/{uid}/savedSolutionScenarios/{id}` | Escenarios guardados de las personas con sesión iniciada (datos de usuario; incluirlos en las copias de seguridad) |
 | `mail` | Reservada para documentos de notificación a administradores; nada en la aplicación la escribe hoy y las reglas deniegan el acceso del cliente |
 
-- Las credenciales privilegiadas del servidor (Firebase Admin / cuentas de servicio) permanecen en una bóveda de secretos de Parques. Rote cualquier clave que Spatial Lab haya tenido antes del retiro.
-- La Metrics API lee Firebase con su propia cuenta de servicio dedicada, `dmt-metrics-api-firebase`, que solo tiene Firebase Authentication Admin y Cloud Datastore User. La configuración y la rotación están en la guía operativa de la VM de la Metrics API (disponible solo en inglés: `docs/handoffs/parques-it/english/reception/metrics-api-vm-runbook.md`).
+- Las credenciales privilegiadas del servidor (Firebase Admin / cuentas de servicio) permanecen en una bóveda de secretos de Parques.
+- La Metrics API lee Firebase con su propia cuenta de servicio dedicada, `dmt-metrics-api-firebase`, que solo tiene Firebase Authentication Admin y Cloud Datastore User. El paso 11 de la guía la crea. El montaje y la rotación están en la guía operativa de la VM de la Metrics API (disponible solo en inglés: `docs/handoffs/parques-it/english/reception/metrics-api-vm-runbook.md`).
 
-### 5. Cómo obtienen acceso las cuentas
+### 4. Cómo obtienen acceso las cuentas
 
 La identidad de Google y el acceso a la aplicación son independientes. Nadie aprueba las cuentas ordinarias.
 
@@ -171,16 +167,16 @@ La identidad de Google y el acceso a la aplicación son independientes. Nadie ap
 - **Autenticador perdido o eliminado.** Un super-admin lo restablece desde la consola de administración después de verificar la identidad. Los pasos están en la versión en inglés: `docs/handoffs/parques-it/english/reception/service-users-and-permissions.md`.
 - Los administradores regionales SIRAP **no pueden** cambiar roles ni restablecer autenticadores. Solo pueden conceder o revocar las regiones SIRAP que administran.
 
-### 6. Promover al personal de Parques
+### 5. Primer super-admin y promoción del personal de Parques
 
-Hágalo después de que al menos un operador de Parques pueda iniciar sesión y configurar un autenticador.
+Un proyecto nuevo de GTIC empieza sin ningún super-admin, así que un Owner del proyecto asigna el primero con el paso 13 de la guía.
 
-- Si Spatial Lab todavía tiene un super-admin de la aplicación, esa persona promueve la primera cuenta de personal de Parques desde la consola de administración, eligiendo el rol **Super admin**.
-- Si no queda ningún super-admin de la aplicación, un Owner del proyecto de Firebase arranca el primer super-admin de Parques editando el registro `users/{uid}` de esa persona en Firestore Console **después de que haya iniciado sesión una vez** (el primer inicio de sesión crea el registro): `role: super-admin`, `tier: 3`, `status: active`. Luego ese super-admin de Parques promueve a las demás personas. No comparta ese uid en este documento.
-- Promueva al menos a dos super-admins de Parques para que una salida no bloquee los cambios de rol ni los restablecimientos de autenticador.
+- La persona inicia sesión una vez con Google y configura un autenticador (el primer inicio de sesión crea su registro `users/{uid}`). Luego un Owner del proyecto ejecuta `13-bootstrap-super-admin.mjs --project <id> --email <persona>`, que define `role: super-admin`, `tier: 3`, `status: active`. Se niega a continuar si la persona no ha iniciado sesión o aún no tiene un autenticador. La persona cierra sesión y vuelve a iniciarla con un código. No comparta su uid en este documento.
+- Después, ese super-admin promueve a todas las demás personas desde la consola de administración, eligiendo el rol **Super admin**.
+- Promueva al menos a dos super-admins de GTIC para que una salida no bloquee los cambios de rol ni los restablecimientos de autenticador.
 - El nivel 3 (Manager) pertenece solo a los super-admins; cualquier otro rol activo es nivel 2 (Decision Maker). El rol separado `science_publisher` está retirado.
 
-### 7. Administradores regionales SIRAP frente al administrador global
+### 6. Administradores regionales SIRAP frente al administrador global
 
 Estos son roles de la aplicación en `users/{uid}`, no roles de IAM de Google Cloud.
 
@@ -194,9 +190,9 @@ Asigne administradores regionales escribiendo `administeredSirapIds` como `orino
 
 Un administrador regional no es Owner del proyecto de Cloud. No otorgue Owner de Google Cloud a quienes solo necesitan aprobar solicitudes de acceso regional.
 
-### 8. Copias de seguridad y exportaciones
+### 7. Copias de seguridad y exportaciones
 
-Hoy este repositorio no documenta ningún ejercicio de copia de seguridad o restauración de Firebase. Antes de que Spatial Lab se retire, Parques debería:
+Hoy este repositorio no documenta ningún ejercicio de copia de seguridad o restauración de Firebase. Un proyecto nuevo no tiene nada de esto configurado, así que GTIC debería, antes de salir a producción:
 
 - Habilitar o confirmar **exportaciones administradas de Cloud Firestore** programadas hacia un bucket de Cloud Storage de Parques. Incluya las subcolecciones (escenarios guardados).
 - Exportar los usuarios de Authentication si la política de identidad/retención de Parques exige una copia de las cuentas vinculadas a Google.
@@ -204,20 +200,15 @@ Hoy este repositorio no documenta ningún ejercicio de copia de seguridad o rest
 - Almacenar las exportaciones en un bucket privado de Parques, no en Vercel Blob público.
 - Registrar quién puede ejecutar una restauración y probar una restauración en un proyecto que no sea de producción si la política de recuperación ante desastres de Parques lo exige.
 
-### 9. Retirar a Spatial Lab
+Esto es higiene de copias de seguridad, no una prueba de carga, y no mide las cuotas de Auth ni de Firestore con usuarios concurrentes.
 
-Solo después de que un Owner de Parques haya demostrado todo lo siguiente:
+### 8. Cambio desde el proyecto de Spatial Lab
 
-- Abrir Firebase Console como Owner sin una cuenta de Spatial Lab
-- Cambiar (o verificar) los dominios autorizados
-- Ejecutar una exportación de Firestore a un bucket de Parques
-- Iniciar sesión en la aplicación de producción
-- Promover al menos a un integrante adicional del personal de Parques
-- Decidir una solicitud de acceso SIRAP de prueba y conceder/revocar una región SIRAP
+El proyecto de GTIC no depende de nada del de Spatial Lab. La guía operativa del cambio de proyecto está en la sección 4 de la [guía de configuración](./firebase-project-setup.md#4-guía-operativa-del-cambio-de-proyecto). Antes de salir a producción, GTIC confirma que:
 
-Después:
+- La API desplegada y el sitio compilado nombran el ID del proyecto de GTIC. Una búsqueda en el despliegue no encuentra `dises-decision-making-tool`.
+- La clave de Firebase de Spatial Lab fue quitada de la API de GTIC.
+- Un Owner de GTIC inició sesión en la aplicación, asignó un super-admin (paso 13) y resolvió una solicitud de acceso SIRAP de prueba, concediendo y revocando una región SIRAP.
+- El caso de soporte de Google para el enlace de acción de los correos está respondido (paso 12 de la guía) antes de que alguien configure un autenticador.
 
-- Degrade o quite las cuentas Owner/Editor de Google Cloud de Spatial Lab. Nunca quite al último Owner.
-- Revoque o rote las claves del Admin SDK / cuentas de servicio que Spatial Lab usó.
-- Deje un contacto de emergencia fechado durante una ventana breve acordada y luego ciérrelo.
-- Conserve esta lista de verificación como el registro del operador; no trate un inicio de sesión residual de Spatial Lab como el plan de recuperación.
+Spatial Lab conserva su propio proyecto para su propio uso. Los escenarios guardados en ese proyecto permanecen allí. Conserve esta sección como el registro del operador.

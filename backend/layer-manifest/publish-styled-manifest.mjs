@@ -123,15 +123,19 @@ async function fetchLatestPendingFirestoreRequest() {
 }
 
 function getFirebaseConfig() {
+  const required = (name) => {
+    const value = process.env[name]?.trim();
+    if (!value) throw new Error(`${name} is required. There is no default Firebase project.`);
+    return value;
+  };
   return {
-    apiKey: process.env.FIREBASE_API_KEY ?? 'AIzaSyBlZ0fv5aT5ZSB9GVRAfvmV8mi8fxvf45E',
-    authDomain: process.env.FIREBASE_AUTH_DOMAIN ?? 'dises-decision-making-tool.firebaseapp.com',
-    projectId: process.env.FIREBASE_PROJECT_ID ?? 'dises-decision-making-tool',
-    storageBucket:
-      process.env.FIREBASE_STORAGE_BUCKET ?? 'dises-decision-making-tool.firebasestorage.app',
-    messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID ?? '961351909896',
-    appId: process.env.FIREBASE_APP_ID ?? '1:961351909896:web:81b07cc64cfe0ad7e4c7bd',
-    measurementId: process.env.FIREBASE_MEASUREMENT_ID ?? 'G-EGXWGXG26X',
+    apiKey: required('FIREBASE_API_KEY'),
+    authDomain: required('FIREBASE_AUTH_DOMAIN'),
+    projectId: required('FIREBASE_PROJECT_ID'),
+    storageBucket: required('FIREBASE_STORAGE_BUCKET'),
+    messagingSenderId: required('FIREBASE_MESSAGING_SENDER_ID'),
+    appId: required('FIREBASE_APP_ID'),
+    measurementId: process.env.FIREBASE_MEASUREMENT_ID?.trim() || undefined,
   };
 }
 

@@ -23,4 +23,6 @@ Each run prints the target, site, and API on its first lines. An unknown name st
 
 Every `DMT_TEST_*` variable still wins over the target's value, so you can point one run at a preview deployment (`DMT_TEST_APP_URL`) or a local API (`DMT_TEST_SERVICE_URL`). Key files are named by path only, for example `DMT_TEST_FIREBASE_ADMIN_KEY_FILE`; never paste key contents into `test-targets.json`.
 
+To point the tests' own Firebase clients at another project, for example a rehearsal project, set `DMT_TEST_FIREBASE_PROJECT_ID`, `DMT_TEST_FIREBASE_AUTH_DOMAIN`, `DMT_TEST_FIREBASE_API_KEY`, and `DMT_TEST_FIREBASE_ADMIN_KEY_FILE` together. They change only where the tests create throwaway users and their records. The site under test keeps the Firebase project it was built with.
+
 Each target's `networkAllowlist` is what Migration Tests (provisional name) check a page visit against. Every request is sorted into target data, approved third party, forbidden, or unknown by `tests/support/network/target-host-allowlist.ts`. A new map, font, or sign-in host shows up as unknown until someone adds it to the allowlist on purpose.

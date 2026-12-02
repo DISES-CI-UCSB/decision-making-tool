@@ -22,7 +22,7 @@ Four pieces make the running system. Only the first two can be installed on a GT
 | --- | --- | --- | --- |
 | Angular SPA (single-page application) | Map, solution finder, dashboards, sign-in UI | Local: Docker nginx on port 8080, or `yarn start` on port 4200. Production: Vercel static hosting. | Build and serve. Production is not the Docker image. |
 | FastAPI metrics API | Live metrics, area profiles, and species-coverage jobs for drawn custom AOIs (areas of interest) | Local: Docker on port 8000. Production: Docker Compose on a separate VM (virtual machine). | Hydrate the raster volume, then run the container. |
-| Firebase Authentication and Firestore | Google sign-in, authenticator (TOTP) setup, user roles and SIRAP region grants | Google Cloud project `dises-decision-making-tool` | Configure client keys and authorized domains. Nothing is installed on the app VM. See [cybersecurity.md](../cybersecurity.md#firebase-project-transfer-checklist). |
+| Firebase Authentication and Firestore | Google sign-in, authenticator (TOTP) setup, user roles and SIRAP region grants | GTIC's own Google Cloud / Firebase project | Create it with the [Firebase project setup guide](./firebase-project-setup.md): scripts set up sign-in, authorized domains, Firestore, rules, and the Metrics API service account. Nothing is installed on the app VM. |
 | Vercel Blob | Public manifests, GeoTIFFs, boundaries, solutions, precomputed metrics | Store `decision-making-tool-blob` at `https://aagibolq28slyfof.public.blob.vercel-storage.com` | Point catalog/hydrate URLs at published paths. A write token is for publishing, not first boot. |
 
 Known administrative AOIs read precomputed JSON from Blob. Drawn custom polygons call the FastAPI service, which reads rasters from its local volume. Optimization (Prioritizr) is offline and is not installed with this app. The archived stack under `legacy-r-shiny-app/` is out of scope.
@@ -182,7 +182,7 @@ Observed hosts as of 7 September 2026. Confirm Vercel project settings, DNS, and
 | Metrics API | `https://api.decision-making-support-tool.xyz` | `/health`, `/ready`, custom-polygon, area-profile, species jobs |
 | Same-origin rewrite | `https://decision-making-tool-tau.vercel.app/metrics-api/health` | HTTP 200. Health only through this rewrite in the 7 Sep 2026 probe; do not treat it as the custom-polygon path. |
 | Public Blob host | `https://aagibolq28slyfof.public.blob.vercel-storage.com` | Object GETs and coverage JSON |
-| Firebase project | `dises-decision-making-tool` | Auth host `dises-decision-making-tool.firebaseapp.com` |
+| Firebase project | GTIC's own project; its ID comes from the [setup guide](./firebase-project-setup.md) | Auth host `<site>.firebaseapp.com` (written to `FIREBASE_AUTH_DOMAIN` by step 8) |
 | Bare domain (not the API) | `https://decision-making-support-tool.xyz` | HTTP 404. One GET. |
 | Intended custom domain | See [architecture.md](../architecture.md#architecture-decisions-requiring-validation) | 404 when last probed (7 Sep 2026) |
 

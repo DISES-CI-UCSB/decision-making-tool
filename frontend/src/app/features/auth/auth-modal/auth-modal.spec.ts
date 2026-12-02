@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { AuthService } from '@core/services/auth.service';
+import { environment } from '../../../../environments/environment';
 import { FirebaseClientService } from '@core/services/firebase-client.service';
 import { ACCOUNT_NOT_ACTIVE_MESSAGE } from './auth-modal';
 import { GoogleIdentityService } from '../services/google-identity.service';
@@ -1095,7 +1096,7 @@ describe('AuthModalComponent launch authentication', () => {
       );
       expect(steps).toHaveLength(3);
       expect(steps[0]).toContain('Set up your authenticator again');
-      expect(steps[1]).toContain('dises-decision-making-tool.firebaseapp.com');
+      expect(steps[1]).toContain(environment.firebase.config.authDomain);
       expect(steps[2]).toContain('DISES administrator');
       expect(element().querySelector('#auth-modal-mfa-enroll')).toBeNull();
       expect(totpMfa.beginEnrollment).not.toHaveBeenCalled();

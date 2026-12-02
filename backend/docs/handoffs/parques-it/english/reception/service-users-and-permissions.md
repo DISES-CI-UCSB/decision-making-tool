@@ -2,15 +2,15 @@
 
 # Service users and permissions
 
-> **Status: repository-derived from `firestore.rules`, the in-app auth services, and the Firebase transfer checklist.** Cite this file on PNNC form E3-FO-35 as “Service users and their required permissions.” Do not treat email login as production identity. Firebase project Owner transfer to PNNC-GTIC is still pending.
+> **Status: repository-derived from `firestore.rules`, the in-app auth services, and the Firebase project setup guide.** Cite this file on PNNC form E3-FO-35 as “Service users and their required permissions.” Do not treat email login as production identity. PNNC-GTIC builds its own Firebase project; nothing transfers from Spatial Lab's project.
 
-This page is the operator view of **who may do what**. Day-2 hosting steps live in [`system-administration.md`](./system-administration.md). Account-access procedure and Owner transfer steps live in the [Firebase project transfer checklist](../cybersecurity.md#firebase-project-transfer-checklist). UAT (User Acceptance Testing) role scripts are in [`usability-testing.md`](../usability-testing.md).
+This page is the operator view of **who may do what**. Day-2 hosting steps live in [`system-administration.md`](./system-administration.md). Building the project lives in the [Firebase project setup guide](./firebase-project-setup.md). Account-access procedure lives in [Firebase project setup and access](../cybersecurity.md#firebase-project-setup-and-access). UAT (User Acceptance Testing) role scripts are in [`usability-testing.md`](../usability-testing.md).
 
 ## Identity versus authorization
 
 | Layer | What it answers | Where it lives |
 | --- | --- | --- |
-| **Identity** | Who is this Google account? | Firebase Authentication. Production path is Google sign-in. Auth hostname: `dises-decision-making-tool.firebaseapp.com`. |
+| **Identity** | Who is this Google account? | Firebase Authentication. Production path is Google sign-in. Auth hostname: the project's `<site>.firebaseapp.com`. |
 | **Authorization** | What may this person do in EcoPlan? | Cloud Firestore documents, chiefly `users/{uid}`. Fields include `status`, `tier`, `role`, `allowedSirapIds`, `administeredSirapIds`, and `mfaEnrolledAt`. |
 
 Signing in does not grant Decision Maker, SIRAP (Sistema Regional de Áreas Protegidas), or admin privileges. A person's first Google sign-in creates their own default user record (Standard user, no regions) without anyone approving it. They stay on the public (Guest) product until they set up an authenticator. Super-admins and regional admins then widen their access by changing the role or granting SIRAP regions.
@@ -28,7 +28,7 @@ A regional SIRAP admin is an application role. Do not grant Google Cloud Owner t
 
 ### If an authenticator disappears after setup
 
-Some organizations' email security tools open every link in an email. According to the app's own notice, the email sent after setup contains a link that undoes the change, so a scanner opening it removes the authenticator. When a person who finished setup signs in and Firebase holds no authenticator, EcoPlan shows a notice that their organization's email security probably removed it. The notice offers immediate setup of a new authenticator, so no super-admin is needed. It also asks them to have their IT team exclude links to `dises-decision-making-tool.firebaseapp.com` from link scanning. EcoPlan knows setup finished because the person's own record holds `mfaEnrolledAt`, the server time of the confirmed setup. It is the only field the record's owner may write, and only from a sign-in that used an authenticator.
+Some organizations' email security tools open every link in an email. According to the app's own notice, the email sent after setup contains a link that undoes the change, so a scanner opening it removes the authenticator. When a person who finished setup signs in and Firebase holds no authenticator, EcoPlan shows a notice that their organization's email security probably removed it. The notice offers immediate setup of a new authenticator, so no super-admin is needed. It also asks them to have their IT team exclude links to the project's `<site>.firebaseapp.com` host from link scanning. Google Support must also have set the project's email action link to the app's `/auth/action` page, which asks for a click before undoing anything ([setup guide, step 12](./firebase-project-setup.md#step-12-email-action-link-google-support)). EcoPlan knows setup finished because the person's own record holds `mfaEnrolledAt`, the server time of the confirmed setup. It is the only field the record's owner may write, and only from a sign-in that used an authenticator.
 
 ## Application roles
 
@@ -96,10 +96,10 @@ When no other super-admin can sign in, a Firebase **project Owner** removes the 
 ```bash
 cd frontend
 gcloud auth application-default login   # sign in as the project Owner; or set FIREBASE_SERVICE_ACCOUNT_JSON
-yarn reset:totp -- person@example.org
+FIREBASE_PROJECT_ID=<id> yarn reset:totp -- person@example.org
 ```
 
-The script removes every enrolled second factor and signs the person out everywhere. It prints the email, uid, and `remainingFactors`; expect `0`. Do not paste that output into a ticket. Because the script does not go through the Metrics API, a session that already downloaded something can keep getting download links for up to 5 minutes (`DMT_AUTH_CACHE_TTL_SECONDS`).
+`FIREBASE_PROJECT_ID` has no default, so the script always acts on the project you name. The script removes every enrolled second factor and signs the person out everywhere. It prints the email, uid, and `remainingFactors`; expect `0`. Do not paste that output into a ticket. Because the script does not go through the Metrics API, a session that already downloaded something can keep getting download links for up to 5 minutes (`DMT_AUTH_CACHE_TTL_SECONDS`).
 
 ## Firestore collections
 
@@ -127,7 +127,7 @@ Eight SIRAP labels exist in the product. **Only Orinoquía and Eje Cafetero curr
 
 ## Email login is not offered
 
-The sign-in dialog states that a Google account is required and email and password sign-in is not available. Production identity is Google sign-in. Firestore rules also refuse a first user record from any other sign-in provider, because open email and password signup would not prove the email belongs to the caller.
+The sign-in dialog states that a Google account is required and email and password sign-in is not available. Production identity is Google sign-in. Firestore rules also refuse a first user record from any other sign-in provider, because open email and password signup would not prove the email belongs to the caller. A **test** project turns the Email/Password provider on so Spatial Lab's release tests can sign in throwaway users; a production project leaves it off ([setup guide, step 5](./firebase-project-setup.md#step-5-turn-on-google-sign-in-console-then-script)). The dialog never offers it either way.
 
 The Google sign-in service also contains a demo/stub fallback used only when Firebase is disabled. That fallback is not the production path.
 
@@ -139,8 +139,8 @@ These are platform and process credentials, not human EcoPlan roles. **Names onl
 | --- | --- | --- |
 | **Vercel** | Hosts and deploys the Angular SPA; may hold server env for the retired publisher | Project deploy, env-var custody, and preview/production domains. Confirm whether Parques will own this project. |
 | **`BLOB_READ_WRITE_TOKEN`** | Vercel Blob read/write for publish and list scripts | Needed to publish or list objects. Public reads do not use this token. Never print the value. |
-| **`dmt-metrics-api-firebase`** (service account) | The Metrics API's own Firebase key: reads `users/{uid}`, checks each sign-in's Firebase Authentication account, and resets lost authenticators. Key file named by `DMT_FIREBASE_SERVICE_ACCOUNT_FILE`. | **Firebase Authentication Admin** and **Cloud Datastore User** on the Firebase project, nothing more. Do not reuse the default Firebase Admin SDK account. See the [Metrics API VM runbook](./metrics-api-vm-runbook.md#service-account-keys). |
-| **Firebase Admin** | Server-side token verification and privileged Firestore access (retired publisher path). Env names: `FIREBASE_SERVICE_ACCOUNT_JSON`, or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Same Firebase project as the web app; Firestore access if that path is ever used. Rotate any key Spatial Lab held before step-down. |
+| **`dmt-metrics-api-firebase`** (service account; setup guide step 11) | The Metrics API's own Firebase key: reads `users/{uid}`, checks each sign-in's Firebase Authentication account, and resets lost authenticators. Key file named by `DMT_FIREBASE_SERVICE_ACCOUNT_FILE`. | **Firebase Authentication Admin** and **Cloud Datastore User** on the Firebase project, nothing more. Do not reuse the default Firebase Admin SDK account. See the [Metrics API VM runbook](./metrics-api-vm-runbook.md#service-account-keys). |
+| **Firebase Admin** | Server-side token verification and privileged Firestore access (retired publisher path). Env names: `FIREBASE_SERVICE_ACCOUNT_JSON`, or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Same Firebase project as the web app; Firestore access if that path is ever used. |
 | **`DMT_OPS_TOKEN`** | Shared secret for the metrics VM ops probe `GET /ops/custom-polygon` (`X-DMT-Ops-Token` header) | Operators who may see queue diagnostics. Unset or mismatch returns HTTP 404. Not a GTIC user-facing feature. |
 | **`DMT_CORS_ORIGINS`** | Extra comma-separated frontend origins allowed by the metrics API CORS (Cross-Origin Resource Sharing) policy | Production and preview hosts are **not** allowed unless listed here (in addition to localhost defaults). Example shape: `https://decision-making-tool-tau.vercel.app`. |
 
@@ -148,14 +148,12 @@ Related non-secret configuration names (still vault the values): `FIREBASE_API_K
 
 ## Bootstrapping the first Parques super-admin
 
-Follow the [Firebase project transfer checklist](../cybersecurity.md#firebase-project-transfer-checklist) — especially §1 (add Parques as project Owner), §5 (how accounts get access), and §6 (promote Parques staff). Summary only:
+A new GTIC project starts with no super-admin. Build the project with the [Firebase project setup guide](./firebase-project-setup.md), then follow [step 13](./firebase-project-setup.md#step-13-first-super-admin-script-after-the-person-signs-in). Account-access rules are in [`cybersecurity.md`](../cybersecurity.md#5-first-super-admin-and-promoting-parques-staff). Summary only:
 
-1. Add at least two Parques / PNNC-GTIC Google accounts as Google Cloud **Owner** on `dises-decision-making-tool`. Keep a Spatial Lab Owner until step-down checks pass.
-2. Move billing to a Parques account before the last Spatial Lab Owner is removed.
-3. Confirm authorized domains include the live frontend host, then have a Parques Owner complete Google sign-in on production (and localhost if required).
-4. That person must **sign in once** and set up an authenticator. The first sign-in creates their default `users/{uid}` record.
-5. If Spatial Lab still has an in-app super-admin, that person promotes the first Parques staff account from Access management by choosing the **Super admin** role.
-6. If no in-app super-admin remains, a Firebase project Owner bootstraps the first Parques super-admin by editing that person's existing `users/{uid}` record in Firestore Console: `role: super-admin`, `tier: 3`, `status: active`. Then that Parques super-admin promotes everyone else. Do not share that uid in this document.
-7. Promote a second Parques super-admin. Have them decide a test SIRAP access request from a second test account and grant/revoke one SIRAP region before Spatial Lab steps down.
+1. The person **signs in once** with Google and sets up an authenticator. The first sign-in creates their default `users/{uid}` record.
+2. A GTIC project Owner runs `node scripts/firebase-setup/13-bootstrap-super-admin.mjs --project <id> --email <person>` from `frontend/`. It sets `role: super-admin`, `tier: 3`, `status: active`. It refuses if the person has not signed in or has no authenticator yet.
+3. The person signs out and back in with a code. The Admin console opens.
+4. That super-admin promotes everyone else from Access management by choosing the **Super admin** role. Promote a second GTIC super-admin so one departure cannot lock role changes.
+5. Have them decide a test SIRAP access request from a second test account and grant/revoke one SIRAP region before go-live.
 
-Regional SIRAP admins cannot complete step 6. They cannot make anyone a super-admin.
+Regional SIRAP admins cannot do step 2. They cannot make anyone a super-admin. Do not share the person's uid in this document.

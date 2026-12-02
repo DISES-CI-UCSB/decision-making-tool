@@ -16,7 +16,13 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
-const PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim() || 'dises-decision-making-tool';
+const PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim();
+if (!PROJECT_ID) {
+  console.error(
+    'Set FIREBASE_PROJECT_ID to the target Firebase project ID. There is no default project.',
+  );
+  process.exit(1);
+}
 
 function resolveCredential() {
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();

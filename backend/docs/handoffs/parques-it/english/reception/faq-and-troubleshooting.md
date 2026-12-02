@@ -26,7 +26,7 @@ The **active** production path is:
 | Web application | Angular single-page application on **Vercel**. As of 7 September 2026 the live app responded at `decision-making-tool-tau.vercel.app`. The frontend is not Dockerized on Vercel. |
 | Intended custom domain | `decision-making-support-tool.xyz` — **HTTP 404 when last probed** (one GET). Confirm DNS before treating it as the production URL. |
 | Geospatial assets | Public-read **Vercel Blob** (`https://aagibolq28slyfof.public.blob.vercel-storage.com`) |
-| Identity | Firebase project `dises-decision-making-tool` (public client fields in `frontend/src/environments/environment.production.ts`) |
+| Identity | GTIC's own Firebase project, built with the [Firebase project setup guide](./firebase-project-setup.md). Its public web config goes into the build as `FIREBASE_*` variables. |
 | Custom-area API | FastAPI on a **separate VM**, Docker Compose, port **8000**. Documented public hostname: `https://api.decision-making-support-tool.xyz` |
 | Self-host path | Root Docker Compose: frontend **8080**, backend **8000** |
 
@@ -38,7 +38,7 @@ Platform ownership (Vercel project settings, VM, DNS, TLS) still needs Parques c
 
 The national product works **without** signing in (Guest). Google is required to request and use SIRAP (Sistema Regional de Áreas Protegidas) scopes and to save named scenarios.
 
-Authorized domains must include `localhost` and the live frontend host. A missing domain looks like a broken login. See [`cybersecurity.md`](../cybersecurity.md#firebase-project-transfer-checklist) and [`usability-testing.md`](../usability-testing.md#guest-finder-and-empty-state-quirks-testers-will-hit).
+Authorized domains must include the live frontend host, plus the project's own `<site>.firebaseapp.com` and `<site>.web.app`, and `localhost` on a test project. A missing domain looks like a broken login. See [step 7 of the Firebase setup guide](./firebase-project-setup.md#step-7-set-authorized-domains-script), [`cybersecurity.md`](../cybersecurity.md#2-authorized-domains), and [`usability-testing.md`](../usability-testing.md#guest-finder-and-empty-state-quirks-testers-will-hit).
 
 ### 4. Why are some layers public?
 
@@ -88,7 +88,7 @@ See [`usability-testing.md`](../usability-testing.md) and [`adding-or-enabling-m
 
 The product mentions eight SIRAP labels. **Only Orinoquía and Eje Cafetero currently have published catalog/access data.** Firestore rules accept only `orinoquia` and `eje-cafetero`. Published SIRAP scenarios: 56 (40 Eje Cafetero, 16 Orinoquía).
 
-Regional admins can grant or revoke those two regions; they cannot approve brand-new Firebase accounts. See [`cybersecurity.md`](../cybersecurity.md#7-sirap-regional-admins-versus-global-admin) and [`usability-testing.md`](../usability-testing.md#uat-accounts-and-roles).
+Regional admins can grant or revoke those two regions; they cannot approve brand-new Firebase accounts. See [`cybersecurity.md`](../cybersecurity.md#6-sirap-regional-admins-versus-global-admin) and [`usability-testing.md`](../usability-testing.md#uat-accounts-and-roles).
 
 ### 10. Where does the source code live?
 
@@ -134,9 +134,9 @@ Each item is a **shipped or measured** fact from the repo, not a hypothetical.
 
 **Cause.** Firebase Auth is authorized for the hostname `localhost`, not `127.0.0.1`. The two are different origins.
 
-**What to do.** Open `http://localhost:8080/` (or `http://localhost:4200/` for `yarn start`). Keep `localhost` on the Firebase authorized-domains list.
+**What to do.** Open `http://localhost:8080/` (or `http://localhost:4200/` for `yarn start`). Keep `localhost` on the authorized-domains list of a test project (the setup guide's step 7 adds it).
 
-[Repository `README.md`](../../../../../README.md#1-spin-up-the-app) · [`cybersecurity.md`](../cybersecurity.md#3-confirm-authorized-domains)
+[Repository `README.md`](../../../../../README.md#1-spin-up-the-app) · [`cybersecurity.md`](../cybersecurity.md#2-authorized-domains)
 
 ### Custom domain `decision-making-support-tool.xyz` returns 404
 
@@ -184,7 +184,7 @@ Each item is a **shipped or measured** fact from the repo, not a hypothetical.
 
 **Cause.** Per the app's notice, the email sent after setup holds a link that undoes it, and some email security tools open every link in an email. Opening that link removes the authenticator.
 
-**What to do.** The person selects the notice's button to set up a new authenticator at once; no super-admin is needed. Ask their IT team to exclude links to `dises-decision-making-tool.firebaseapp.com` from link scanning, or it can happen again.
+**What to do.** The person selects the notice's button to set up a new authenticator at once; no super-admin is needed. Ask their IT team to exclude links to the project's `<site>.firebaseapp.com` host from link scanning, or it can happen again. If it happens to many people at once, check that Google Support has set the email action link for the project ([setup guide, step 12](./firebase-project-setup.md#step-12-email-action-link-google-support)).
 
 [`service-users-and-permissions.md`](./service-users-and-permissions.md#if-an-authenticator-disappears-after-setup)
 
@@ -226,4 +226,4 @@ Each item is a **shipped or measured** fact from the repo, not a hypothetical.
 - Spin-up and catalog pointers: [repository `README.md`](../../../../../README.md)
 - Operator index: [`data-operations/README.md`](../data-operations/README.md)
 - Publish / rollback: [`publishing-and-rollback.md`](../data-operations/publishing-and-rollback.md)
-- Firebase transfer: [`cybersecurity.md`](../cybersecurity.md#firebase-project-transfer-checklist)
+- Firebase project setup: [`firebase-project-setup.md`](./firebase-project-setup.md); account access: [`cybersecurity.md`](../cybersecurity.md#firebase-project-setup-and-access)
