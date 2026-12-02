@@ -1,5 +1,8 @@
 name: Publish to Gitea
 
+# Publishes GTIC-staging (not main) to the Gitea `test` branches. main still deploys
+# to Vercel and keeps the old layout, so it must never be split and pushed to Gitea.
+#
 # Off until the repository variable GITEA_PUBLISH_ENABLED is set to "true".
 # Needs secrets GITEA_SSH_PRIVATE_KEY (a deploy key with write access to both
 # Gitea repositories) and GITEA_SSH_KNOWN_HOSTS (output of
@@ -7,7 +10,7 @@ name: Publish to Gitea
 
 on:
   push:
-    branches: [main]
+    branches: [GTIC-staging]
     paths:
       - "frontend/**"
       - "backend/**"
