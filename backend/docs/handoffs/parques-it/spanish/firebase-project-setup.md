@@ -2,7 +2,7 @@
 
 # Guía de configuración del proyecto de Firebase para GTIC
 
-> **Estado: derivado de los scripts de `frontend/scripts/firebase-setup/`. Traducción pendiente de la aprobación final de la guía en inglés por parte de Spatial Lab.** Spatial Lab ejecutó los scripts en modo de solo lectura contra su propio proyecto. Todavía falta un ensayo completo sobre un proyecto nuevo (UCS-399). Esta guía reemplaza la antigua «Lista de verificación de transferencia del proyecto Firebase»: GTIC construye su propio proyecto en lugar de asumir el de Spatial Lab. La versión en inglés es [`english/reception/firebase-project-setup.md`](../english/reception/firebase-project-setup.md); si hay diferencias, prevalece la versión en inglés.
+> **Estado: derivado de los scripts de `frontend/scripts/firebase-setup/`.** Spatial Lab ensayó los pasos 0 a 4 y 6 a 11 y 14 sobre un proyecto nuevo de prueba, y todas las pruebas de versión que dependen de Firebase pasaron contra él. El paso 5 (proveedor de Google), el 12 (soporte de Google) y el 13 (requiere a una persona) no se han ensayado de extremo a extremo. Esta guía reemplaza la antigua «Lista de verificación de transferencia del proyecto Firebase»: GTIC construye su propio proyecto en lugar de asumir el de Spatial Lab. La versión en inglés es [`english/reception/firebase-project-setup.md`](../english/reception/firebase-project-setup.md); si hay diferencias, prevalece la versión en inglés.
 
 Esta página es autónoma. Las demás páginas enlazan aquí en lugar de repetirla.
 

@@ -2,7 +2,7 @@
 
 # Firebase project setup guide for GTIC
 
-> **Status: repository-derived from the scripts in `frontend/scripts/firebase-setup/`.** Spatial Lab dry-ran the scripts read-only against its own project. A full rehearsal on a fresh project is still to come (UCS-399). This guide replaces the older "Firebase project transfer checklist": GTIC builds its own project instead of taking over Spatial Lab's.
+> **Status: derived from the scripts in `frontend/scripts/firebase-setup/`.** Spatial Lab rehearsed steps 0 to 4, 6 to 11, and 14 on a fresh throwaway project, and every Firebase-backed release test passed against it. Step 5's Google provider, step 12 (Google Support), and step 13 (needs a person) were not rehearsed end to end. This guide replaces the older "Firebase project transfer checklist": GTIC builds its own project instead of taking over Spatial Lab's.
 
 This page is self-contained. Other pages link here instead of repeating it.
 
