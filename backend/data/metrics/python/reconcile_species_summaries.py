@@ -24,14 +24,16 @@ PIPELINE_DIR = Path(__file__).resolve().parent / "metrics_pipeline"
 sys.path.insert(0, str(PIPELINE_DIR))
 
 from console_encoding import use_utf8_console_streams  # noqa: E402
-from local_io import CACHE_SUFFIX, cache_solution_path  # noqa: E402
+from local_io import CACHE_SUFFIX, DEFAULT_CACHE_DIR, cache_solution_path  # noqa: E402
 from species_exception import SpeciesExceptionError, load_species_exception  # noqa: E402
 from species_goals import GEOGRAPHY_LEVELS, SpeciesGoalsContractError  # noqa: E402
 from species_pinned_metadata import default_pinned_metadata_path  # noqa: E402
 from species_summary_reconciliation import (  # noqa: E402
     SpeciesSummaryReconciliationError,
     reconcile_solution_file,
+    resolve_solution_coverage_filter,
 )
+from summary_metadata import SummaryMetadataError  # noqa: E402
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -96,6 +98,21 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="Write reconciled documents to <dir>/cache/ instead of in place.",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help=(
+            "Download cache holding each solution's summary CSV (main.py "
+            f"--cache-dir; default: {DEFAULT_CACHE_DIR}). Species counts follow "
+            "the summary CSV, as in main.py."
+        ),
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Force re-download of summary CSVs even if cached.",
     )
     parser.add_argument("--report", type=Path, default=None, help="Optional JSON report path.")
     return parser.parse_args(argv)
@@ -164,6 +181,12 @@ def main(argv: list[str] | None = None) -> int:
                 species_goals_root=args.species_goals_root,
                 pinned_metadata_path=pinned_path,
                 species_exception_binding=binding,
+                coverage_species_filter=resolve_solution_coverage_filter(
+                    solution_id,
+                    solution_entries.get(solution_id),
+                    args.cache_dir,
+                    args.no_cache,
+                ),
                 levels=args.geography_level or None,
                 solution_entry=solution_entries.get(solution_id),
                 output_path=(
@@ -175,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         except (
             OSError,
             SpeciesSummaryReconciliationError,
+            SummaryMetadataError,
             SpeciesGoalsContractError,
             ValueError,
         ) as exc:

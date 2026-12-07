@@ -159,6 +159,11 @@ def test_main_fixture_orchestrates_independent_and_guarded_microbatch(
     monkeypatch.setattr(pipeline, "_LayerValueCache", lambda _cache: object())
     monkeypatch.setattr(
         pipeline,
+        "_resolve_species_coverage_filter",
+        lambda *_args: (lambda _name: True),
+    )
+    monkeypatch.setattr(
+        pipeline,
         "read_solution_raster",
         lambda _path: SimpleNamespace(fingerprint=fingerprint),
     )

@@ -395,6 +395,7 @@ def test_packet_smsp_fans_out_scope_presence_and_coverage(tmp_path, monkeypatch)
         tmp_path / "cache",
         force=False,
         target_policy=SpeciesTargetPolicy("scalar", 50.0, {}, None),
+        coverage_species_filter=lambda _name: True,
         detail_sink=DetailSink(),
     )
 
@@ -486,10 +487,93 @@ def test_packet_smsp_counts_selected_only_nodata_cells_as_uncovered_range(
         tmp_path / "cache",
         force=False,
         target_policy=SpeciesTargetPolicy("scalar", 50.0, {}, None),
+        coverage_species_filter=lambda _name: True,
         detail_sink=DetailSink(),
     )
 
     assert recorded == [(1.0, 2.0)]
+
+
+@pytest.mark.parametrize(
+    ("species_in_summary_csv", "expected_coverage_total"), [(True, 1), (False, 0)]
+)
+def test_packet_smsp_species_group_coverage_counts_only_summary_csv_species(
+    tmp_path, monkeypatch, species_in_summary_csv, expected_coverage_total
+):
+    """UCS-205: SIRAP's Species Coverage Breakdown follows the packet summary CSV.
+
+    A species with range data but no summary CSV row is left out of the
+    breakdown; richness (presence) still counts it.
+    """
+    monkeypatch.setattr("sirap_packet._SPECIES_CELL_CHUNK_SIZE", 1)
+    raster = raster_from_fixture(
+        {
+            "shape": [2, 2],
+            "pixel_area_km2": 1,
+            "selected": [[True, False], [False, False]],
+            "valid": [[True, False], [False, False]],
+        }
+    )
+    metadata = SparseMetadata(
+        width=2,
+        height=2,
+        x_origin=0,
+        y_origin=2,
+        x_scale=1,
+        y_scale=-1,
+        nodata=None,
+        crs="EPSG:32618",
+        count=1,
+        transform=(1, 0, 0, 0, -1, 2),
+    )
+    encoded = encode_species_matrix(
+        [
+            SpeciesMatrixEntry(
+                name="Test species",
+                iucn="EN",
+                csv_class="Mammalia",
+                cell_ids=np.array([0, 1], dtype=np.uint32),
+                metadata=metadata,
+            )
+        ]
+    )
+    matrix = tmp_path / "mammals.smsp.gz"
+    matrix.write_bytes(encoded)
+    lookup = tmp_path / "species.csv"
+    lookup.write_text(
+        "scientific_name,class,iucn_status,range_km2\n"
+        "Test species,Mammalia,EN,2\n",
+        encoding="utf-8",
+    )
+    binding = {
+        "taxonomicClass": "Mammalia",
+        "format": "smsp-v1",
+        "url": matrix.as_uri(),
+        "sha256": hashlib.sha256(encoded).hexdigest(),
+        "gridSha256": "a" * 64,
+    }
+
+    accumulator, _ = regional_species_accumulator(
+        {
+            "matrices": [binding],
+            "metadataLookup": {
+                "url": lookup.as_uri(),
+                "sha256": hashlib.sha256(lookup.read_bytes()).hexdigest(),
+            },
+            "nationalDenominator": {"nonFishCount": 1},
+        },
+        raster,
+        "a" * 64,
+        {},
+        tmp_path / "cache",
+        force=False,
+        target_policy=SpeciesTargetPolicy("scalar", 30.0, {}, None),
+        coverage_species_filter=lambda _name: species_in_summary_csv,
+    )
+
+    assert accumulator.national.by_bucket["mammals"] == 1
+    coverage = accumulator.national.coverage_by_bucket["mammals"]
+    assert coverage.total == expected_coverage_total
 
 
 def test_reject_selected_equals_total_tautology_skips_small_inventories():

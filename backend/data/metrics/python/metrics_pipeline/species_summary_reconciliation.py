@@ -38,15 +38,18 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
+from urllib.parse import urlsplit
 
 import numpy as np
 from calculators.species import SpeciesAccumulator, SpeciesScopeMetrics
 from compact_metrics import is_compact_document
-from local_io import _write_json_atomic
+import main as pipeline_main
+from local_io import _write_json_atomic, cached_download
 from main import render_national_species_metric
 from metric_definitions import computable_metrics, species_metric_ids
 from metrics_contract import PROVENANCE_KEY, SPECIES_RECONCILIATION_KEY
+from summary_metadata import SummaryMetadataError, resolve_summary_csv_url
 from species_data import THREATENED_IUCN_STATUSES, SpeciesPoolSizes, SpeciesRecord, compute_pool_sizes
 from species_goals import (
     CATALOG_ROW_LAYOUT,
@@ -294,15 +297,53 @@ def _check_row_target(
         )
 
 
+def resolve_solution_coverage_filter(
+    solution_id: str,
+    solution_entry: Mapping[str, Any] | None,
+    cache_dir: Path,
+    force_download: bool = False,
+) -> Callable[[str], bool]:
+    """The per-solution species-coverage filter main.py would use (UCS-205).
+
+    Resolves the solution's summary CSV URL from its ``metadataUrl`` exactly as
+    main.py's source-identity preflight does, then delegates to
+    ``main._resolve_species_coverage_filter``. Raises ``SummaryMetadataError``
+    when the solution has no resolvable summary CSV (no manifest entry, no
+    ``metadataUrl``, or an unreadable summary) instead of returning an
+    unfiltered default.
+    """
+
+    solution: dict[str, Any] = {**(solution_entry or {}), "id": solution_id}
+    metadata_url = str(solution.get("metadataUrl") or "")
+    if metadata_url:
+        download_url = str(solution.get("_localMetadataUrl") or metadata_url)
+        try:
+            metadata_document = None
+            if urlsplit(download_url).path.lower().endswith(".json"):
+                download = cached_download(download_url, cache_dir, force=force_download)
+                metadata_document = json.loads(download.path.read_text(encoding="utf-8"))
+            solution["_resolvedSummaryCsvUrl"] = resolve_summary_csv_url(
+                download_url, metadata_document=metadata_document
+            )
+        except Exception:  # noqa: BLE001 - same fail-closed handling as main.py preflight
+            solution["_metricsSummaryUnavailable"] = True
+    return pipeline_main._resolve_species_coverage_filter(
+        solution, cache_dir, force_download
+    )
+
+
 def accumulate_national(
     joined: JoinedCatalog,
     partition: Mapping[str, Any],
     policy: SpeciesTargetPolicy,
+    coverage_species_filter: Callable[[str], bool],
 ) -> SpeciesAccumulator:
     """Replay the dense national partition through ``SpeciesAccumulator``.
 
     Mirrors main.py: every available species is recorded (zero-range species
     as ``(0, 0)``); exception-excluded (unavailable) species are not.
+    ``coverage_species_filter`` is the per-solution summary-CSV gate main.py
+    resolves via ``_resolve_species_coverage_filter`` (required, UCS-205).
     """
 
     accumulator = SpeciesAccumulator(
@@ -310,6 +351,7 @@ def accumulate_national(
         pool_sizes=joined.pool_sizes,
         target_policy=policy,
         species_expected=sum(joined.available),
+        coverage_species_filter=coverage_species_filter,
     )
     for row in partition["rows"]:
         if row[_R_FLAGS] & FLAG_UNAVAILABLE:
@@ -338,6 +380,7 @@ def accumulate_sub_level(
     partition: Mapping[str, Any],
     policy: SpeciesTargetPolicy,
     level: str,
+    coverage_species_filter: Callable[[str], bool],
 ) -> SpeciesAccumulator:
     """Replay one sparse sub-national partition through ``SpeciesAccumulator``.
 
@@ -350,6 +393,7 @@ def accumulate_sub_level(
         target_pct=policy.scalar_target_pct,
         pool_sizes=joined.pool_sizes,
         target_policy=policy,
+        coverage_species_filter=coverage_species_filter,
     )
     accumulator.init_sub({level: scope_count})
     rows_by_species: dict[int, list[Sequence[Any]]] = defaultdict(list)
@@ -389,18 +433,21 @@ def scope_metrics_by_id(
     joined: JoinedCatalog,
     partition: Mapping[str, Any],
     policy: SpeciesTargetPolicy,
+    coverage_species_filter: Callable[[str], bool],
 ) -> dict[str, SpeciesScopeMetrics]:
     """Ten-metric bundles keyed by the partition's scope IDs."""
 
     level = partition["geographyLevel"]
     if level == "national":
-        accumulator = accumulate_national(joined, partition, policy)
+        accumulator = accumulate_national(joined, partition, policy, coverage_species_filter)
         return {
             partition["scopeCatalog"][0][0]: SpeciesScopeMetrics.from_counts(
                 accumulator.national, joined.pool_sizes
             )
         }
-    accumulator = accumulate_sub_level(joined, partition, policy, level)
+    accumulator = accumulate_sub_level(
+        joined, partition, policy, level, coverage_species_filter
+    )
     return {
         scope_id: SpeciesScopeMetrics.from_counts(
             accumulator.sub[level][index], joined.pool_sizes
@@ -447,6 +494,7 @@ def reconcile_document(
     partitions: Mapping[str, Mapping[str, Any]],
     pinned_document: Mapping[str, Any],
     pinned_records: Sequence[PinnedSpeciesRecord],
+    coverage_species_filter: Callable[[str], bool],
     species_exception_binding: Mapping[str, Any] | None = None,
     input_identities: Mapping[str, Any] | None = None,
     solution_entry: Mapping[str, Any] | None = None,
@@ -507,7 +555,9 @@ def reconcile_document(
             raise SpeciesSummaryReconciliationError(
                 f"{solution_id}: metrics document has no {level!r} geography"
             )
-        bundles = scope_metrics_by_id(joined, partition, policy)
+        bundles = scope_metrics_by_id(
+            joined, partition, policy, coverage_species_filter
+        )
         level_patched = 0
         for scope_id, scope in scopes.items():
             metrics = scope.get("metrics") if isinstance(scope, dict) else None
@@ -593,6 +643,7 @@ def reconcile_solution_file(
     *,
     species_goals_root: Path,
     pinned_metadata_path: Path,
+    coverage_species_filter: Callable[[str], bool],
     species_exception_binding: Mapping[str, Any] | None = None,
     levels: Sequence[str] | None = None,
     output_path: Path | None = None,
@@ -649,6 +700,7 @@ def reconcile_solution_file(
         partitions=partitions,
         pinned_document=pinned_document,
         pinned_records=pinned_records,
+        coverage_species_filter=coverage_species_filter,
         species_exception_binding=species_exception_binding,
         solution_entry=solution_entry,
         input_identities={

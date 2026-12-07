@@ -177,6 +177,7 @@ def test_microbatch_sink_constructor_failure_preserves_member_order():
         species_expected=1,
         sub_sizes={},
         sink_factory=build_sink,
+        coverage_filter_factory=lambda _solution_id: (lambda _name: True),
     )
 
     assert sinks == [None, None, None]
@@ -203,6 +204,7 @@ def test_microbatch_accumulator_constructor_failure_preserves_siblings(monkeypat
         species_expected=1,
         sub_sizes={},
         sink_factory=lambda *_args: None,
+        coverage_filter_factory=lambda _solution_id: (lambda _name: True),
     )
 
     assert [value is not None for value in accumulators] == [True, False, True]
@@ -237,6 +239,7 @@ def test_microbatch_accumulator_init_failure_closes_only_failed_sink(monkeypatch
         species_expected=1,
         sub_sizes={"departments": 2},
         sink_factory=lambda solution_id, _policy: Sink(solution_id),
+        coverage_filter_factory=lambda _solution_id: (lambda _name: True),
     )
 
     assert [sink.solution_id if sink else None for sink in sinks] == [

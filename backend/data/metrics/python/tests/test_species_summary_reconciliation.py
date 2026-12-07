@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import main as pipeline_main
 import pytest
 import reconcile_species_summaries as cli
 from main import _species_goals_provenance, render_national_species_metric
@@ -48,9 +49,31 @@ from species_goals import (
 from species_pinned_metadata import build_pinned_species_metadata
 from species_summary_reconciliation import (
     SpeciesSummaryReconciliationError,
+    accumulate_national,
     reconcile_solution_file,
+    resolve_solution_coverage_filter,
 )
 from species_target_policy import SpeciesTargetPolicy, _dual_reference_policy
+
+def _include_all(_scientific_name: str) -> bool:
+    return True
+
+
+@pytest.fixture(autouse=True)
+def _stub_summary_csv_resolver(monkeypatch):
+    """Stand in for main._resolve_species_coverage_filter (reads a summary CSV)."""
+
+    calls: list[dict] = []
+
+    def fake_resolver(solution, cache_dir, force_download):
+        calls.append(
+            {"solution": dict(solution), "cache_dir": cache_dir, "force": force_download}
+        )
+        return _include_all
+
+    monkeypatch.setattr(pipeline_main, "_resolve_species_coverage_filter", fake_resolver)
+    return calls
+
 
 RECORDS = [
     SpeciesRecord("Aa one", "Mammalia", "VU", 100.0, "mammals", True, True),
@@ -287,7 +310,8 @@ def test_targeted_solution_matches_hand_computed_summaries(tmp_path):
     policy = SpeciesTargetPolicy("scalar", 30.0, {}, None)
     _, pinned, _, path, before = _setup(tmp_path, "eco30_esp30", policy)
     result = reconcile_solution_file(
-        path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned
+        path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned,
+        coverage_species_filter=_include_all,
     )
     document = json.loads(path.read_text(encoding="utf-8"))
 
@@ -311,7 +335,8 @@ def test_untargeted_solution_reports_dual_reference_outcomes(tmp_path):
     policy = _dual_reference_policy()
     _, pinned, _, path, _ = _setup(tmp_path, "eco30_runap", policy)
     result = reconcile_solution_file(
-        path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned
+        path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned,
+        coverage_species_filter=_include_all,
     )
     document = json.loads(path.read_text(encoding="utf-8"))
 
@@ -375,6 +400,7 @@ def test_per_species_policy_resolved_from_manifest_and_hash_verified(tmp_path):
         species_goals_root=tmp_path / "species-goals-root",
         pinned_metadata_path=pinned,
         solution_entry=ESPRN_ENTRY,
+        coverage_species_filter=_include_all,
     )
     rows = _species_rows(json.loads(path.read_text(encoding="utf-8")), "national", "colombia")
     assert result["targetPolicyKind"] == "per_species"
@@ -392,7 +418,8 @@ def test_per_species_policy_without_manifest_fails_closed(tmp_path):
     _, pinned, _, path, before = _setup(tmp_path, "esprn_fixture", _esprn_policy(), national_only=True)
     with pytest.raises(SpeciesSummaryReconciliationError, match="--solution-manifest"):
         reconcile_solution_file(
-            path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned
+            path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned,
+            coverage_species_filter=_include_all,
         )
     assert json.loads(path.read_text(encoding="utf-8")) == before
 
@@ -409,6 +436,8 @@ def test_cli_reconciles_two_geography_levels_without_geotiffs(tmp_path, monkeypa
         raise AssertionError("Step 3 must not download anything")
 
     monkeypatch.setattr(local_io, "cached_download", no_network)
+    # The summary-CSV filter is resolved through main.py's resolver; that is the
+    # only place Step 3 may touch the download cache, and it is stubbed here.
     policy = SpeciesTargetPolicy("scalar", 30.0, {}, None)
     root, pinned, metrics_dir, path, before = _setup(tmp_path, "eco30_esp30", policy)
     assert not list(tmp_path.rglob("*.tif"))
@@ -484,7 +513,8 @@ def test_release_gate_requires_reconciliation_for_sparse_runs(tmp_path):
     # (a) sparse pre-reconciliation = incomplete.
     assert any(pending in issue for issue in species_issues(before))
     reconcile_solution_file(
-        path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned
+        path, species_goals_root=tmp_path / "species-goals-root", pinned_metadata_path=pinned,
+        coverage_species_filter=_include_all,
     )
     # (b) sparse post-reconciliation = species rows complete.
     assert species_issues(json.loads(path.read_text(encoding="utf-8"))) == []
@@ -504,7 +534,12 @@ def test_missing_compact_sidecar_fails_closed(tmp_path):
     root, pinned, _, path, before = _setup(tmp_path, "eco30_esp30", policy)
     compact_partition_path(root, "eco30_esp30", "departments").unlink()
     with pytest.raises(ValueError, match="compact sidecar is missing"):
-        reconcile_solution_file(path, species_goals_root=root, pinned_metadata_path=pinned)
+        reconcile_solution_file(
+            path,
+            species_goals_root=root,
+            pinned_metadata_path=pinned,
+            coverage_species_filter=_include_all,
+        )
     assert json.loads(path.read_text(encoding="utf-8")) == before
 
 
@@ -517,7 +552,12 @@ def test_pinned_metadata_must_match_catalog(tmp_path):
     pinned = tmp_path / "short.json"
     pinned.write_text(json.dumps(partial), encoding="utf-8")
     with pytest.raises(SpeciesSummaryReconciliationError, match="does not match the species-goals catalog"):
-        reconcile_solution_file(path, species_goals_root=root, pinned_metadata_path=pinned)
+        reconcile_solution_file(
+            path,
+            species_goals_root=root,
+            pinned_metadata_path=pinned,
+            coverage_species_filter=_include_all,
+        )
 
 
 def test_load_compact_partition_validates_identity(tmp_path):
@@ -532,3 +572,69 @@ def test_load_compact_partition_validates_identity(tmp_path):
     path.write_text(json.dumps(tampered), encoding="utf-8")
     with pytest.raises(ValueError):
         load_compact_partition(path)
+
+
+# --------------------------------------------------------------------------
+# UCS-205 parity: the per-solution summary-CSV coverage filter
+# --------------------------------------------------------------------------
+
+
+def test_reconciliation_applies_the_summary_csv_coverage_filter(tmp_path):
+    policy = SpeciesTargetPolicy("scalar", 30.0, {}, None)
+    root, pinned, _, path, _ = _setup(tmp_path, "eco30_esp30", policy)
+    reconcile_solution_file(
+        path,
+        species_goals_root=root,
+        pinned_metadata_path=pinned,
+        # Summary CSV omits Aa one (the only species meeting its 30% target).
+        coverage_species_filter=lambda name: name != "Aa one",
+    )
+    document = json.loads(path.read_text(encoding="utf-8"))
+    summary = _species_rows(document, "national", "colombia")["species_groups_protected"][
+        "details"
+    ]["summary"]
+    assert summary == {"metSpeciesCount": 0, "totalSpeciesCount": 4}
+    # Non-coverage metrics are unaffected by the coverage filter.
+    assert _species_rows(document, "national", "colombia")["threatened_species_count"][
+        "value"
+    ] == 2
+
+
+def test_coverage_filter_is_a_required_argument(tmp_path):
+    policy = SpeciesTargetPolicy("scalar", 30.0, {}, None)
+    root, pinned, _, path, _ = _setup(tmp_path, "eco30_esp30", policy)
+    with pytest.raises(TypeError, match="coverage_species_filter"):
+        reconcile_solution_file(path, species_goals_root=root, pinned_metadata_path=pinned)
+    with pytest.raises(TypeError, match="coverage_species_filter"):
+        accumulate_national(None, {}, policy)
+
+
+def test_resolver_receives_the_manifest_solution_and_cache_settings(
+    tmp_path, _stub_summary_csv_resolver
+):
+    entry = {"id": "s1", "metadataUrl": "https://example.test/s1_summary.csv"}
+    result = resolve_solution_coverage_filter("s1", entry, tmp_path, True)
+    assert result is _include_all
+    (call,) = _stub_summary_csv_resolver
+    assert call["cache_dir"] == tmp_path and call["force"] is True
+    assert call["solution"]["id"] == "s1"
+    assert call["solution"]["_resolvedSummaryCsvUrl"] == "https://example.test/s1_summary.csv"
+    assert "_metricsSummaryUnavailable" not in call["solution"]
+
+
+def test_unresolvable_summary_marks_solution_unavailable(tmp_path, _stub_summary_csv_resolver):
+    resolve_solution_coverage_filter("s1", None, tmp_path)
+    (call,) = _stub_summary_csv_resolver
+    assert "_resolvedSummaryCsvUrl" not in call["solution"]
+
+
+def test_real_resolver_raises_without_a_summary_csv(tmp_path, monkeypatch):
+    from summary_metadata import SummaryMetadataError
+
+    monkeypatch.undo()  # drop the autouse stub: exercise main's real resolver
+    with pytest.raises(SummaryMetadataError, match="no metadataUrl"):
+        resolve_solution_coverage_filter("s1", None, tmp_path)
+    with pytest.raises(SummaryMetadataError, match="no resolvable summary CSV"):
+        resolve_solution_coverage_filter(
+            "s1", {"metadataUrl": "ftp://bad.test/x.txt"}, tmp_path
+        )

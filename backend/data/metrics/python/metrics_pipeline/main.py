@@ -226,6 +226,7 @@ from sirap_packet import (
     regional_species_accumulator,
 )
 from sparse.format import SparseFormatError
+from species_universe import load_pinned_species_universe
 from solution_domain import SolutionDomain, solution_domain
 from solution_input_signature import build_solution_input_signature
 from sparse.layer_source import (
@@ -324,8 +325,11 @@ from species_target_policy import (
     SpeciesTargetPolicyError,
     resolve_species_target_policy,
 )
-from summary_metadata import resolve_summary_csv_url
-from summary_species_coverage import compute_species_group_coverage_details
+from summary_metadata import SummaryMetadataError, resolve_summary_csv_url
+from summary_species_coverage import (
+    compute_species_group_coverage_details,
+    load_summary_csv_species_membership,
+)
 
 # Species summary-metric calculators for national-grid land solutions.
 # "sparse" is the production default; "geotiff" is the legacy per-species
@@ -443,6 +447,7 @@ def _initialize_species_microbatch_members(
     species_expected: int,
     sub_sizes: dict[str, int],
     sink_factory: Callable[[str, SpeciesTargetPolicy], SpeciesDetailSink | None],
+    coverage_filter_factory: Callable[[str], Callable[[str], bool]],
 ) -> tuple[
     list[SpeciesDetailSink | None],
     list[SpeciesAccumulator | None],
@@ -465,6 +470,7 @@ def _initialize_species_microbatch_members(
                 target_policy=target_policy,
                 species_expected=species_expected,
                 detail_sink=None,
+                coverage_species_filter=coverage_filter_factory(solution_id),
             )
             accumulator.init_sub(sub_sizes)
             accumulators[solution_index] = accumulator
@@ -3405,6 +3411,55 @@ def _species_exception_source_sha256(
     return hashlib.sha256(species_exception.source_path.read_bytes()).hexdigest()
 
 
+def _resolve_species_coverage_filter(
+    solution: dict[str, Any],
+    cache_dir: Path,
+    force_download: bool,
+) -> Callable[[str], bool]:
+    """species_group_coverage (#2) filter: the summary CSV is the source of truth.
+
+    Every solution is expected to ship a science-team summary CSV. A species
+    the Mesa species list carries but the summary CSV omits (or flags as a
+    met-target-yet-0-km2-coverage contradiction) must not be counted. A
+    summary CSV with no species rows means the solution does not target
+    species; its post-hoc species outcomes count the pinned species universe
+    (the species the science team's summary CSVs list). A solution with no
+    resolvable, downloadable, or parseable summary CSV is
+    missing required data, not a case to silently fall back to the old
+    unfiltered (and incorrect) counting for — so this raises rather than
+    returning None (UCS-205).
+    """
+    if solution.get("_metricsSummaryUnavailable"):
+        raise SummaryMetadataError(
+            f"solution {solution.get('id')!r} has no resolvable summary CSV; "
+            "species_group_coverage requires it as the source of truth for "
+            "species counts and cannot fall back to the unfiltered species list."
+        )
+    if is_sirap_solution(solution):
+        binding = (solution.get("regionalInputPacket") or {}).get("authoritativeSummary")
+        if not isinstance(binding, dict) or not binding.get("url"):
+            raise SummaryMetadataError(
+                f"SIRAP solution {solution.get('id')!r} has no "
+                "regionalInputPacket.authoritativeSummary; species_group_coverage "
+                "requires it as the source of truth for species counts."
+            )
+        summary_download = download_pinned(binding, cache_dir, force=force_download)
+    else:
+        summary_csv_url = solution.get("_resolvedSummaryCsvUrl")
+        if not isinstance(summary_csv_url, str) or not summary_csv_url:
+            raise SummaryMetadataError(
+                f"solution {solution.get('id')!r} has no metadataUrl to resolve a "
+                "summary CSV from; species_group_coverage requires it as the source "
+                "of truth for species counts and cannot fall back to the unfiltered "
+                "species list."
+            )
+        summary_download = cached_download(summary_csv_url, cache_dir, force=force_download)
+    membership = load_summary_csv_species_membership(summary_download.path)
+    if not membership.included_names:
+        return load_pinned_species_universe().should_include
+    return membership.should_include
+
+
 def _process_species_for_solution(
     raster: SolutionRaster,
     solution: dict[str, Any],
@@ -3453,6 +3508,9 @@ def _process_species_for_solution(
         target_policy=target_policy,
         species_expected=len(species_records),
         detail_sink=None if goals_pipeline is not None else detail_sink,
+        coverage_species_filter=_resolve_species_coverage_filter(
+            solution, cache_dir, force_download
+        ),
     )
     accumulator.init_sub(sub_sizes)
 
@@ -4829,6 +4887,9 @@ def _process_solution(
             cache_dir,
             force=force_download,
             target_policy=effective_target_policy,
+            coverage_species_filter=_resolve_species_coverage_filter(
+                solution, cache_dir, force_download
+            ),
             detail_sink=species_detail_sink,
         )
         solution["_sirapPacketSpeciesProvenance"] = species_provenance
@@ -6629,6 +6690,9 @@ def main(argv: list[str] | None = None) -> int:
         ordered_ids = [
             str(solution.get("id")) for solution in plan.solutions
         ]
+        solutions_by_id = {
+            str(solution.get("id")): solution for solution in plan.solutions
+        }
         matrix = load_category_matrix(
             [preflight_downloads[solution_id].path for solution_id in ordered_ids]
         )
@@ -6693,6 +6757,9 @@ def main(argv: list[str] | None = None) -> int:
                 for level, index in active_indexes.items()
             },
             sink_factory=build_sink,
+            coverage_filter_factory=lambda solution_id: _resolve_species_coverage_filter(
+                solutions_by_id[solution_id], args.cache_dir, args.no_cache
+            ),
         )
         failed_microbatch_ids.update(setup_failures)
 
