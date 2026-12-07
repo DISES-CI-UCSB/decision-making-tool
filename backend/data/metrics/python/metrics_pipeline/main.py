@@ -112,8 +112,10 @@ from boundaries.boundary_weighted_fanout import (
 from calculator_registry import (
     categorical_area_calculator,
     overlap_area_calculator,
+    overlap_area_union_calculator,
     overlap_percent_calculator,
     overlap_percent_of_aoi_calculator,
+    overlap_percent_union_calculator,
     weighted_percent_calculator,
     weighted_sum_calculator,
 )
@@ -207,6 +209,7 @@ from raster_metrics import (
     read_layer_values,
     read_solution_raster,
     terrestrial_template_scope_mask,
+    union_mask,
 )
 from release_config import load_release_config
 from solution_catalog import (
@@ -385,6 +388,9 @@ class _GroupedBoundaryPrimitives:
     selected_area_km2: np.ndarray
     overlap_area_km2: dict[str, np.ndarray]
     categorical_area_km2: dict[str, np.ndarray]
+    # Keyed by metric_id (not layer_id, to avoid key collisions) — aggregated
+    # per-boundary area of the UNION of a multi-layer metric's layer_ids.
+    union_overlap_area_km2: dict[str, np.ndarray]
 
 
 @dataclass(frozen=True)
@@ -2569,7 +2575,11 @@ def _compute_overlap_from_mask(
     rendering: dict,
 ) -> dict[str, Any]:
     if definition.kind == "binary_overlap_percent_of_selected":
-        calc_fn = overlap_percent_calculator(layer_id)
+        calc_fn = (
+            overlap_percent_union_calculator(definition.metric_id)
+            if definition.layer_ids
+            else overlap_percent_calculator(layer_id)
+        )
         if calc_fn is None:
             return _metric_value(
                 definition,
@@ -2622,7 +2632,11 @@ def _compute_overlap_from_mask(
         )
 
     # binary_overlap_area
-    calc_fn = overlap_area_calculator(layer_id)
+    calc_fn = (
+        overlap_area_union_calculator(definition.metric_id)
+        if definition.layer_ids
+        else overlap_area_calculator(layer_id)
+    )
     if calc_fn is None:
         return _metric_value(
             definition,
@@ -2648,8 +2662,8 @@ def _compute_overlap_from_mask(
     )
 
 
-def _compute_overlap_download(
-    definition: MetricDefinition,
+def _fetch_layer_mask_or_error(
+    layer_id: str,
     raster: SolutionRaster,
     solution: dict[str, Any],
     manifest: ResolvedManifest,
@@ -2658,20 +2672,18 @@ def _compute_overlap_download(
     force_download: bool,
     *,
     allow_sparse: bool = False,
-) -> tuple[dict[str, Any], np.ndarray | None]:
-    """Download (or retrieve cached) layer mask, compute overlap, return (metric, mask)."""
-    layer_id = definition.layer_id or ""
+) -> tuple[np.ndarray, dict] | tuple[None, str]:
+    """Resolve binding/URL and fetch one layer's dense mask.
+
+    Returns (mask, rendering) on success, or (None, error_message) on failure —
+    callers decide how to format the blocked metric, since the exact wording
+    differs slightly between area/percent-of-aoi/percent-of-selected contexts.
+    """
     try:
         binding = _resolve_layer_binding(manifest, solution, layer_id)
         layer_url = _resolve_layer_url(manifest, solution, layer_id)
     except ManifestError as exc:
-        return _metric_value(
-            definition,
-            value=None,
-            status="blocked",
-            notes=f"Layer '{layer_id}' unavailable: {exc}",
-            source=f"raster:{layer_id}",
-        ), None
+        return None, f"Layer '{layer_id}' unavailable: {exc}"
 
     rendering = _layer_rendering(manifest, solution, layer_id)
     try:
@@ -2689,16 +2701,98 @@ def _compute_overlap_download(
             expected_sha256=binding.get("sha256"),
         )
     except (AlignmentError, DownloadError, RasterError, OSError) as exc:
+        return None, f"Could not read layer '{layer_id}': {exc}"
+
+    return mask, rendering
+
+
+def _compute_overlap_download(
+    definition: MetricDefinition,
+    raster: SolutionRaster,
+    solution: dict[str, Any],
+    manifest: ResolvedManifest,
+    layer_cache: _LayerMaskCache,
+    cache_dir: Path,
+    force_download: bool,
+    *,
+    allow_sparse: bool = False,
+) -> tuple[dict[str, Any], np.ndarray | None]:
+    """Download (or retrieve cached) layer mask, compute overlap, return (metric, mask)."""
+    layer_id = definition.layer_id or ""
+    mask, rendering_or_error = _fetch_layer_mask_or_error(
+        layer_id,
+        raster,
+        solution,
+        manifest,
+        layer_cache,
+        cache_dir,
+        force_download,
+        allow_sparse=allow_sparse,
+    )
+    if mask is None:
         return _metric_value(
             definition,
             value=None,
             status="blocked",
-            notes=f"Could not read layer '{layer_id}': {exc}",
+            notes=rendering_or_error,
             source=f"raster:{layer_id}",
         ), None
 
-    metric = _compute_overlap_from_mask(definition, raster, mask, layer_id, rendering)
+    metric = _compute_overlap_from_mask(definition, raster, mask, layer_id, rendering_or_error)
     return metric, mask
+
+
+def _compute_union_overlap_download(
+    definition: MetricDefinition,
+    raster: SolutionRaster,
+    solution: dict[str, Any],
+    manifest: ResolvedManifest,
+    layer_cache: _LayerMaskCache,
+    cache_dir: Path,
+    force_download: bool,
+    *,
+    allow_sparse: bool = False,
+) -> tuple[dict[str, Any], np.ndarray | None]:
+    """Like _compute_overlap_download, but unions several layer_ids together.
+
+    Fetches each of definition.layer_ids independently; if any one fails to
+    resolve or load, the whole metric is reported blocked immediately — a
+    missing mask is never substituted with all-false, which would silently
+    undercount the union.
+    """
+    layer_ids = definition.layer_ids or ()
+    label = " | ".join(layer_ids)
+    masks: list[np.ndarray] = []
+    first_rendering: dict = {}
+    for index, layer_id in enumerate(layer_ids):
+        mask, rendering_or_error = _fetch_layer_mask_or_error(
+            layer_id,
+            raster,
+            solution,
+            manifest,
+            layer_cache,
+            cache_dir,
+            force_download,
+            allow_sparse=allow_sparse,
+        )
+        if mask is None:
+            return _metric_value(
+                definition,
+                value=None,
+                status="blocked",
+                notes=rendering_or_error,
+                source=f"raster:{label}",
+            ), None
+        masks.append(mask)
+        if index == 0:
+            # Matches the preloaded-mask dispatch branch, which also uses the
+            # first layer_id's rendering — keeps area-notes text identical
+            # regardless of which code path computed the metric.
+            first_rendering = rendering_or_error
+
+    combined = union_mask(*masks)
+    metric = _compute_overlap_from_mask(definition, raster, combined, label, first_rendering)
+    return metric, combined
 
 
 def _compute_categorical_from_values(
@@ -3586,6 +3680,13 @@ def _build_grouped_boundary_primitives(
         and definition.kind
         in {"binary_overlap_area", "binary_overlap_percent_of_selected"}
     }
+    union_definitions: dict[str, tuple[str, ...]] = {
+        definition.metric_id: definition.layer_ids
+        for definition in definitions
+        if definition.layer_ids
+        and definition.kind
+        in {"binary_overlap_area", "binary_overlap_percent_of_selected"}
+    }
     categorical_definitions = tuple(
         definition
         for definition in definitions
@@ -3625,6 +3726,22 @@ def _build_grouped_boundary_primitives(
                 new_prioritizr=empty,
             ).total
 
+        union_overlap_areas: dict[str, np.ndarray] = {}
+        for metric_id, layer_ids in union_definitions.items():
+            if not all(lid in layer_masks for lid in layer_ids):
+                continue
+            active_union = raster.selected_mask & union_mask(
+                *(layer_masks[lid] for lid in layer_ids)
+            )
+            union_overlap_areas[metric_id] = aggregate_boundary_weighted_sums(
+                index,
+                area_weights,
+                total=active_union,
+                selected=empty,
+                pre_existing=empty,
+                new_prioritizr=empty,
+            ).total
+
         categorical_areas: dict[str, np.ndarray] = {}
         for definition in categorical_definitions:
             class_ids = _CATEGORICAL_CLASS_IDS.get(definition.metric_id)
@@ -3655,6 +3772,7 @@ def _build_grouped_boundary_primitives(
             selected_area_km2=areas.selected,
             overlap_area_km2=overlap_areas,
             categorical_area_km2=categorical_areas,
+            union_overlap_area_km2=union_overlap_areas,
         )
     return grouped
 
@@ -3707,6 +3825,67 @@ def _grouped_metric_overrides(
                         else "selectedArea / boundaryValidArea × 100."
                     ),
                     source="raster:solution",
+                )
+        elif definition.layer_ids:
+            # Multi-layer union metric — must be checked before the single-layer
+            # branch below, since its kind also matches that branch's condition
+            # and would otherwise shadow this one.
+            metric_id = definition.metric_id
+            area_value = primitives.union_overlap_area_km2.get(metric_id)
+            if area_value is None:
+                continue
+            area = float(area_value[boundary_index])
+            label = " | ".join(definition.layer_ids)
+            if definition.kind == "binary_overlap_percent_of_selected":
+                if overlap_percent_union_calculator(metric_id) is None:
+                    metric = _metric_value(
+                        definition,
+                        value=None,
+                        status="pending",
+                        notes=f"No percent calculator registered for layer '{label}'.",
+                        source=f"raster:{label}",
+                    )
+                elif selected_area == 0.0:
+                    metric = _metric_value(
+                        definition,
+                        value=None,
+                        status="blocked",
+                        notes="Selected area is zero; cannot compute percent.",
+                        source=f"raster:{label}",
+                    )
+                else:
+                    metric = _metric_value(
+                        definition,
+                        value=(area / selected_area) * 100.0,
+                        status="ready",
+                        notes=f"(Selected ∩ '{label}') / selected_area × 100.",
+                        source=f"raster:{label}",
+                    )
+            elif overlap_area_union_calculator(metric_id) is None:
+                metric = _metric_value(
+                    definition,
+                    value=None,
+                    status="pending",
+                    notes=f"No calculator registered for layer '{label}'.",
+                    source=f"raster:{label}",
+                )
+            else:
+                rendering = _layer_rendering(manifest, solution, definition.layer_ids[0])
+                value_type = str(rendering.get("valueType") or "unknown").lower()
+                present_rule = (
+                    f"cells equal to selectedValue={rendering.get('selectedValue', 1)}"
+                    if value_type == "binary"
+                    else "all valid (non-nodata) cells"
+                )
+                metric = _metric_value(
+                    definition,
+                    value=area,
+                    status="ready",
+                    notes=(
+                        f"Selected ∩ '{label}' ({value_type}; "
+                        f"presence = {present_rule})."
+                    ),
+                    source=f"raster:{label}",
                 )
         elif definition.kind in {
             "binary_overlap_area",
@@ -4057,30 +4236,58 @@ def _build_metrics(
             "binary_overlap_percent_of_selected",
             "binary_overlap_percent_of_aoi",
         ):
-            layer_id = defn.layer_id or ""
-            if preloaded_layer_masks and layer_id in preloaded_layer_masks:
-                rendering = _layer_rendering(manifest, solution, layer_id)
-                results.append(
-                    _compute_overlap_from_mask(
+            if defn.layer_ids:
+                # Multi-layer union metric (e.g. "overlap with either of two
+                # territory layers") — must be checked before the single-layer
+                # path below, which would otherwise never be reached for these.
+                label = " | ".join(defn.layer_ids)
+                if preloaded_layer_masks and all(
+                    lid in preloaded_layer_masks for lid in defn.layer_ids
+                ):
+                    combined = union_mask(
+                        *(preloaded_layer_masks[lid] for lid in defn.layer_ids)
+                    )
+                    rendering = _layer_rendering(manifest, solution, defn.layer_ids[0])
+                    results.append(
+                        _compute_overlap_from_mask(defn, raster, combined, label, rendering)
+                    )
+                else:
+                    metric, _ = _compute_union_overlap_download(
                         defn,
                         raster,
-                        preloaded_layer_masks[layer_id],
-                        layer_id,
-                        rendering,
+                        solution,
+                        manifest,
+                        layer_cache,
+                        cache_dir,
+                        force_download,
+                        allow_sparse=domain == "land",
                     )
-                )
+                    results.append(metric)
             else:
-                metric, _ = _compute_overlap_download(
-                    defn,
-                    raster,
-                    solution,
-                    manifest,
-                    layer_cache,
-                    cache_dir,
-                    force_download,
-                    allow_sparse=domain == "land",
-                )
-                results.append(metric)
+                layer_id = defn.layer_id or ""
+                if preloaded_layer_masks and layer_id in preloaded_layer_masks:
+                    rendering = _layer_rendering(manifest, solution, layer_id)
+                    results.append(
+                        _compute_overlap_from_mask(
+                            defn,
+                            raster,
+                            preloaded_layer_masks[layer_id],
+                            layer_id,
+                            rendering,
+                        )
+                    )
+                else:
+                    metric, _ = _compute_overlap_download(
+                        defn,
+                        raster,
+                        solution,
+                        manifest,
+                        layer_cache,
+                        cache_dir,
+                        force_download,
+                        allow_sparse=domain == "land",
+                    )
+                    results.append(metric)
 
         elif defn.kind == "categorical_overlap_area":
             layer_id = defn.layer_id or ""
@@ -4288,6 +4495,11 @@ def _preload_layer_masks(
         m.layer_id
         for m in _metrics_for_domain(domain)
         if m.layer_id and m.kind in mask_kinds
+    } | {
+        lid
+        for m in _metrics_for_domain(domain)
+        if m.layer_ids and m.kind in mask_kinds
+        for lid in m.layer_ids
     }
 
     masks: dict[str, np.ndarray] = {}

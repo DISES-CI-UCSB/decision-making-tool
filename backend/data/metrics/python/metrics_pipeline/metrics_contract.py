@@ -351,6 +351,7 @@ def _definition_payload(definition: MetricDefinition) -> dict[str, Any]:
         "sourceNote": definition.source_note,
         "kind": definition.kind,
         "layerId": definition.layer_id,
+        "layerIds": list(definition.layer_ids) if definition.layer_ids else None,
         "offManifestUrl": definition.off_manifest_url,
         "offManifestRendering": definition.off_manifest_rendering,
         "speciesBucket": definition.species_bucket,
