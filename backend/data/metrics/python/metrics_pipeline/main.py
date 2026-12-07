@@ -292,6 +292,15 @@ from species_goals import (
 from species_goals import (
     write_release_inventory as write_species_goals_release_inventory,
 )
+from species_goals import (
+    SMSP_DIR_ENV,
+    default_smsp_dir,
+    species_goals_smsp_matrix_paths,
+)
+from species_pinned_metadata import (
+    default_pinned_metadata_path,
+    load_pinned_species_metadata,
+)
 from species_overlap import (
     SPECIES_OVERLAP_ALGORITHM_VERSION,
     SPECIES_POLICY,
@@ -317,6 +326,13 @@ from species_target_policy import (
 )
 from summary_metadata import resolve_summary_csv_url
 from summary_species_coverage import compute_species_group_coverage_details
+
+# Species summary-metric calculators for national-grid land solutions.
+# "sparse" is the production default; "geotiff" is the legacy per-species
+# GeoTIFF exact-overlap path, kept only for scientific comparison.
+SPECIES_CALCULATORS: tuple[str, ...] = ("sparse", "geotiff")
+SPECIES_CALCULATOR_PROVENANCE_FORMAT = "species-calculator-provenance-v1"
+PINNED_METADATA_PATH_ENV = "METRICS_PINNED_SPECIES_METADATA_PATH"
 
 # Metric kinds that are only meaningful at national scope (sourced from manifest metadata).
 _NATIONAL_ONLY_KINDS = frozenset({"metadata_summary", "metadata_coverage"})
@@ -1074,7 +1090,34 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skip-species",
         action="store_true",
-        help="Skip the species pass (#3, #21–#27, #28). Useful for fast smoke tests.",
+        help=(
+            "Skip the species pass (#3, #21–#27, #28) entirely, for every "
+            "solution (including SIRAP regional packets) and without the "
+            "sparse-input preflight. Species metrics are left "
+            "'derivation_needed'. Useful for fast smoke tests. The default "
+            "--species-calculator sparse already defers national-grid species "
+            "metrics; this flag additionally skips the preflight and SIRAP "
+            "species."
+        ),
+    )
+    parser.add_argument(
+        "--species-calculator",
+        choices=SPECIES_CALCULATORS,
+        default="sparse",
+        help=(
+            "Species summary-metric calculator for national-grid land solutions. "
+            "'sparse' (default, production): no species GeoTIFF is downloaded or "
+            "aligned; a fast preflight requires the calculator-a SMSP matrices "
+            f"(${SMSP_DIR_ENV}) and the pinned species metadata snapshot "
+            f"(${PINNED_METADATA_PATH_ENV}) and fails before any expensive work "
+            "if either is missing or invalid. Species metrics are written as "
+            "'derivation_needed' and filled by the Step 3 stage "
+            "(reconcile_species_summaries.py) from Calculator A sidecars. "
+            "'geotiff' (optional, deprecated): the legacy exact-overlap "
+            "calculator that downloads and aligns ~8,300 per-species GeoTIFFs; "
+            "for scientific comparison only, never the production default. "
+            "Missing sparse inputs never fall back to 'geotiff'."
+        ),
     )
     parser.add_argument(
         "--skip-species-boundary-level",
@@ -2036,6 +2079,156 @@ def _preflight_solution_rasters(
             continue
         downloads[solution_id] = download
     return downloads, failures
+
+
+def _species_pass_skipped(
+    solution: dict[str, Any],
+    *,
+    skip_species: bool,
+    species_calculator: str,
+) -> bool:
+    """Whether main.py leaves this solution's species metrics 'derivation_needed'.
+
+    ``--skip-species`` skips every species pass. The default sparse calculator
+    defers only the national-grid land pass (the one that used per-species
+    GeoTIFFs) to the Step 3 reconciliation stage; SIRAP regional packets keep
+    computing species inline from their own packet-declared SMSP cells.
+    """
+
+    if skip_species:
+        return True
+    return (
+        species_calculator == "sparse"
+        and solution_domain(solution) == "land"
+        and not is_sirap_solution(solution)
+    )
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _preflight_sparse_species_inputs(
+    *,
+    smsp_dir: Path | None = None,
+    pinned_metadata_path: Path | None = None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Fast, network-free preflight for the default sparse species calculator.
+
+    Verifies the calculator-a SMSP matrices and the pinned species metadata
+    snapshot exist and are valid. Never downloads anything and never falls
+    back to the GeoTIFF calculator. Returns the run-level species-calculator
+    provenance (input identities) or the list of specific failures.
+    """
+
+    failures: list[str] = []
+    directory = default_smsp_dir() if smsp_dir is None else Path(smsp_dir)
+    matrix_paths: list[Path] = []
+    try:
+        matrix_paths = species_goals_smsp_matrix_paths(directory)
+    except ValueError as exc:
+        failures.append(
+            f"sparse species matrices are missing or invalid ({exc}); "
+            f"set ${SMSP_DIR_ENV} to the calculator-a SMSP directory"
+        )
+
+    metadata_path = (
+        default_pinned_metadata_path()
+        if pinned_metadata_path is None
+        else Path(pinned_metadata_path)
+    )
+    pinned_document: dict[str, Any] | None = None
+    pinned_record_count = 0
+    try:
+        pinned_document, pinned_records = load_pinned_species_metadata(metadata_path)
+        pinned_record_count = len(pinned_records)
+    except FileNotFoundError as exc:
+        failures.append(
+            f"pinned species metadata is missing: {exc} "
+            f"(override the path with ${PINNED_METADATA_PATH_ENV})"
+        )
+    except (OSError, ValueError) as exc:
+        failures.append(
+            f"pinned species metadata {metadata_path} failed validation: {exc}"
+        )
+    if failures or pinned_document is None:
+        return None, failures
+
+    listing = [
+        {"name": path.name, "bytes": path.stat().st_size} for path in matrix_paths
+    ]
+    return (
+        {
+            "format": SPECIES_CALCULATOR_PROVENANCE_FORMAT,
+            "speciesCalculator": "sparse",
+            "speciesPass": "deferred-to-step3-reconciliation",
+            "inputs": {
+                "sparseMatrices": {
+                    "directoryName": directory.name,
+                    "files": listing,
+                    "listingSha256": species_goals_sha256(listing),
+                },
+                "pinnedSpeciesMetadata": {
+                    "fileName": metadata_path.name,
+                    "format": pinned_document["format"],
+                    "version": pinned_document["version"],
+                    "sha256": _sha256_file(metadata_path),
+                    "totalSpecies": pinned_record_count,
+                },
+            },
+        },
+        [],
+    )
+
+
+def _species_calculator_provenance(
+    solution: dict[str, Any],
+    *,
+    skip_species: bool,
+    species_calculator: str,
+    sparse_provenance: dict[str, Any] | None,
+    alignment_provenance: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Per-solution record of which species calculator ran and on what inputs."""
+
+    if solution_domain(solution) != "land":
+        return None
+    base = {
+        "format": SPECIES_CALCULATOR_PROVENANCE_FORMAT,
+        "speciesCalculator": species_calculator,
+    }
+    if skip_species:
+        return {**base, "speciesPass": "skipped"}
+    if is_sirap_solution(solution):
+        return {
+            **base,
+            "speciesCalculator": "regional-packet-smsp",
+            "requestedSpeciesCalculator": species_calculator,
+            "speciesPass": "inline",
+        }
+    if species_calculator == "sparse":
+        if sparse_provenance is None:
+            raise ValueError(
+                "sparse species calculator provenance is missing; the sparse "
+                "preflight must run before land solutions are processed"
+            )
+        return sparse_provenance
+    return {
+        **base,
+        "speciesPass": "inline-exact-overlap",
+        "inputs": {
+            "speciesAlignmentPolicy": SPECIES_OVERLAP_ALGORITHM_VERSION,
+            "alignmentInventorySha256": (
+                alignment_provenance.get("sha256")
+                if isinstance(alignment_provenance, dict)
+                else None
+            ),
+        },
+    }
 
 
 def _preflight_aligned_inputs(
@@ -3850,6 +4043,50 @@ def _wrong_domain_metric(
     )
 
 
+def render_national_species_metric(
+    definition: MetricDefinition,
+    species_metrics: SpeciesScopeMetrics | None,
+    species_target_policy: SpeciesTargetPolicy | None,
+    species_exception_binding: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Render one national-grid (non-SIRAP) species metric row.
+
+    Single source of truth shared by ``_build_metrics`` and the Step 3
+    reconciliation stage (``species_summary_reconciliation``), so sparse-derived
+    summaries carry exactly the statuses/notes/details the pipeline writes.
+    """
+
+    policy = species_target_policy or SpeciesTargetPolicy("scalar", None, {}, None)
+    metric = _compute_species_metric(definition, species_metrics, policy)
+    if species_exception_binding is not None and (
+        (
+            metric.get("status") == "ready"
+            and isinstance(metric.get("value"), (int, float))
+        )
+        or (
+            policy.kind == "dual_reference"
+            and definition.kind
+            in {
+                "species_group_coverage",
+                "species_threatened_secured",
+            }
+            and metric.get("status") == "partial"
+            and metric.get("value") is None
+        )
+    ):
+        metric["status"] = "partial"
+        metric["notes"] = (
+            f"{metric.get('notes') or ''} Partial: "
+            f"{species_exception_binding['excluded']} approved unavailable "
+            "species sources were excluded."
+        ).strip()
+        metric["details"] = {
+            **(metric.get("details") or {}),
+            "speciesException": species_exception_binding,
+        }
+    return metric
+
+
 def _build_metrics(
     raster: SolutionRaster,
     solution: dict[str, Any],
@@ -3967,37 +4204,14 @@ def _build_metrics(
                 }
                 results.append(metric)
                 continue
-            policy = species_target_policy or SpeciesTargetPolicy(
-                "scalar", None, {}, None
+            results.append(
+                render_national_species_metric(
+                    defn,
+                    species_metrics,
+                    species_target_policy,
+                    species_exception_binding,
+                )
             )
-            metric = _compute_species_metric(defn, species_metrics, policy)
-            if species_exception_binding is not None and (
-                (
-                    metric.get("status") == "ready"
-                and isinstance(metric.get("value"), (int, float))
-                )
-                or (
-                    policy.kind == "dual_reference"
-                    and defn.kind
-                    in {
-                        "species_group_coverage",
-                        "species_threatened_secured",
-                    }
-                    and metric.get("status") == "partial"
-                    and metric.get("value") is None
-                )
-            ):
-                metric["status"] = "partial"
-                metric["notes"] = (
-                    f"{metric.get('notes') or ''} Partial: "
-                    f"{species_exception_binding['excluded']} approved unavailable "
-                    "species sources were excluded."
-                ).strip()
-                metric["details"] = {
-                    **(metric.get("details") or {}),
-                    "speciesException": species_exception_binding,
-                }
-            results.append(metric)
             continue
 
         if defn.kind in _NATIONAL_ONLY_KINDS:
@@ -4399,6 +4613,7 @@ def _process_solution(
     species_execution: dict[str, Any] | None = None,
     precomputed_species_accumulator: SpeciesAccumulator | None = None,
     species_execution_runtime: dict[str, Any] | None = None,
+    species_calculator_provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     basename = solution_blob_basename(solution)
     solution_id = str(solution.get("id"))
@@ -4557,6 +4772,7 @@ def _process_solution(
         boundary_fanout_mode=fanout_mode,
         weighted_execution_mode=weighted_mode,
         species_execution=species_execution,
+        species_calculator=species_calculator_provenance,
     )
     if packet_identity is not None:
         if fanout_mode != "grouped" or not boundary_indexes:
@@ -5529,6 +5745,69 @@ def main(argv: list[str] | None = None) -> int:
             f"species={parity_contract.species_feature_count}"
         )
 
+    # --- Species calculator selection (runs before any raster download or
+    # alignment). The sparse default never downloads species GeoTIFFs; it
+    # defers national-grid species summaries to the Step 3 reconciliation
+    # stage and fails here, early, if its sparse inputs are missing. ---
+    species_calculator: str = args.species_calculator
+
+    def species_skipped_for(solution: dict[str, Any]) -> bool:
+        return _species_pass_skipped(
+            solution,
+            skip_species=args.skip_species,
+            species_calculator=species_calculator,
+        )
+
+    national_grid_land_solutions = [
+        solution
+        for solution in selected_solutions
+        if solution_domain(solution) == "land" and not is_sirap_solution(solution)
+    ]
+    # True whenever the national-grid (GeoTIFF exact-overlap) species pass will
+    # not run in this process: --skip-species, or the sparse default.
+    national_species_skipped = args.skip_species or species_calculator == "sparse"
+    sparse_species_provenance: dict[str, Any] | None = None
+    if (
+        species_calculator == "sparse"
+        and not args.skip_species
+        and national_grid_land_solutions
+    ):
+        if args.species_goals_output_dir is not None:
+            print(
+                "[tier1-metrics] ERROR: --species-goals-output-dir writes "
+                "Calculator A sidecars through the legacy GeoTIFF species pass. "
+                "Build sidecars with run_species_goals_full_build.py, or pass "
+                "--species-calculator geotiff explicitly for a comparison run.",
+                file=sys.stderr,
+            )
+            return 2
+        sparse_species_provenance, sparse_failures = _preflight_sparse_species_inputs()
+        if sparse_failures:
+            print(
+                "[tier1-metrics] ERROR: sparse species preflight failed for "
+                f"{len(sparse_failures)} required input(s); no solutions were "
+                "processed and no GeoTIFF fallback was attempted:",
+                file=sys.stderr,
+            )
+            for failure in sparse_failures:
+                print(f"[tier1-metrics]   - {failure}", file=sys.stderr)
+            return 2
+        assert sparse_species_provenance is not None
+        print(
+            "[tier1-metrics] preflight: sparse species inputs OK "
+            f"(pinned metadata "
+            f"{sparse_species_provenance['inputs']['pinnedSpeciesMetadata']['version']}); "
+            f"species summaries for {len(national_grid_land_solutions)} land "
+            "solution(s) deferred to Step 3 reconciliation"
+        )
+    elif species_calculator == "geotiff" and not args.skip_species:
+        print(
+            "[tier1-metrics] WARNING: --species-calculator geotiff is the "
+            "deprecated comparison-only calculator; it downloads and aligns "
+            "every per-species GeoTIFF.",
+            file=sys.stderr,
+        )
+
     print(
         f"[tier1-metrics] preflight: validating "
         f"{len(selected_solutions)} selected raster source(s)"
@@ -5564,15 +5843,21 @@ def main(argv: list[str] | None = None) -> int:
         for solution in selected_solutions
         if solution_domain(solution) == "land"
     ]
-    if land_solutions and not args.skip_species:
+    # Land solutions whose species pass runs inside main.py. Under the sparse
+    # default this is only SIRAP regional packets; national-grid species
+    # summaries are deferred to Step 3, so no species CSV/GeoTIFF is needed.
+    species_land_solutions = [
+        solution for solution in land_solutions if not species_skipped_for(solution)
+    ]
+    if species_land_solutions:
         try:
-            if all(is_sirap_solution(solution) for solution in land_solutions):
+            if all(is_sirap_solution(solution) for solution in species_land_solutions):
                 metadata_bindings = {
                     json.dumps(
                         solution["regionalInputPacket"]["species"]["metadataLookup"],
                         sort_keys=True,
                     )
-                    for solution in land_solutions
+                    for solution in species_land_solutions
                 }
                 if len(metadata_bindings) != 1:
                     raise ValueError(
@@ -5704,7 +5989,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.skip_species:
         try:
             for solution in selected_solutions:
-                if solution_domain(solution) != "land":
+                if solution_domain(solution) != "land" or species_skipped_for(solution):
                     continue
                 species_target_policies[str(solution.get("id"))] = (
                     resolve_species_target_policy(
@@ -5733,7 +6018,8 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=args.cache_dir,
             force_download=args.no_cache,
             species_records=species_records,
-            skip_species=args.skip_species,
+            # Only the geotiff calculator downloads/aligns per-species TIFFs.
+            skip_species=national_species_skipped,
             species_exception=species_exception,
         )
     )
@@ -5808,7 +6094,7 @@ def main(argv: list[str] | None = None) -> int:
     microbatch_overlap_paths: list[ExactOverlapInput] | None = None
     if (
         species_execution_config.is_microbatch
-        and not args.skip_species
+        and not national_species_skipped
         and species_records
         and catalog_species_records
         and species_pool_sizes
@@ -6003,6 +6289,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     solution_input_signatures: dict[str, dict[str, str]] = {}
     expected_provenance_by_id: dict[str, dict[str, Any]] = {}
+    species_calculator_provenance_by_id: dict[str, dict[str, Any] | None] = {}
     solution_catalog_binding = (
         catalog_binding(catalog)
         if catalog is not None
@@ -6026,11 +6313,20 @@ def main(argv: list[str] | None = None) -> int:
                     domain=solution_domain(solution),
                     raster_sha256=observed,
                 )
+            species_calculator_provenance_by_id[solution_id] = (
+                _species_calculator_provenance(
+                    solution,
+                    skip_species=args.skip_species,
+                    species_calculator=species_calculator,
+                    sparse_provenance=sparse_species_provenance,
+                    alignment_provenance=solution_alignment_provenance,
+                )
+            )
             expected_provenance = build_metrics_provenance(
                 solution_domain(solution),
                 national_only=args.national_only,
                 regional_packet=is_sirap_solution(solution),
-                skip_species=args.skip_species,
+                skip_species=species_skipped_for(solution),
                 skip_species_boundary_levels=set(args.skip_species_boundary_level),
                 species_csv_url=args.species_csv_url,
                 release_id=args.release_id,
@@ -6051,6 +6347,7 @@ def main(argv: list[str] | None = None) -> int:
                 species_execution=species_execution_by_id.get(
                     str(solution.get("id"))
                 ),
+                species_calculator=species_calculator_provenance_by_id[solution_id],
             )
             expected_provenance_by_id[solution_id] = expected_provenance
             source_identity = _solution_source_identity(
@@ -6124,7 +6421,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.output_dir,
                 args.cache_blob_directory,
                 national_only=args.national_only,
-                skip_species=args.skip_species,
+                skip_species=species_skipped_for(solution),
                 skip_species_boundary_levels=set(args.skip_species_boundary_level),
                 species_csv_url=args.species_csv_url,
                 release_id=args.release_id,
@@ -6239,7 +6536,7 @@ def main(argv: list[str] | None = None) -> int:
                     cache_blob_directory=args.cache_blob_directory,
                     binding=binding,
                     national_only=args.national_only,
-                    skip_species=args.skip_species,
+                    skip_species=species_skipped_for(solution),
                     skip_species_boundary_levels=set(args.skip_species_boundary_level),
                     species_csv_url=args.species_csv_url,
                     species_exception_binding=species_exception_binding,
@@ -6298,7 +6595,7 @@ def main(argv: list[str] | None = None) -> int:
         solution_domain(solution) == "land" and not is_sirap_solution(solution)
         for solution in pending_solutions
     )
-    if has_pending_land and not args.skip_species:
+    if has_pending_land and not national_species_skipped:
         if species_records is None or species_pool_sizes is None:
             print(
                 "[tier1-metrics] ERROR: species preflight did not produce complete inputs.",
@@ -6546,8 +6843,11 @@ def main(argv: list[str] | None = None) -> int:
                     boundary_fanout_mode=fanout_mode,
                     weighted_boundary_fanout_mode=weighted_fanout_mode,
                     weighted_layer_cache=weighted_layer_cache,
-                    skip_species=args.skip_species,
+                    skip_species=species_skipped_for(solution),
                     skip_species_boundary_levels=set(args.skip_species_boundary_level),
+                    species_calculator_provenance=(
+                        species_calculator_provenance_by_id.get(solution_id)
+                    ),
                     species_csv_url=args.species_csv_url,
                     species_csv_sha256=(
                         species_csv_download.sha256
@@ -6727,6 +7027,21 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "speciesLoadError": species_load_error,
         "speciesSkipped": bool(args.skip_species),
+        "speciesCalculator": {
+            "requested": species_calculator,
+            "nationalGridSpeciesPass": (
+                "skipped"
+                if args.skip_species
+                else "deferred-to-step3-reconciliation"
+                if species_calculator == "sparse"
+                else "inline-exact-overlap"
+            ),
+            "sparseInputs": (
+                sparse_species_provenance["inputs"]
+                if sparse_species_provenance is not None
+                else None
+            ),
+        },
         "speciesBoundaryLevelsSkipped": sorted(set(args.skip_species_boundary_level)),
         "chunk": {
             "index": args.chunk_index,

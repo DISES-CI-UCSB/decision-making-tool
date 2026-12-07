@@ -4,7 +4,9 @@ Lifecycle: off-pipeline recovery after ``main.py --skip-species`` or when
 species metric rows must be repaired without raster recomputation. Default
 mode restamps metric #3 (``threatened_species_secured``) on the 24 untargeted
 land solutions only; optional flags widen scope or reconcile all ten species
-metrics (same behavior as ``reconcile_all_species_metrics.py``).
+metrics (same behavior as ``reconcile_all_species_metrics.py``). That
+all-ten mode is a legacy repair path for already-compacted releases; new
+production runs use ``reconcile_species_summaries.py`` as step 3.
 
 Policy comes from document provenance when present, otherwise from the runtime
 manifest ``finderInputs.structuredTargets``. Missing policy never defaults to

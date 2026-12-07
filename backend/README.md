@@ -134,9 +134,9 @@ National and SIRAP (regional) solutions use the same Python pipeline, with solut
 
 | Step | Script | Output and metric ownership | Observed timing |
 |------|--------|-----------------------------|-----------------|
-| 1. Calculate regular detailed metrics | `main.py` | Writes one detailed metrics document per solution with general summary metrics: area and priority, land use, carbon, water, protected-area overlaps, social/governance areas, marine summaries, regular ecosystem summaries, `conservation_goals_met`, and the ten land-species summaries listed below. Passing `--skip-species` leaves those ten species summaries unfinished with `derivation_needed`. | One gold land solution, all six geographies, Apple M2 Max: **7 min 14 sec** with `--skip-species`. The production 8,300-species path is currently blocked; see the timing note below. |
-| 2. Calculate Species Coverage Breakdowns | `run_species_goals_full_build.py` using `species_goals.py` | Uses Calculator A sparse matrices to write per-species coverage records for each solution and geography. These records power species popup modals. This step does **not** write the ten regular species summary metrics. | Same gold solution: about **45 sec generation + 34 sec validation**. Historical 168-solution run: about **2 hours with six workers**. |
-| 3. Reconcile deferred species summaries | Complete reconciliation command does not exist yet | Required after `main.py --skip-species`. It must derive all ten summaries from validated Species Coverage Breakdowns, update detailed and compact regular outputs, and leave non-species metrics unchanged. Existing backfills restore only selected metrics and do not complete this stage. A production release must not treat skipped species as complete until this stage succeeds. | Not available until the command exists. |
+| 1. Calculate regular detailed metrics | `main.py` | Writes one detailed metrics document per solution with general summary metrics: area and priority, land use, carbon, water, protected-area overlaps, social/governance areas, marine summaries, regular ecosystem summaries, `conservation_goals_met`, and the ten land-species summaries listed below. **Default (`--species-calculator sparse`):** species metrics are left `derivation_needed` here — step 3 derives them from sparse matrices, with no species GeoTIFFs touched. `--species-calculator geotiff` is an explicit, deprecated, scientific-comparison-only opt-in that restores the old behavior of writing all ten summaries directly from per-species rasters; it must never be the production default, and production tooling must not fall back to it silently. `--skip-species` still means what it always has (skip the species pass entirely) and is now a strict subset of the sparse default. | One gold land solution, all six geographies, Apple M2 Max: **7 min 14 sec** with `--skip-species` (sparse-default timing is comparable, since neither touches GeoTIFFs). The `--species-calculator geotiff` 8,300-species path is the one that spent 2h35m and failed; see the timing note below — it is no longer anything production runs by default. |
+| 2. Calculate Species Coverage Breakdowns | `run_species_goals_full_build.py` using `species_goals.py` | Uses Calculator A sparse matrices to write per-species coverage records for each solution and geography. These records power species popup modals. This step does **not** write the ten regular species summary metrics. Requires the pinned species metadata snapshot (see "Pinned species metadata" below) in addition to sparse matrices. | Same gold solution: about **45 sec generation + 34 sec validation**. Historical 168-solution run: about **2 hours with six workers**. |
+| 3. Reconcile deferred species summaries | `reconcile_species_summaries.py` using `species_summary_reconciliation.py` | Reads Calculator A's already-written catalog and per-solution/geography Species Coverage Breakdown sidecars (step 2's output) plus the pinned species metadata snapshot, derives all ten summaries, and patches them into the detailed regular outputs written by step 1 (step 6 then compacts them) — non-species metrics are left untouched. Stamps provenance identifying the species calculator and source inputs used. A production release must not treat species as complete until this stage succeeds. | Fixture-level timing only so far; not yet benchmarked against a full gold-solution run. |
 | 4. Calculate Ecosystem Coverage Breakdowns | `mec_compact.py` | Writes land-only MEC (Mapa de Ecosistemas de Colombia, Colombia's ecosystem map) shards per solution and geography. These power ecosystem popup modals and are separate from the regular ecosystem summary metrics written by `main.py`. | Not benchmarked. |
 | 5. Build conservation-goal breakdowns | `conservation_goals.py` | Reshapes Prioritizr summary CSV files into per-feature target, held, shortfall, and met records. It calculates display rollups such as met count, total count, percent met, feature-type groups, and species taxonomic groups; it does **not** independently recalculate held coverage from rasters. The app uses this sidecar in the Overview **Conservation target progress** widget and its breakdown modal. The separate **Targets Achieved** Overview card reads the regular `conservation_goals_met` summary written by `main.py`, which also comes from Prioritizr-derived summary values. | Not benchmarked. |
 | 6. Create compact regular metrics | `compact_metrics.py` | Converts the detailed regular metrics into the smaller format loaded by the dashboards. It changes format only; it does not calculate or repair metrics. | Not benchmarked. |
@@ -145,19 +145,23 @@ National and SIRAP (regional) solutions use the same Python pipeline, with solut
 
 Rehydrate only when custom-AOI inputs changed.
 
-Timing note (measured 2026-09-23): the Step 1 benchmark used
+Timing note (measured 2026-09-23, under the old GeoTIFF-by-default behavior —
+kept for history; `--species-calculator sparse` is the default now and never
+does this): the Step 1 benchmark used
 `eco17_estr17_serv17_esprep17_runap_iheh2022` across national, departments,
-municipalities, SIRAPs, RUNAPs, and OMECs. The current production 8,300-species
-path spent **2 hr 35 min** in cold input alignment, then failed before metric
+municipalities, SIRAPs, RUNAPs, and OMECs. The 8,300-species GeoTIFF path
+spent **2 hr 35 min** in cold input alignment, then failed before metric
 calculation because two MAXENT GeoTIFFs were missing and eight downloads timed
 out. A performance-only run excluding the two missing species completed in
 **13 min 30 sec** on a warm cache (**9 min 6 sec** per-solution, including
-**4 min 16 sec** of species work). That 8,298-species result is not valid
-catalog 3.7.0 science and must not be published.
+**4 min 16 sec** of species work). That 8,298-species result was not valid
+catalog 3.7.0 science and was never published. This is exactly the failure
+mode `--species-calculator geotiff` (optional, deprecated, scientific
+comparison only) can still hit — production no longer depends on it.
 
 ### The ten land-species summary metrics
 
-`main.py` calculates these during its regular species pass. They are the complete set that a future skip-species reconciliation command must restore:
+`main.py` calculates these during its regular species pass. They are the complete set that step 3 (`reconcile_species_summaries.py`) derives when `main.py` runs with the default sparse calculator:
 
 | Metric ID | Metric key |
 |-----------|------------|
@@ -176,16 +180,28 @@ The machine-readable registry remains `data/metrics/python/metrics_pipeline/metr
 
 ### Calculator and backfill boundaries
 
-- The regular species pass in `main.py` uses the GeoTIFF overlap calculator and writes all ten summaries directly.
-- Calculator A in `species_goals.py` uses sparse matrices and writes Species Coverage Breakdowns. Catalog 3.7.0 used this path after running `main.py --skip-species`.
+- Production's species pass (`main.py`, `--species-calculator sparse`, the default) leaves the ten summaries `derivation_needed`; step 3 (`reconcile_species_summaries.py`) derives them from Calculator A's sparse-matrix output. No species GeoTIFFs are read in this path, and it never makes a network request for one.
+- `--species-calculator geotiff` restores the old GeoTIFF overlap calculator, which writes all ten summaries directly from per-species rasters. It is optional and deprecated: a scientific-comparison tool only, never the production default, and nothing in the pipeline falls back to it silently.
+- Calculator A in `species_goals.py` uses sparse matrices and writes Species Coverage Breakdowns. This is the same sparse-matrix input both the Breakdown step and the summary-reconciliation step depend on.
 - `backfill_endemic_species_count.py` restores metric 27 only.
 - `backfill_threatened_species_secured.py` restores metric 3 by default. Its broader option also restores metrics 26 and 27; it still omits metric 2, metrics 21–25, and metric 28.
-- No current script reconciles all ten summaries. A skipped-species output is a partial product, even if its existing inspections pass.
+- `reconcile_species_summaries.py` is the production step 3 for new runs. It derives all ten summaries from validated Species Coverage Breakdowns using the pipeline's own species metric code (`calculators/species.py`), so the formulas cannot drift from `main.py`, and it patches the detailed outputs before step 6 compacts them.
+- `reconcile_all_species_metrics.py` (UCS-202, a wrapper for `backfill_threatened_species_secured.py --reconcile-all-species`) is a legacy repair tool for releases that are already compacted, such as catalog 3.7.1. It rewrites compact and detailed outputs in place but counts species with its own separate code, so do not use it for new production runs.
+- The single-metric backfills above also remain repair tools for older releases only.
+
+### Pinned species metadata
+
+Both Species Coverage Breakdowns and the ten summary metrics now require a **pinned species metadata** snapshot in addition to sparse matrices — a small, versioned, checksummed JSON (taxonomic bucket, IUCN status, threatened, endemic, range, per species) built by `build_pinned_species_metadata.py`. It exists because Calculator A's own catalog (`species_goals.py`) has no endemic column, and because production must not depend on the live, mutable species CSV fetched at run time the way earlier tooling did.
+
+- Build/refresh it with `python build_pinned_species_metadata.py [--version ...] [--publish]`. `--publish` uploads the snapshot — target selected with `--publish-target {gcs,vercel-blob}` (default `gcs`). The org is migrating release storage off Vercel Blob onto GTIC-managed Google Cloud Storage (bucket `pnn-priorizando-la-naturaleza`, the same bucket `backend/app/downloads` and `backend/scripts/copy_public_files_to_public_bucket.py` already use), so GCS is this snapshot's default target; `--publish-target vercel-blob` (`metrics_pipeline/sparse/vercel_blob.py`) is kept only as a fallback during the migration window. Migrating the *main* release pipeline (`publish.py` / `assemble_solution_release.py`) to the same GCS pathway is separate, out-of-scope work tracked as UCS-413.
+- Production preflight reads it from `METRICS_PINNED_SPECIES_METADATA_PATH` (same convention as `METRICS_SPECIES_GOALS_SMSP_DIR`) and fails early, naming the missing/invalid input, if it isn't present.
+- Rebuilding it is an event-triggered, species-data-version concern, not something tied to pipeline run frequency — see the **Species Data Version Registry** Linear doc (in the DISES project) for the version history and each version's storage link, and Linear issues UCS-411 (verifying a new sparse-matrix/metadata version against the legacy GeoTIFF calculator before pinning it) and UCS-412 (the written rebuild-cadence policy) for the process.
 
 ### Incremental runs
 
 - `main.py` can select solutions and split solution work across chunks. Each selected solution still contains all enabled geography levels.
 - `--national-only`, `--skip-species`, and `--skip-species-boundary-level` create intentionally partial or diagnostic outputs. Do not publish those outputs as complete releases without the required follow-up calculation and reconciliation.
+- `--species-calculator geotiff` is diagnostic/comparison-only in the same sense — it exists to check Calculator A's sparse-matrix output against the legacy exact-overlap calculator (see UCS-411), not to produce a production release.
 - `compact_metrics.py` converts the selected detailed publish report; it does not independently select or calculate metrics.
 - `mec_compact.py` supports solution and geography-level selection for Ecosystem Coverage Breakdowns.
 - Metric-specific `backfill_*.py` scripts are repair tools, not a substitute for production completeness validation.

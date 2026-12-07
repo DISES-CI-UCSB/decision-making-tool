@@ -30,6 +30,15 @@ from species_solution_batch import resolve_species_execution
 METRICS_SCHEMA_VERSION = 4
 CATALOG_SIGNATURE_VERSION = "metrics-catalog-v4"
 PROVENANCE_KEY = "metricsProvenance"
+# Top-level metricsProvenance keys for the species calculator contract.
+# ``speciesCalculator`` is written by main.py (which calculator ran, on which
+# inputs); ``speciesSummaryReconciliation`` is written by the Step 3 stage
+# (reconcile_species_summaries.py) once it has filled the ten species
+# summaries from Calculator A sidecars. Neither is part of generationConfig,
+# so catalog signatures and resume identities are unchanged.
+SPECIES_CALCULATOR_KEY = "speciesCalculator"
+SPECIES_RECONCILIATION_KEY = "speciesSummaryReconciliation"
+SPECIES_PASS_DEFERRED = "deferred-to-step3-reconciliation"
 BOUNDARY_PROVENANCE_VERSION = "boundary-provenance-v1"
 SCOPE_STATE_FORMAT = "solution-raster-scope-state-v1"
 EXPECTED_BOUNDARY_COUNTS = {
@@ -430,6 +439,7 @@ def build_metrics_provenance(
     boundary_fanout_mode: str = "legacy",
     weighted_execution_mode: str = "scalar",
     species_execution: dict[str, Any] | None = None,
+    species_calculator: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     config = generation_config(
         domain,
@@ -484,7 +494,46 @@ def build_metrics_provenance(
         provenance["inputAlignment"] = alignment_provenance
     if species_target_policy is not None:
         provenance["speciesTargetPolicy"] = species_target_policy
+    if species_calculator is not None:
+        provenance[SPECIES_CALCULATOR_KEY] = species_calculator
     return provenance
+
+
+def species_summaries_pending_reconciliation(document: dict[str, Any]) -> bool:
+    """True when main.py deferred species summaries to Step 3 and Step 3 has
+    not yet stamped its reconciliation provenance."""
+
+    provenance = document.get(PROVENANCE_KEY)
+    if not isinstance(provenance, dict):
+        return False
+    calculator = provenance.get(SPECIES_CALCULATOR_KEY)
+    return (
+        isinstance(calculator, dict)
+        and calculator.get("speciesPass") == SPECIES_PASS_DEFERRED
+        and not isinstance(provenance.get(SPECIES_RECONCILIATION_KEY), dict)
+    )
+
+
+def release_gate_allows_species_derivation(document: dict[str, Any]) -> bool:
+    """Whether a release/verification gate may accept 'derivation_needed' species.
+
+    Only an explicit ``--skip-species`` run qualifies. A default sparse-calculator
+    run also records ``generationConfig.speciesSkipped`` (main.py itself does not
+    compute species), but its summaries are owed by Step 3, so a release gate
+    must require them to be ready (pre-reconciliation = incomplete).
+    """
+
+    provenance = document.get(PROVENANCE_KEY)
+    if not isinstance(provenance, dict):
+        return False
+    config = provenance.get("generationConfig")
+    if not isinstance(config, dict) or not config.get("speciesSkipped"):
+        return False
+    calculator = provenance.get(SPECIES_CALCULATOR_KEY)
+    return not (
+        isinstance(calculator, dict)
+        and calculator.get("speciesPass") == SPECIES_PASS_DEFERRED
+    )
 
 
 def provenance_issues(
@@ -892,6 +941,26 @@ def regular_artifact_completeness_issues(
         if isinstance(provenance, dict)
         else None
     )
+    reconciliation = (
+        provenance.get(SPECIES_RECONCILIATION_KEY)
+        if isinstance(provenance, dict)
+        else None
+    )
+    if isinstance(reconciliation, dict):
+        # A sparse-calculator run records speciesSkipped, which forces
+        # generationConfig.speciesException/speciesTargetPolicy to null. The
+        # Step 3 stage stamps the exception binding and target policy it
+        # actually rendered with, so validate the reconciled rows against them.
+        if species_exception_binding is None:
+            species_exception_binding = reconciliation.get("speciesException")
+        if target_policy is None:
+            target_policy = reconciliation.get("speciesTargetPolicy")
+    if not skip_species and species_summaries_pending_reconciliation(document):
+        issues.append(
+            "species summaries were deferred to Step 3 by the sparse species "
+            "calculator and have not been reconciled "
+            "(run reconcile_species_summaries.py)"
+        )
     target_policy_kind = (
         target_policy.get("kind")
         if isinstance(target_policy, dict)
