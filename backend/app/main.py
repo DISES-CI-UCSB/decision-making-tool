@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import secrets
-import sqlite3
 import time
 from contextlib import asynccontextmanager
 from typing import Any, Callable
@@ -12,6 +11,7 @@ from typing import Any, Callable
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+import psycopg
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .area_profile import (
@@ -26,8 +26,11 @@ from .artifacts import (
     reset_runtime_artifact_cache,
     warmup_artifacts,
 )
-from .config import get_settings
 from .accounts.router import router as accounts_router
+from .accounts.workspace_router import router as workspace_router
+from .auth.router import router as auth_router
+from .config import get_settings
+from .db.database import DatabaseError, create_database
 from .downloads.router import router as downloads_router
 from .downloads.settings import get_download_settings
 from .runtime_bootstrap import current_bootstrap_status, start_runtime_bootstrap
@@ -147,7 +150,7 @@ async def lifespan(app: FastAPI):
     # Builds missing artifacts in a background thread, so /health answers during a long first boot.
     start_runtime_bootstrap(settings, get_download_settings().catalog_path)
     _DETAILED_SPECIES_QUEUE = DetailedSpeciesJobQueue(
-        settings.custom_polygon_job_db,
+        create_database(),
         _calculate_detailed_species_coverage,
     )
     _DETAILED_SPECIES_QUEUE.start()
@@ -187,6 +190,8 @@ def cors_origins(extra: str | None = None) -> list[str]:
     return [*_DEFAULT_CORS_ORIGINS, *extras]
 
 
+app.include_router(auth_router)
+app.include_router(workspace_router)
 app.include_router(downloads_router)
 app.include_router(accounts_router)
 
@@ -194,7 +199,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -513,7 +518,7 @@ def create_detailed_species_job(
             },
             headers={"Retry-After": "10"},
         ) from exc
-    except sqlite3.OperationalError as exc:
+    except (psycopg.OperationalError, DatabaseError) as exc:
         raise _detailed_species_unavailable_exception(
             "queue_storage_unavailable"
         ) from exc
@@ -531,7 +536,7 @@ def get_detailed_species_job(job_id: str) -> DetailedSpeciesJobResponse:
         snapshot = _require_detailed_species_queue().get(job_id)
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND) from exc
-    except sqlite3.OperationalError as exc:
+    except (psycopg.OperationalError, DatabaseError) as exc:
         raise _detailed_species_unavailable_exception(
             "queue_storage_unavailable"
         ) from exc
@@ -547,7 +552,7 @@ def cancel_detailed_species_job(job_id: str) -> DetailedSpeciesJobResponse:
         snapshot = _require_detailed_species_queue().cancel(job_id)
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND) from exc
-    except sqlite3.OperationalError as exc:
+    except (psycopg.OperationalError, DatabaseError) as exc:
         raise _detailed_species_unavailable_exception(
             "queue_storage_unavailable"
         ) from exc
@@ -571,7 +576,7 @@ def custom_polygon_ops(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     try:
         metrics = _require_detailed_species_queue().metrics()
-    except sqlite3.OperationalError as exc:
+    except (psycopg.OperationalError, DatabaseError) as exc:
         raise _detailed_species_unavailable_exception(
             "queue_storage_unavailable"
         ) from exc

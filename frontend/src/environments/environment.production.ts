@@ -6,7 +6,7 @@ export const environment = {
   production: true,
   defaultLanguage,
   firebase: {
-    enabled: true,
+    enabled: false,
     config: {
       apiKey: 'AIzaSyBlZ0fv5aT5ZSB9GVRAfvmV8mi8fxvf45E',
       authDomain: 'dises-decision-making-tool.firebaseapp.com',

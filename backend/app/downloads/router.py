@@ -6,6 +6,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Response
 
+from ..auth.router import resolve_token_verifier
+from ..db.database import create_database, resolve_database_url
 from .broker import DownloadBroker, SignedDownload
 from .catalog import FileObjectCatalog
 from .credentials import load_service_account_info
@@ -13,8 +15,8 @@ from .errors import BrokerError
 from .models import SignedUrlRequest, SignedUrlResponse
 from .settings import DownloadSettings, get_download_settings
 from .signer import GcsV4Signer
-from .users import FirestoreUserDirectory
-from .verifier import FirebaseIdTokenVerifier
+from .users import FirestoreUserDirectory, PostgresUserDirectory
+from .verifier import FirebaseIdTokenVerifier, read_bearer
 
 router = APIRouter()
 
@@ -84,13 +86,20 @@ def build_live_broker(settings: DownloadSettings, clock=time.time) -> DownloadBr
             "broker_not_configured",
             "The download catalog is not available.",
         )
-    firebase_service_account = load_service_account_info(
-        json_env="FIREBASE_SERVICE_ACCOUNT_JSON",
-        file_env="DMT_FIREBASE_SERVICE_ACCOUNT_FILE",
-    )
+    if resolve_database_url():
+        db = create_database()
+        verifier = resolve_token_verifier()
+        users = PostgresUserDirectory(db)
+    else:
+        firebase_service_account = load_service_account_info(
+            json_env="FIREBASE_SERVICE_ACCOUNT_JSON",
+            file_env="DMT_FIREBASE_SERVICE_ACCOUNT_FILE",
+        )
+        verifier = FirebaseIdTokenVerifier(settings.firebase_project_id, firebase_service_account)
+        users = FirestoreUserDirectory(settings.firebase_project_id, firebase_service_account)
     return DownloadBroker(
-        verifier=FirebaseIdTokenVerifier(settings.firebase_project_id, firebase_service_account),
-        users=FirestoreUserDirectory(settings.firebase_project_id, firebase_service_account),
+        verifier=verifier,
+        users=users,
         catalog=catalog,
         signer=GcsV4Signer(
             settings.gcs_bucket,
@@ -107,15 +116,6 @@ def build_live_broker(settings: DownloadSettings, clock=time.time) -> DownloadBr
         access_allow_ttl_seconds=settings.access_allow_ttl_seconds,
         access_deny_ttl_seconds=settings.access_deny_ttl_seconds,
     )
-
-
-def read_bearer(authorization: str | None) -> str:
-    if not authorization:
-        raise BrokerError(401, "invalid_token", "A Firebase ID token is required.")
-    scheme, _, value = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not value.strip():
-        raise BrokerError(401, "invalid_token", "A Firebase ID token is required.")
-    return value.strip()
 
 
 @router.post("/downloads/signed-url", response_model=SignedUrlResponse)

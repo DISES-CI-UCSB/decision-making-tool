@@ -32,9 +32,12 @@ class DownloadSettings:
     access_deny_ttl_seconds: int = DEFAULT_ACCESS_DENY_TTL_SECONDS
 
     def credentials_configured(self) -> bool:
+        has_identity_source = bool(
+            os.getenv("DATABASE_URL") and os.getenv("DMT_AUTH_JWT_SECRET")
+        ) or bool(self.firebase_service_account_json or self.firebase_service_account_file)
         return bool(
             self.catalog_path
-            and (self.firebase_service_account_json or self.firebase_service_account_file)
+            and has_identity_source
             and (self.gcs_service_account_json or self.gcs_service_account_file)
         )
 

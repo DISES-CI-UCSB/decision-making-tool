@@ -22,17 +22,21 @@ const existingFirebaseConfig = await readExistingFirebaseConfig(productionEnviro
 const defaultLanguage = resolveDefaultLanguage();
 
 const firebaseConfig = {
-  apiKey: readRequiredEnv('FIREBASE_API_KEY', existingFirebaseConfig.apiKey),
-  authDomain: readRequiredEnv('FIREBASE_AUTH_DOMAIN', existingFirebaseConfig.authDomain),
-  projectId: readRequiredEnv('FIREBASE_PROJECT_ID', existingFirebaseConfig.projectId),
-  storageBucket: readRequiredEnv('FIREBASE_STORAGE_BUCKET', existingFirebaseConfig.storageBucket),
-  messagingSenderId: readRequiredEnv(
-    'FIREBASE_MESSAGING_SENDER_ID',
-    existingFirebaseConfig.messagingSenderId,
-  ),
-  appId: readRequiredEnv('FIREBASE_APP_ID', existingFirebaseConfig.appId),
-  measurementId: readOptionalEnv('FIREBASE_MEASUREMENT_ID') || existingFirebaseConfig.measurementId,
+  apiKey: readOptionalEnv('FIREBASE_API_KEY') || existingFirebaseConfig.apiKey || '',
+  authDomain: readOptionalEnv('FIREBASE_AUTH_DOMAIN') || existingFirebaseConfig.authDomain || '',
+  projectId: readOptionalEnv('FIREBASE_PROJECT_ID') || existingFirebaseConfig.projectId || '',
+  storageBucket:
+    readOptionalEnv('FIREBASE_STORAGE_BUCKET') || existingFirebaseConfig.storageBucket || '',
+  messagingSenderId:
+    readOptionalEnv('FIREBASE_MESSAGING_SENDER_ID') ||
+    existingFirebaseConfig.messagingSenderId ||
+    '',
+  appId: readOptionalEnv('FIREBASE_APP_ID') || existingFirebaseConfig.appId || '',
+  measurementId:
+    readOptionalEnv('FIREBASE_MEASUREMENT_ID') || existingFirebaseConfig.measurementId || '',
 };
+
+const firebaseEnabled = readBooleanEnv('FIREBASE_ENABLED', false);
 
 const environmentFile = `import type { LayerLocale } from '../app/core/models';
 
@@ -42,7 +46,7 @@ export const environment = {
   production: true,
   defaultLanguage,
   firebase: {
-    enabled: true,
+    enabled: ${firebaseEnabled},
     config: ${toTsObjectLiteral(firebaseConfig, 4)},
   },
   googleClientId: ${toTsString(readOptionalEnv('GOOGLE_CLIENT_ID'))},

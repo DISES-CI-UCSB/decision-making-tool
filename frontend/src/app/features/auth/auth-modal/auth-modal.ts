@@ -14,14 +14,16 @@ import {
   signal,
 } from '@angular/core';
 import { AuthService } from '@core/services/auth.service';
-import { FirebaseClientService } from '@core/services/firebase-client.service';
-import { type User } from 'firebase/auth';
+import {
+  BackendApiError,
+  BackendSessionService,
+  type BackendUserRecord,
+} from '@core/services/backend-session.service';
 import { environment } from '../../../../environments/environment';
 import { GoogleIdentityService, type GoogleProfile } from '../services/google-identity.service';
 import {
   AUTH_ERROR_CODE_EXPIRED,
   AUTH_ERROR_INVALID_OTP,
-  AUTH_ERROR_REQUIRES_RECENT_LOGIN,
   AUTH_ERROR_USER_TOKEN_EXPIRED,
   TOTP_ALREADY_ENROLLED_CODE,
   TOTP_ENROLLMENT_REPLACE_REQUIRED_MESSAGE,
@@ -30,11 +32,8 @@ import {
   TOTP_ENROLLMENT_UNCONFIRMED_MESSAGE,
   TOTP_INVALID_FORMAT_CODE,
   TOTP_ISSUER,
-  TOTP_RECENT_LOGIN_FAILED_MESSAGE,
-  TOTP_RECENT_LOGIN_MESSAGE,
   TOTP_RESTART_MESSAGE,
   TotpMfaService,
-  hasTotpSecondFactorClaim,
   isTotpMfaError,
   totpSupportCode,
   toTotpMfaError,
@@ -59,7 +58,7 @@ export type GoogleSignInContinuation = 'first-factor' | 'challenge';
 })
 export class AuthModalComponent implements OnDestroy {
   private readonly authService = inject(AuthService);
-  private readonly firebase = inject(FirebaseClientService);
+  private readonly backendSession = inject(BackendSessionService);
   private readonly googleIdentity = inject(GoogleIdentityService);
   private readonly totpMfa = inject(TotpMfaService);
   private readonly injector = inject(Injector);
@@ -81,7 +80,6 @@ export class AuthModalComponent implements OnDestroy {
   protected readonly loginStatus = signal<string | null>(null);
   protected readonly totpIssuer = TOTP_ISSUER;
   protected readonly enrollmentReplaceWarning = TOTP_ENROLLMENT_REPLACE_WARNING;
-  /** Firebase's account email links, including the undo link a scanner opens, point at this domain. */
   protected readonly accountEmailLinkDomain = environment.firebase.config.authDomain;
   protected readonly totpCode = signal('');
   protected readonly totpError = signal<string | null>(null);
@@ -108,7 +106,7 @@ export class AuthModalComponent implements OnDestroy {
   constructor() {
     this.rememberOpener();
     afterNextRender(() => this.prepareOpenDialog(), { injector: this.injector });
-    if (this.authService.mfaEnrollmentRequired$() && this.firebase.currentUser) {
+    if (this.authService.mfaEnrollmentRequired$() && this.backendSession.currentUser) {
       void this.resumeRequiredEnrollment();
     }
   }
@@ -154,10 +152,6 @@ export class AuthModalComponent implements OnDestroy {
     await this.beginGoogleSignIn();
   }
 
-  // ------------------------------------------------------------------
-  // TOTP MFA
-  // ------------------------------------------------------------------
-
   protected updateTotpCode(value: string): void {
     this.totpCode.set(value.replace(/\D/g, '').slice(0, 6));
     this.totpError.set(null);
@@ -170,7 +164,7 @@ export class AuthModalComponent implements OnDestroy {
       return;
     }
     const session = this.mfaEnrollment();
-    const user = this.firebase.currentUser;
+    const user = this.backendSession.currentUser;
     if (!session || !user) {
       this.applyRestartError(TOTP_RESTART_MESSAGE);
       return;
@@ -179,15 +173,10 @@ export class AuthModalComponent implements OnDestroy {
     this.totpError.set(null);
     this.enrollmentSupportCode.set(null);
     try {
-      await this.totpMfa.completeEnrollment(user, session, this.totpCode());
-      await this.recordAuthenticatorSetup(user);
-      await this.finishVerifiedEnrollment(true);
+      await this.totpMfa.completeEnrollment(user.uid, session, this.totpCode());
+      await this.finishVerifiedEnrollment();
     } catch (error) {
       const mapped = isTotpMfaError(error) ? error : toTotpMfaError(error);
-      if (mapped.code === AUTH_ERROR_REQUIRES_RECENT_LOGIN) {
-        await this.reconfirmGoogleAndKeepQr(user);
-        return;
-      }
       this.applyTotpError(mapped);
     } finally {
       this.isSubmitting.set(false);
@@ -207,8 +196,8 @@ export class AuthModalComponent implements OnDestroy {
     this.totpError.set(null);
     this.enrollmentSupportCode.set(null);
     try {
-      const credential = await this.totpMfa.completeChallenge(session, this.totpCode());
-      const profile = await this.googleIdentity.profileFromCredential(credential);
+      const user = await this.totpMfa.completeChallenge(session, this.totpCode());
+      const profile = this.googleIdentity.profileFromBackendUser(user);
       await this.continueAfterGoogleSignIn(profile, 'challenge');
     } catch (error) {
       this.applyTotpError(error);
@@ -225,7 +214,7 @@ export class AuthModalComponent implements OnDestroy {
     if (this.isSubmitting()) {
       return;
     }
-    const user = this.firebase.currentUser;
+    const user = this.backendSession.currentUser;
     if (!user) {
       this.state.set('mfaEnroll');
       this.applyRestartError(TOTP_RESTART_MESSAGE);
@@ -246,7 +235,7 @@ export class AuthModalComponent implements OnDestroy {
     if (this.isSubmitting() || this.totpErrorKind() !== 'recover') {
       return;
     }
-    const user = this.firebase.currentUser;
+    const user = this.backendSession.currentUser;
     const previous = this.mfaEnrollment();
     if (!user || !previous) {
       this.applyRestartError(TOTP_RESTART_MESSAGE);
@@ -258,12 +247,13 @@ export class AuthModalComponent implements OnDestroy {
       const enrollment = await this.totpMfa.beginEnrollment(
         user,
         user.email || user.displayName || '',
+        { replace: true },
       );
       this.mfaEnrollment.set(enrollment);
       this.clearTotpFields();
     } catch (error) {
       this.mfaEnrollment.set(previous);
-      this.totpMfa.rememberOpenEnrollment(user, previous);
+      this.totpMfa.rememberOpenEnrollment(user.uid, previous);
       this.totpMfa.markEnrollmentUnconfirmed(user.uid);
       if (isTotpMfaError(error) && error.code === TOTP_ALREADY_ENROLLED_CODE) {
         await this.finishVerifiedEnrollment();
@@ -298,10 +288,6 @@ export class AuthModalComponent implements OnDestroy {
     this.state.set('entry');
   }
 
-  // ------------------------------------------------------------------
-  // Helpers
-  // ------------------------------------------------------------------
-
   private async beginGoogleSignIn(): Promise<void> {
     if (this.isSubmitting()) {
       return;
@@ -316,7 +302,11 @@ export class AuthModalComponent implements OnDestroy {
         return;
       }
       if (result.kind === 'completed') {
-        await this.continueAfterGoogleSignIn(result.profile, 'first-factor');
+        await this.continueAfterGoogleSignIn(
+          result.profile,
+          'first-factor',
+          result.authenticatorSetupRecorded,
+        );
       }
     } catch (error) {
       this.loginError.set(this.googleErrorMessage(error));
@@ -341,32 +331,21 @@ export class AuthModalComponent implements OnDestroy {
   private async continueAfterGoogleSignIn(
     profile: GoogleProfile,
     continuation: GoogleSignInContinuation,
+    authenticatorSetupRecorded = false,
   ): Promise<void> {
     if (continuation === 'challenge') {
       await this.finishMfaVerifiedSignIn();
       return;
     }
 
-    const user = this.firebase.currentUser;
+    const user = this.backendSession.currentUser;
     if (!user) {
       this.loginError.set('Google sign-in did not finish. Please try again.');
       this.state.set('entry');
       return;
     }
 
-    // A durable MFA account raises auth/multi-factor-auth-required. A
-    // first-factor popup is first-time setup. Do not force-refresh factors
-    // here. The cached TOTP claim is the only first-factor path that may
-    // finish as a returning MFA session.
-    if (await hasTotpSecondFactorClaim(user)) {
-      await this.finishMfaVerifiedSignIn();
-      return;
-    }
-
-    this.totpMfa.markEnrollmentInProgress(user.uid);
-
-    const ensured = await this.firebase.ensureSelfUserRecord(user);
-    if (ensured.status === 'denied') {
+    if (user.status === 'denied') {
       this.totpMfa.clearEnrollmentInProgress(user.uid);
       await this.authService.logout();
       this.loginError.set(ACCOUNT_NOT_ACTIVE_MESSAGE);
@@ -374,8 +353,13 @@ export class AuthModalComponent implements OnDestroy {
       return;
     }
 
-    // Firebase holds no factor here, so a saved setup time means the authenticator was removed after setup.
-    if (ensured.authenticatorSetupRecorded) {
+    if (this.backendSession.totpVerified$()) {
+      await this.finishMfaVerifiedSignIn();
+      return;
+    }
+
+    this.totpMfa.markEnrollmentInProgress(user.uid);
+    if (authenticatorSetupRecorded) {
       this.state.set('scannerRemovalNotice');
       return;
     }
@@ -389,7 +373,7 @@ export class AuthModalComponent implements OnDestroy {
     this.state.set('mfaEnroll');
     this.isSubmitting.set(true);
     try {
-      const user = this.firebase.currentUser;
+      const user = this.backendSession.currentUser;
       if (!user) {
         this.applyRestartError(TOTP_RESTART_MESSAGE);
         return;
@@ -402,12 +386,12 @@ export class AuthModalComponent implements OnDestroy {
   }
 
   private async enterEnrollment(
-    user: User,
+    user: BackendUserRecord,
     accountName: string,
     options?: { skipFactorCheck?: boolean },
   ): Promise<void> {
     this.totpMfa.markEnrollmentInProgress(user.uid);
-    const existing = this.totpMfa.openEnrollmentFor(user);
+    const existing = this.totpMfa.openEnrollmentFor(user.uid);
     this.clearTotpFields();
     this.state.set('mfaEnroll');
     if (existing) {
@@ -424,7 +408,7 @@ export class AuthModalComponent implements OnDestroy {
     this.mfaEnrollment.set(null);
     if (!options?.skipFactorCheck) {
       try {
-        if (await this.totpMfa.userHasEnrolledTotp(user)) {
+        if (await this.totpMfa.userHasEnrolledTotp()) {
           await this.finishVerifiedEnrollment();
           return;
         }
@@ -503,11 +487,7 @@ export class AuthModalComponent implements OnDestroy {
       this.holdEnrollmentForRetry(error.message, error.code);
       return;
     }
-    if (error.code === AUTH_ERROR_REQUIRES_RECENT_LOGIN) {
-      this.holdEnrollmentForRetry(TOTP_RECENT_LOGIN_FAILED_MESSAGE, error.code);
-      return;
-    }
-    if (error.code === AUTH_ERROR_USER_TOKEN_EXPIRED) {
+    if (error.code === AUTH_ERROR_USER_TOKEN_EXPIRED || error.code === 'token_expired') {
       this.restartExpiredEnrollmentSession(error);
       return;
     }
@@ -519,7 +499,7 @@ export class AuthModalComponent implements OnDestroy {
   }
 
   private restartExpiredEnrollmentSession(error: TotpMfaError): void {
-    this.totpMfa.forgetOpenEnrollment(this.firebase.currentUser?.uid);
+    this.totpMfa.forgetOpenEnrollment(this.backendSession.currentUser?.uid);
     this.applyRestartError(error.message);
     this.enrollmentSupportCode.set(totpSupportCode(error.code));
   }
@@ -552,7 +532,7 @@ export class AuthModalComponent implements OnDestroy {
   }
 
   private holdEnrollmentForRecovery(message: string, code?: string): void {
-    const uid = this.firebase.currentUser?.uid;
+    const uid = this.backendSession.currentUser?.uid;
     if (uid) {
       this.totpMfa.markEnrollmentUnconfirmed(uid);
     }
@@ -561,27 +541,6 @@ export class AuthModalComponent implements OnDestroy {
     this.enrollmentSupportCode.set(totpSupportCode(code));
     this.totpCode.set('');
     this.requestTotpFocus();
-  }
-
-  private async reconfirmGoogleAndKeepQr(user: User): Promise<void> {
-    try {
-      await this.firebase.reauthenticateWithGooglePopup(user);
-      this.holdEnrollmentForRetry(TOTP_RECENT_LOGIN_MESSAGE);
-    } catch {
-      this.holdEnrollmentForRetry(
-        TOTP_RECENT_LOGIN_FAILED_MESSAGE,
-        AUTH_ERROR_REQUIRES_RECENT_LOGIN,
-      );
-    }
-  }
-
-  /** The setup time only feeds the scanner-removal notice, so failing to save it never blocks sign-in. */
-  private async recordAuthenticatorSetup(user: User): Promise<void> {
-    try {
-      await this.firebase.recordAuthenticatorSetup(user.uid);
-    } catch {
-      // Without the saved time, a later removal shows plain setup instead of the notice.
-    }
   }
 
   private requestTotpFocus(): void {
@@ -633,7 +592,6 @@ export class AuthModalComponent implements OnDestroy {
     return document.activeElement === target;
   }
 
-  // Marks siblings of the dialog and of each ancestor. Ancestors stay active so the dialog is not hidden.
   private hideBackgroundFromAssistiveTech(): void {
     const dialogNode = this.host.nativeElement.querySelector('#auth-modal-overlay');
     if (!(dialogNode instanceof HTMLElement)) {
@@ -696,32 +654,25 @@ export class AuthModalComponent implements OnDestroy {
   }
 
   private async finishMfaVerifiedSignIn(): Promise<void> {
-    const user = this.firebase.currentUser;
+    const user = this.backendSession.currentUser;
     if (!user) {
       this.loginError.set('Google sign-in did not finish. Please try again.');
       this.state.set('entry');
       return;
     }
-
-    const ensured = await this.firebase.ensureSelfUserRecord(user);
-    if (ensured.status === 'denied') {
+    if (user.status === 'denied') {
       this.totpMfa.clearEnrollmentInProgress(user.uid);
       await this.authService.logout();
       this.loginError.set(ACCOUNT_NOT_ACTIVE_MESSAGE);
       this.state.set('entry');
       return;
     }
-
-    // resolveSignIn already proved the TOTP factor. Skip enrollment and
-    // the competing factor probe.
-    await this.finishVerifiedEnrollment(true);
+    await this.finishVerifiedEnrollment();
   }
 
-  private async finishVerifiedEnrollment(totpEnrollmentConfirmed = false): Promise<void> {
+  private async finishVerifiedEnrollment(): Promise<void> {
     try {
-      await this.authService.refreshCurrentUserTier(
-        totpEnrollmentConfirmed ? { totpEnrollmentConfirmed: true } : undefined,
-      );
+      await this.authService.refreshCurrentUserTier();
     } catch {
       this.holdEnrollmentForRecovery(
         TOTP_ENROLLMENT_UNCONFIRMED_MESSAGE,
@@ -736,13 +687,16 @@ export class AuthModalComponent implements OnDestroy {
       );
       return;
     }
-    this.totpMfa.forgetOpenEnrollment(this.firebase.currentUser?.uid);
+    this.totpMfa.forgetOpenEnrollment(this.backendSession.currentUser?.uid);
     this.resetForms();
     this.state.set('entry');
     this.closeRequested.emit();
   }
 
   private googleErrorMessage(error: unknown): string {
+    if (error instanceof BackendApiError) {
+      return error.message;
+    }
     return error instanceof Error && error.message
       ? error.message
       : 'Google sign-in failed. Please try again.';

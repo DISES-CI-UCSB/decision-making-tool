@@ -1,30 +1,11 @@
 import { Injectable, inject } from '@angular/core';
-import { FirebaseClientService } from '@core/services/firebase-client.service';
-import { multiFactor, type User, type UserCredential } from 'firebase/auth';
+import {
+  BackendSessionService,
+  type BackendUserRecord,
+} from '@core/services/backend-session.service';
+import { testGoogleIdToken } from '@core/services/test-sign-in-hook';
 import { environment } from '../../../../environments/environment';
-import {
-  emitGooglePopupProbe,
-  signInSecondFactorFromIdTokenResult,
-  type GooglePopupProbeInput,
-  type GooglePopupProbeUserSnapshot,
-} from './google-popup-probe';
-import {
-  isMultiFactorAuthRequired,
-  TotpMfaService,
-  type TotpChallengeSession,
-} from './totp-mfa.service';
-
-/**
- * Google Identity Services wrapper.
- *
- * If `environment.googleClientId` is populated, the service lazy-loads the
- * Google Identity Services (GIS) script and requests an ID token via the
- * One Tap / popup credential flow.
- *
- * TODO: wire to backend. Once GIS returns a real credential.idToken, POST
- * it to the auth backend so the backend can verify via Google's tokeninfo
- * endpoint and mint our app session.
- */
+import { type TotpChallengeSession } from './totp-mfa.service';
 
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 const GIS_SCRIPT_ID = 'google-accounts-id';
@@ -44,6 +25,7 @@ export interface GoogleProfile {
 export interface GoogleSignInCompleted {
   readonly kind: 'completed';
   readonly profile: GoogleProfile;
+  readonly authenticatorSetupRecorded?: boolean;
 }
 
 export interface GoogleSignInTotpRequired {
@@ -52,10 +34,6 @@ export interface GoogleSignInTotpRequired {
 }
 
 export type GoogleSignInResult = GoogleSignInCompleted | GoogleSignInTotpRequired;
-
-function completedSignIn(profile: GoogleProfile): GoogleSignInCompleted {
-  return { kind: 'completed', profile };
-}
 
 interface GisCredentialResponse {
   credential: string;
@@ -117,111 +95,64 @@ export function settleOnce<T>(
   };
 }
 
-export function toGooglePopupProbeSnapshot(user: User | null): GooglePopupProbeUserSnapshot | null {
-  if (!user) {
-    return null;
-  }
-  return {
-    enrolledFactorCount: googlePopupEnrolledFactorCount(user),
-    getIdTokenResult: async (forceRefresh: boolean) => ({
-      signInSecondFactor:
-        forceRefresh === false
-          ? signInSecondFactorFromIdTokenResult(await user.getIdTokenResult(false))
-          : null,
-    }),
-  };
-}
-
-function googlePopupEnrolledFactorCount(user: User): number {
-  try {
-    const factors = multiFactor(user).enrolledFactors;
-    return Array.isArray(factors) ? factors.length : 0;
-  } catch {
-    return 0;
-  }
-}
-
 interface GisWindow extends Window {
   google?: GisGlobal;
 }
 
 @Injectable({ providedIn: 'root' })
 export class GoogleIdentityService {
-  private readonly firebase = inject(FirebaseClientService);
-  private readonly totpMfa = inject(TotpMfaService);
-
+  private readonly backendSession = inject(BackendSessionService);
   private scriptPromise: Promise<void> | null = null;
 
-  /**
-   * Opens the Google sign-in flow and resolves with a completed profile or a
-   * TOTP assertion challenge. Non-MFA failures still throw.
-   */
   async signIn(): Promise<GoogleSignInResult> {
-    if (this.firebase.isEnabled) {
-      return this.firebaseSignIn();
+    const testIdToken = testGoogleIdToken();
+    const googleProfile = testIdToken
+      ? this.decodeIdToken(testIdToken) ?? {
+          idToken: testIdToken,
+          name: 'Test User',
+          email: 'test@dmt-test.invalid',
+          avatarInitials: 'TU',
+          isStub: false,
+        }
+      : await this.signInWithGis();
+
+    const response = await this.backendSession.signInWithGoogleIdToken(googleProfile.idToken);
+    if (response.status === 'mfa_required') {
+      return {
+        kind: 'totp-assertion-required',
+        assertion: {
+          challengeToken: response.challengeToken,
+          factorId: response.factorHint.factorId,
+          email: response.user.email,
+          hintDisplayName: response.factorHint.displayName,
+        },
+      };
     }
-    if (!environment.googleClientId) {
-      throw new Error('Google sign-in is not configured.');
-    }
-    return completedSignIn(await this.realSignIn(environment.googleClientId));
+
+    return {
+      kind: 'completed',
+      profile: this.profileFromBackendUser(response.user, googleProfile.idToken),
+      authenticatorSetupRecorded: response.authenticatorSetupRecorded,
+    };
   }
 
-  private async firebaseSignIn(): Promise<GoogleSignInResult> {
-    const auth = this.firebase.auth;
-    if (!auth) {
-      throw new Error('Firebase Auth is not configured.');
-    }
-
-    try {
-      const credential = await this.firebase.signInWithGooglePopup();
-      await this.probeGooglePopup({
-        outcome: 'resolved',
-        currentUserPresent: auth.currentUser != null,
-        snapshot: () => toGooglePopupProbeSnapshot(auth.currentUser),
-      });
-      return completedSignIn(await this.profileFromUser(credential.user));
-    } catch (error) {
-      if (isMultiFactorAuthRequired(error)) {
-        await this.probeGooglePopup({
-          outcome: 'mfa-required',
-          errorCode: error.code,
-          currentUserPresent: auth.currentUser != null,
-          snapshot: () => toGooglePopupProbeSnapshot(auth.currentUser),
-        });
-        return {
-          kind: 'totp-assertion-required',
-          assertion: this.totpMfa.createAssertionSession(auth, error),
-        };
-      }
-      await this.probeGooglePopup({
-        outcome: 'rejected',
-        errorCode: error,
-        currentUserPresent: auth.currentUser != null,
-        snapshot: () => toGooglePopupProbeSnapshot(auth.currentUser),
-      });
-      throw error;
-    }
-  }
-
-  private async probeGooglePopup(input: GooglePopupProbeInput): Promise<void> {
-    await emitGooglePopupProbe(environment.production, input);
-  }
-
-  async profileFromCredential(credential: Pick<UserCredential, 'user'>): Promise<GoogleProfile> {
-    return this.profileFromUser(credential.user);
-  }
-
-  private async profileFromUser(user: User): Promise<GoogleProfile> {
-    const email = user.email ?? '';
-    const name = user.displayName ?? email;
+  profileFromBackendUser(user: BackendUserRecord, token = ''): GoogleProfile {
+    const name = user.displayName || user.email;
     return {
       uid: user.uid,
-      idToken: await user.getIdToken(),
+      idToken: token,
       name,
-      email,
-      avatarInitials: this.toInitials(name || email),
+      email: user.email,
+      avatarInitials: this.toInitials(name),
       isStub: false,
     };
+  }
+
+  private async signInWithGis(): Promise<GoogleProfile> {
+    if (!environment.googleClientId) {
+      throw new Error('Google sign-in is not configured (googleClientId missing).');
+    }
+    return this.realSignIn(environment.googleClientId);
   }
 
   private async realSignIn(clientId: string): Promise<GoogleProfile> {
