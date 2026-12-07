@@ -47,8 +47,11 @@ from solution_catalog import (
 from solution_input_signature import canonical_sha256
 from species_taxonomy import BUCKET_LABELS as SPECIES_GROUP_LABELS, class_bucket, normalize_class_name
 from summary_metadata import resolve_summary_csv_url
+from summary_species_coverage import is_met_with_zero_held
 
 GOALS_FORMAT = "conservation-goals-v1"
+# Bumping this invalidates resumable goals documents built under an older policy.
+GOALS_SPECIES_ROW_POLICY = "exclude-met-with-zero-held-v1"
 GOALS_PROVENANCE_FORMAT = "conservation-goals-provenance-v1"
 GOALS_SUFFIX = ".goals.json"
 GENERATED_ROOT = Path("data/metrics/generated")
@@ -169,6 +172,16 @@ def build_goals_document(
         _clean_text(row.get("evaluated")) for row in source_rows
     )
     summary_rows = _select_goal_rows(source_rows, domain)
+    excluded_contradictory_species = sorted(
+        _clean_text(row.get("feature"))
+        for row in summary_rows
+        if _feature_type(row, domain) == "species" and is_met_with_zero_held(row)
+    )
+    summary_rows = [
+        row
+        for row in summary_rows
+        if not (_feature_type(row, domain) == "species" and is_met_with_zero_held(row))
+    ]
     evaluation_source_counts = Counter(
         _clean_text(row.get("evaluated")) or "NA" for row in summary_rows
     )
@@ -305,6 +318,7 @@ def build_goals_document(
                 sorted(excluded_evaluation_source_counts.items())
             ),
             "sourceRowCount": len(source_rows),
+            "excludedContradictorySpecies": excluded_contradictory_species,
             "rowCounts": {
                 "species": len(species_features),
                 "strategicEcosystems": len(strategic_features),
@@ -337,6 +351,7 @@ def _goals_provenance(
     descriptor = {
         "format": GOALS_PROVENANCE_FORMAT,
         "goalsFormat": GOALS_FORMAT,
+        "speciesRowPolicy": GOALS_SPECIES_ROW_POLICY,
         "catalogSolution": catalog_entry.to_dict(),
         "manifestSolution": {
             key: value

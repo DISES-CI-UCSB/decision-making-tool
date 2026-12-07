@@ -3,3 +3,4 @@
 # `-text` means: store and check out exactly the bytes that were committed.
 data/** -text
 artifacts/fixtures/** -text
+layer-manifest/species-universe/** -text

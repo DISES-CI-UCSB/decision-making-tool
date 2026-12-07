@@ -45,7 +45,7 @@ final metric values.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -148,6 +148,14 @@ class SpeciesAccumulator:
     target_pct: float | None              # 17.0 or 30.0 — None means "skip secured"
     pool_sizes: SpeciesPoolSizes
     target_policy: SpeciesTargetPolicy | None = None
+    # Gates species_group_coverage (#2) counting only: a species must satisfy
+    # the filter to enter coverage_by_bucket / reference_coverage_by_threshold.
+    # Used to require the Species Coverage Breakdown's species count to match
+    # its solution's summary CSV and to omit species whose summary CSV row
+    # shows a met-target-yet-0-km2-coverage contradiction (UCS-205). None
+    # means unfiltered; the national, microbatch and SIRAP paths in main.py
+    # always resolve a real filter and raise rather than passing None.
+    coverage_species_filter: Callable[[str], bool] | None = None
     species_expected: int = 0
     species_processed: int = 0
     species_aligned: int = 0
@@ -192,13 +200,15 @@ class SpeciesAccumulator:
             total_area_m2=total_range_area_m2,
             target_pct=target_pct,
         )
-        if sp.bucket is not None and target_is_applicable:
+        counts_toward_coverage = self._counts_toward_coverage(sp)
+        if sp.bucket is not None and target_is_applicable and counts_toward_coverage:
             self.national.coverage_by_bucket[sp.bucket].record(
                 coverage_target_met,
                 sp.iucn_status,
             )
         if (
             sp.bucket is not None
+            and counts_toward_coverage
             and self.target_policy is not None
             and self.target_policy.kind == "dual_reference"
         ):
@@ -269,8 +279,9 @@ class SpeciesAccumulator:
         is_endemic = sp.endemic
         target = self._target_for(sp)
         bucket = sp.bucket
+        counts_toward_coverage = self._counts_toward_coverage(sp)
 
-        if bucket is not None and target is not None:
+        if bucket is not None and target is not None and counts_toward_coverage:
             range_indices = np.flatnonzero(total_per_boundary > 0)
             for bidx in range_indices.tolist():
                 denom = float(total_per_boundary[bidx])
@@ -285,6 +296,7 @@ class SpeciesAccumulator:
                 )
         if (
             bucket is not None
+            and counts_toward_coverage
             and self.target_policy is not None
             and self.target_policy.kind == "dual_reference"
         ):
@@ -334,6 +346,12 @@ class SpeciesAccumulator:
         if self.target_policy is not None:
             return self.target_policy.target_for(species.scientific_name)
         return self.target_pct
+
+    def _counts_toward_coverage(self, species: SpeciesRecord) -> bool:
+        return (
+            self.coverage_species_filter is None
+            or self.coverage_species_filter(species.scientific_name)
+        )
 
 
 # ---------------------------------------------------------------------------

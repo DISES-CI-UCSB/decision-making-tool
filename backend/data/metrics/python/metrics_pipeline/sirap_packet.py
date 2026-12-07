@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from itertools import chain, groupby
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from rasterio.crs import CRS
@@ -148,6 +148,7 @@ def regional_species_accumulator(
     *,
     force: bool,
     target_policy: SpeciesTargetPolicy,
+    coverage_species_filter: Callable[[str], bool],
     detail_sink: SpeciesDetailSink | None = None,
 ) -> tuple[SpeciesAccumulator, list[dict[str, str]]]:
     """Compute packet SMSP species metrics for the primary and nested scopes.
@@ -197,6 +198,7 @@ def regional_species_accumulator(
         pool_sizes=pool_sizes,
         target_policy=target_policy,
         detail_sink=detail_sink,
+        coverage_species_filter=coverage_species_filter,
     )
     accumulator.init_sub(
         {level: index.num_boundaries for level, index in boundary_indexes.items()}
