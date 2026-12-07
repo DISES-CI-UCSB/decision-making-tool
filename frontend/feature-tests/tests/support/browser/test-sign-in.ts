@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { TestAccount } from '../downloads/test-accounts.ts';
 import { millisUntilFreshCode, totpCode, type TotpParameters } from '../downloads/totp.ts';
+import { allowPublicFilesFromLocalApp } from './public-file-cors.ts';
 
 /**
  * Signs a throwaway `@dmt-test.invalid` account into the local web app through the Test Sign-In Hook.
@@ -16,6 +17,8 @@ interface TestSignInWindow {
 
 /** Hands the account's email and password to the Test Sign-In Hook before any app script runs, on every page load. */
 export async function provideTestSignInCredentials(page: Page, account: TestAccount): Promise<void> {
+  // Every live-local test signs in first, so this is where the local origin gets its public file CORS headers.
+  await allowPublicFilesFromLocalApp(page.context());
   await page.addInitScript(
     (credentials) => {
       (window as TestSignInWindow).__dmtTestSignIn = credentials;

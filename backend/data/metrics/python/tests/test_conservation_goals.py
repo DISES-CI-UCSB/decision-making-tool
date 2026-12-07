@@ -706,3 +706,37 @@ def test_release_goals_resume_requires_exact_provenance(tmp_path: Path):
         "demo",
         goals_blob_directory=release_config.goals_current_directory,
     ) == "releases/goals-release/goals/v4/demo.goals.json"
+
+
+def test_species_rows_claiming_met_with_zero_held_are_left_out_of_goals(tmp_path: Path):
+    """UCS-205: a species row with met=TRUE and 0 held is a data error.
+
+    Live 3.7.1 goals files counted these rows, so the goals widget showed more
+    species than the summary CSV validly lists (e.g. amphibians 32 vs 28).
+    The rule is species-only; an ecosystem row in the same state is kept.
+    """
+    doc = _land_goals_document(
+        tmp_path,
+        RELEASE_SUMMARY_HEADER,
+        [
+            "Ecosystem zero,TRUE,100,17,0,0,0.17,0,0,ecosystem,NA,demo,prioritizr_model",
+            "Panthera onca,TRUE,10,1.7,3,0,0.17,0.3,0,species,Mammalia,demo,prioritizr_model",
+            "Nymphargus siren,TRUE,10,1.7,0,0,0.17,0,0,species,Amphibia,demo,prioritizr_model",
+            "Ara macao,FALSE,10,1.7,0,1.7,0.17,0,0.17,species,Aves,demo,prioritizr_model",
+        ],
+    )
+
+    species_names = [feature["featureName"] for feature in doc["features"]["species"]]
+    assert species_names == ["Panthera onca", "Ara macao"]
+    assert doc["summary"]["byType"]["species"] == {
+        "metSpeciesCount": 1,
+        "totalSpeciesCount": 2,
+        "pctMet": 50.0,
+    }
+    assert "amphibians" not in doc["rollups"]["species"]["byTaxa"]
+    assert doc["summary"]["totalCount"] == 3
+    assert [f["featureName"] for f in doc["features"]["ecosystems"]] == ["Ecosystem zero"]
+    assert doc["source"]["summaryCsvRows"] == 3
+    assert doc["diagnostics"]["sourceRowCount"] == 4
+    assert doc["diagnostics"]["excludedContradictorySpecies"] == ["Nymphargus siren"]
+    assert conservation_goals.goals_document_is_complete(doc, solution_id="demo_solution")

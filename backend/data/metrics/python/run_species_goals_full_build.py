@@ -57,6 +57,7 @@ from species_goals import (  # noqa: E402
     compact_partition_path,
     partition_is_resumable,
     record_species_goals_from_smsp,
+    species_goals_smsp_matrix_paths,
     species_id,
     validate_catalog,
     validate_compact,
@@ -101,19 +102,8 @@ def _species_goals_matrix_paths() -> list[Path]:
     directory = Path(DEFAULT_SMSP_DIR)
     if not directory.is_absolute():
         directory = REPO_ROOT / directory
-    paths = sorted(directory.glob("*.smtx.gz"))
-    stems = {path.name.removesuffix(".smtx.gz") for path in paths}
-    if stems != EXPECTED_SMSP_STEMS:
-        raise ValueError(
-            f"SMSP cache {directory} must contain exactly "
-            f"{sorted(EXPECTED_SMSP_STEMS)}, got {sorted(stems)}. Use "
-            "data/metrics/cache/mesa-v3/species-goals-calculator-a, not "
-            "species/ (stub amphibians and split plant matrices)."
-        )
-    missing = [path for path in paths if not path.is_file()]
-    if missing:
-        raise ValueError(f"SMSP matrix is not a readable file: {missing}")
-    return paths
+    # Shared fail-closed contract (also used by main.py's sparse preflight).
+    return species_goals_smsp_matrix_paths(directory)
 
 
 def _national_only() -> bool:

@@ -1,4 +1,17 @@
+"""LEGACY GeoTIFF species calculator tests (comparison-only, not production).
+
+These tests exercise the per-species GeoTIFF exact-overlap path that
+``main.py`` runs only with ``--species-calculator geotiff``. That calculator is
+optional/deprecated and kept for scientific comparison; production uses the
+default ``sparse`` calculator (Calculator A sidecars + Step 3
+``reconcile_species_summaries.py``). Marked ``legacy_geotiff_species``.
+"""
+
 from __future__ import annotations
+
+import pytest
+
+pytestmark = pytest.mark.legacy_geotiff_species
 
 import hashlib
 import os

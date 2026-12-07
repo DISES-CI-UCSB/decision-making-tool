@@ -1,4 +1,10 @@
-"""Reusable backfill entrypoint: reconcile all ten species metrics.
+"""Legacy repair entrypoint: reconcile all ten species metrics.
+
+Not the production step 3. New runs use ``reconcile_species_summaries.py``
+(``species_summary_reconciliation.py``), which reuses the pipeline's own
+species metric code. Keep this only to repair releases that are already
+compacted (it was used for catalog 3.7.1); it counts species with its own
+code in ``backfill_threatened_species_secured.py``.
 
 Lifecycle: thin CLI wrapper around ``backfill_threatened_species_secured.py``
 that always passes ``--reconcile-all-species``. Run after ``main.py

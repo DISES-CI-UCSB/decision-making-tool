@@ -13,5 +13,9 @@
   "displayCogSuffix": ".epsg9377.cog.tif",
   "displayCogDomains": ["land", "marine"],
   "sirapBoundaryPath": "inputs/boundaries/sirap/siraps_authoritative_combined_v3.geojson",
-  "sirapMetadataPath": "metadata/siraps_authoritative_combined_v3.metadata.json"
+  "sirapMetadataPath": "metadata/siraps_authoritative_combined_v3.metadata.json",
+  "speciesUniverse": {
+    "path": "layer-manifest/species-universe/summary-csv-species-universe-v1.json",
+    "sha256": "fda9ea3aa998c8d6c2db2135457536145093c12393312a71c5f221aa64083449"
+  }
 }
