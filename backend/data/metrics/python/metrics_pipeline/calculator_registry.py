@@ -40,12 +40,28 @@ _OVERLAP_PERCENT_OF_AOI_BY_METRIC_ID: dict[str, Calculator] = {
 _OVERLAP_PERCENT_BY_LAYER: dict[str, Calculator] = {
     "runap_parques": calc_protected.national_parks_percent_of_selected,
     "resguardos": calc_protected.indigenous_territory_percent_of_selected,
+    "comunidades": calc_social.community_council_territory_percent_of_selected,
     "recarga_agua": calc_water.water_recharge_percent_of_selected,
     "coberturas_artificial_surfaces": calc_land_cover.corine_level_1_pct,
     "coberturas_agricultural_areas": calc_land_cover.corine_level_1_pct,
     "coberturas_forests_and_semi_natural_areas": calc_land_cover.corine_level_1_pct,
     "coberturas_wetlands": calc_land_cover.corine_level_1_pct,
     "coberturas_water_bodies": calc_land_cover.corine_level_1_pct,
+}
+
+# Metric-id-keyed (not layer-id-keyed) calculators for metrics that union more
+# than one manifest layer together (MetricDefinition.layer_ids). Mirrors the
+# metric-id-keyed pattern already used by _OVERLAP_PERCENT_OF_AOI_BY_METRIC_ID.
+_OVERLAP_PERCENT_UNION_BY_METRIC_ID: dict[str, Calculator] = {
+    "indigenous_community_council_overlap_pct": (
+        calc_social.indigenous_community_council_overlap_percent_of_selected
+    ),
+}
+
+_OVERLAP_AREA_UNION_BY_METRIC_ID: dict[str, Calculator] = {
+    "indigenous_community_council_overlap_km2": (
+        calc_social.indigenous_community_council_overlap_km2
+    ),
 }
 
 _CATEGORICAL_AREA_BY_METRIC_ID: dict[str, Calculator] = {
@@ -77,6 +93,14 @@ def overlap_area_calculator(layer_id: str) -> Calculator | None:
 
 def overlap_percent_calculator(layer_id: str) -> Calculator | None:
     return _OVERLAP_PERCENT_BY_LAYER.get(layer_id)
+
+
+def overlap_percent_union_calculator(metric_id: str) -> Calculator | None:
+    return _OVERLAP_PERCENT_UNION_BY_METRIC_ID.get(metric_id)
+
+
+def overlap_area_union_calculator(metric_id: str) -> Calculator | None:
+    return _OVERLAP_AREA_UNION_BY_METRIC_ID.get(metric_id)
 
 
 def overlap_percent_of_aoi_calculator(metric_id: str) -> Calculator | None:

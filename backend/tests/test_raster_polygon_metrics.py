@@ -988,3 +988,76 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _raster_artifact_with_ethnic_territories(
+    tmp_path: Path, *, include_comunidades: bool = True
+) -> RuntimeArtifact:
+    artifact = raster_artifact(tmp_path)
+    resguardos = write_tif(
+        tmp_path / "resguardos.tif", np.array([[1, 1], [0, 0]], dtype=np.uint8), nodata=255
+    )
+    comunidades = write_tif(
+        tmp_path / "comunidades.tif", np.array([[0, 1], [1, 0]], dtype=np.uint8), nodata=255
+    )
+    raster_layers = dict(artifact.raster_layers)
+    raster_layers["resguardos"] = RuntimeRasterLayer(
+        layer_id="resguardos",
+        path=resguardos,
+        kind="binary",
+        rendering={"valueType": "binary", "selectedValue": 1},
+        metric_ids=("indigenous_reservations_area", "indigenous_territory_pct"),
+    )
+    if include_comunidades:
+        raster_layers["comunidades"] = RuntimeRasterLayer(
+            layer_id="comunidades",
+            path=comunidades,
+            kind="binary",
+            rendering={"valueType": "binary", "selectedValue": 1},
+            metric_ids=("community_councils_area", "community_council_territory_pct"),
+        )
+    return RuntimeArtifact(
+        manifest=artifact.manifest,
+        reference_raster_path=artifact.reference_raster_path,
+        raster_layers=raster_layers,
+    )
+
+
+ETHNIC_TERRITORY_METRIC_IDS = [
+    "indigenous_territory_pct",
+    "community_council_territory_pct",
+    "indigenous_community_council_overlap_pct",
+    "indigenous_community_council_overlap_km2",
+]
+
+
+def test_custom_polygon_ethnic_territory_overlap_uses_union_not_sum(tmp_path: Path) -> None:
+    # The two layers share the top-right cell: 2 + 2 cells but a 3-cell union.
+    metrics, metadata = calculate_custom_polygon_metrics(
+        _raster_artifact_with_ethnic_territories(tmp_path),
+        POLYGON_FULL_GRID,
+        ETHNIC_TERRITORY_METRIC_IDS,
+    )
+
+    assert metrics["indigenous_territory_pct"] == pytest.approx(50.0)
+    assert metrics["community_council_territory_pct"] == pytest.approx(50.0)
+    assert metrics["indigenous_community_council_overlap_pct"] == pytest.approx(75.0)
+    assert metrics["indigenous_community_council_overlap_km2"] == pytest.approx(3.0)
+    assert {"resguardos", "comunidades"} <= set(metadata["metric_coverage"]["layer_ids_used"])
+
+
+def test_custom_polygon_combined_ethnic_overlap_blocks_when_a_layer_is_missing(
+    tmp_path: Path,
+) -> None:
+    metrics, metadata = calculate_custom_polygon_metrics(
+        _raster_artifact_with_ethnic_territories(tmp_path, include_comunidades=False),
+        POLYGON_FULL_GRID,
+        ETHNIC_TERRITORY_METRIC_IDS,
+    )
+
+    assert metrics["indigenous_territory_pct"] == pytest.approx(50.0)
+    assert metrics["indigenous_community_council_overlap_pct"] is None
+    assert metrics["indigenous_community_council_overlap_km2"] is None
+    reasons = {row["metric_id"]: row["reason"] for row in metadata["metric_coverage"]["unavailable"]}
+    assert reasons["indigenous_community_council_overlap_pct"] == "layer_not_in_artifact:comunidades"
+    assert reasons["indigenous_community_council_overlap_km2"] == "layer_not_in_artifact:comunidades"

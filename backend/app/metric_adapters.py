@@ -45,7 +45,11 @@ from calculators import land_cover as calc_land_cover  # noqa: E402
 from calculators import protected_areas as calc_protected  # noqa: E402
 from calculators import social_governance as calc_social  # noqa: E402
 from calculators import water as calc_water  # noqa: E402
-from calculator_registry import overlap_percent_of_aoi_calculator  # noqa: E402
+from calculator_registry import (  # noqa: E402
+    overlap_area_union_calculator,
+    overlap_percent_of_aoi_calculator,
+    overlap_percent_union_calculator,
+)
 from metric_definitions import (  # noqa: E402
     METRIC_CATALOG,
     NATIONAL_COBERTURAS_BLOB_PATH,
@@ -60,6 +64,7 @@ from raster_metrics import (  # noqa: E402
     read_layer_values,
     read_reference_raster,
     read_solution_raster,
+    union_mask,
 )
 from sparse.format import SMSP_MAGIC, SparseFormatError, SparseMetadata  # noqa: E402
 from species_data import CLASS_BUCKETS  # noqa: E402
@@ -102,6 +107,7 @@ _CATEGORICAL_OVERLAP_CALCULATORS = {
 _OVERLAP_PERCENT_CALCULATORS = {
     "runap_parques": calc_protected.national_parks_percent_of_selected,
     "resguardos": calc_protected.indigenous_territory_percent_of_selected,
+    "comunidades": calc_social.community_council_territory_percent_of_selected,
     "recarga_agua": calc_water.water_recharge_percent_of_selected,
     "coberturas_artificial_surfaces": calc_land_cover.corine_level_1_pct,
     "coberturas_agricultural_areas": calc_land_cover.corine_level_1_pct,
@@ -381,6 +387,38 @@ def calculate_raster_metrics_for_aoi(
         if definition.kind == "blocked_no_data":
             metrics[metric_id] = None
             unavailable.append({"metric_id": metric_id, "reason": "catalog_marks_metric_blocked_no_data"})
+            continue
+
+        if definition.layer_ids:
+            missing = [lid for lid in definition.layer_ids if lid not in layers]
+            if missing:
+                metrics[metric_id] = None
+                unavailable.append(
+                    {"metric_id": metric_id, "reason": f"layer_not_in_artifact:{','.join(missing)}"}
+                )
+                continue
+            calc_fn = (
+                overlap_area_union_calculator(metric_id)
+                if definition.kind == "binary_overlap_area"
+                else overlap_percent_union_calculator(metric_id)
+            )
+            if calc_fn is None:
+                metrics[metric_id] = None
+                unavailable.append({"metric_id": metric_id, "reason": f"unhandled_kind:{definition.kind}"})
+                continue
+            try:
+                mask = union_mask(
+                    *(
+                        _layer_mask(layers[lid], raster, mask_cache, definition)
+                        for lid in definition.layer_ids
+                    )
+                )
+            except (RasterError, OSError, ValueError) as exc:
+                metrics[metric_id] = None
+                unavailable.append({"metric_id": metric_id, "reason": f"calculation_failed:{exc}"})
+                continue
+            used_layers.update(definition.layer_ids)
+            metrics[metric_id] = calc_fn(raster, mask)
             continue
 
         layer_id = definition.layer_id or ""
