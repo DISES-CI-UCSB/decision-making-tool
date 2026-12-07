@@ -335,6 +335,15 @@ def write_goals_document(output_dir: Path, solution_id: str, doc: dict[str, Any]
     return target
 
 
+def _display_path(path: Path, repo_root: Path) -> str:
+    """Repo-relative when inside the repo; absolute for out-of-tree output dirs."""
+
+    try:
+        return str(path.relative_to(repo_root))
+    except ValueError:
+        return str(path)
+
+
 def goals_output_path(output_dir: Path, solution_id: str) -> Path:
     return solution_artifact_path(output_dir, solution_id, suffix=GOALS_SUFFIX)
 
@@ -1087,7 +1096,7 @@ def main(argv: list[str] | None = None) -> int:
                 "solutionId": solution_id,
                 "solutionName": solution.get("name"),
                 "sourceSummaryCsvUrl": summary_csv_url,
-                "cachePath": str(local_path.relative_to(repo_root)),
+                "cachePath": _display_path(local_path, repo_root),
                 "expectedBlobPath": expected_blob_path,
                 "expectedPublicUrl": (
                     f"{public_blob_host}/{expected_blob_path}" if public_blob_host else None
