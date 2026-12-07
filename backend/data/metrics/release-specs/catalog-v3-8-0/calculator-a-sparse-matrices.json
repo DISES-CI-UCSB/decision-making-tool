@@ -1,0 +1,40 @@
+{
+  "format": "calculator-a-sparse-matrices-v1",
+  "version": "smtx-20261207",
+  "gcsBucket": "pnn-priorizando-la-naturaleza",
+  "gcsPrefix": "species-goals-calculator-a/smtx-20261207/",
+  "localDirectory": "backend/data/metrics/cache/mesa-v3/species-goals-calculator-a",
+  "notes": "Calculator A SMSP matrices used for catalog 3.8.0. amphibians replaced the 9 KB Windows stub with the Mac build (UCS-299); its header lacks CRS/origin (older builder). Verification against source GeoTIFFs is UCS-411.",
+  "files": [
+    {
+      "name": "amphibians.smtx.gz",
+      "bytes": 1046566,
+      "sha256": "13a0254d626a9c4b0de2043d0fd391d807c0176877fa166517ed31fa4178a344",
+      "speciesCount": 158
+    },
+    {
+      "name": "birds.smtx.gz",
+      "bytes": 28975550,
+      "sha256": "f555b87f96e029d4dbeda074b9a7930a280fff023e1dbc05d578e08ff4070cbc",
+      "speciesCount": 1489
+    },
+    {
+      "name": "mammals.smtx.gz",
+      "bytes": 5411058,
+      "sha256": "2a0eac432d925a9c968062d85e950483d6c081129c57289a1d8013206e38ec75",
+      "speciesCount": 251
+    },
+    {
+      "name": "plants.smtx.gz",
+      "bytes": 209969732,
+      "sha256": "a9c50eff73e3d0bc8d4a35d53ec88a375de7809873c7c707251ba827dbee5de2",
+      "speciesCount": 6092
+    },
+    {
+      "name": "reptiles.smtx.gz",
+      "bytes": 3695430,
+      "sha256": "c55f41de9c0a1d34fa59af24b9a14ccb6a26824d35f113dc86767d4e2f44dbd2",
+      "speciesCount": 139
+    }
+  ]
+}
