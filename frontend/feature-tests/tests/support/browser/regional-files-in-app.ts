@@ -7,6 +7,7 @@ import {
 import { serviceConfig } from '../downloads/service-config.ts';
 import type { TestAccount } from '../downloads/test-accounts.ts';
 import { totpCode } from '../downloads/totp.ts';
+import { publicFileCorsHeaders } from './public-file-cors.ts';
 import {
   approvedAccessControls,
   authenticatorCodeScreen,
@@ -52,7 +53,8 @@ function isCatalogBatchRequest(url: URL): boolean {
  * Serves the published Runtime Catalog with one region's files at their Private Layer Bucket addresses, the shape
  * Cutover 1's stage A release publishes: bucket keys equal Vercel Blob paths, and Colombia-wide fields stay public.
  * Every other address is left as published, so the swap changes nothing once the published release already lists
- * bucket addresses. Call it before the page opens. Returns the object keys moved so far; the set fills as batches load.
+ * bucket addresses. Call it before the page opens. Returns the region's file object keys seen so far, whether the
+ * swap moved them or the published release already listed them at bucket addresses; the set fills as batches load.
  */
 export async function listRegionFilesOnPrivateBucket(
   page: Page,
@@ -60,9 +62,13 @@ export async function listRegionFilesOnPrivateBucket(
 ): Promise<Set<string>> {
   const movedKeys = new Set<string>();
   await page.route(isCatalogBatchRequest, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fallback(); // the context's public file CORS route answers preflights
+      return;
+    }
     const response = await route.fetch();
     if (!response.ok()) {
-      await route.fulfill({ response });
+      await route.fulfill({ response, headers: { ...response.headers(), ...publicFileCorsHeaders } });
       return;
     }
     const manifest = (await response.json()) as JsonValue;
@@ -79,7 +85,8 @@ export async function listRegionFilesOnPrivateBucket(
         );
       }
     }
-    const headers = { ...response.headers() };
+    // This page route fulfills the batch itself, so the context's public file CORS route never sees it.
+    const headers = { ...response.headers(), ...publicFileCorsHeaders };
     delete headers['content-length'];
     delete headers['content-encoding'];
     await route.fulfill({ status: response.status(), headers, body: JSON.stringify(manifest) });
@@ -90,6 +97,12 @@ export async function listRegionFilesOnPrivateBucket(
 function moveToBucket(node: JsonValue, field: string, movedKeys: Set<string>): JsonValue {
   if (COLOMBIA_WIDE_FIELDS.has(field)) return node;
   if (typeof node === 'string') {
+    if (node.startsWith(bucketAddressPrefix)) {
+      // Already at a Private Layer Bucket address (the GTIC stage B catalog): record its key, change nothing.
+      const bucketKey = objectKeyFromReference(node, field);
+      if (bucketKey !== null) movedKeys.add(bucketKey);
+      return node;
+    }
     const publicPrefix = publicFilePrefixes().find((prefix) => node.startsWith(prefix));
     if (!publicPrefix) return node;
     const key = objectKeyFromReference(node, field);
