@@ -145,6 +145,8 @@ National and SIRAP (regional) solutions use the same Python pipeline, with solut
 
 Rehydrate only when custom-AOI inputs changed.
 
+**Species sanity check (run before step 7 publishes anything):** `python check_species_summaries.py <output-dir>/cache --report species-check.json` (from `data/metrics/python`). `verify_artifacts.py` proves step 3 ran; this proves the values it wrote make sense. It fails if any land solution has missing or unfilled species metrics, a count larger than its species pool, a subset larger than its superset (for example threatened secured above threatened count), a department or other sub-geography with more species than the whole country, or a national scope with no species present at all. It exits 1 on any failure. It also runs on compact documents, so it can check an already-published catalog: on catalog 3.7.1 it passes, and on 3.7.0 it correctly fails every land solution because metrics 2, 21–25 and 28 were never filled in.
+
 Timing note (measured 2026-09-23, under the old GeoTIFF-by-default behavior —
 kept for history; `--species-calculator sparse` is the default now and never
 does this): the Step 1 benchmark used
