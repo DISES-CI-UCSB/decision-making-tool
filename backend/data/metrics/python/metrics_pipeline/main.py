@@ -224,6 +224,12 @@ from solution_catalog import (
     release_plan_cache_policy,
     validate_catalog_solution_ids,
 )
+from sirap_land_use_aoi import (
+    SIRAP_LAND_USE_AOI_LAYER_IDS,
+    SirapLandUseAoi,
+    load_sirap_land_use_aoi,
+    packet_coberturas_source,
+)
 from sirap_packet import (
     download_pinned,
     read_summary,
@@ -3912,6 +3918,72 @@ def _sirap_intersecting_boundaries(
     return filtered, masks
 
 
+def _sirap_land_use_aoi(
+    manifest: ResolvedManifest,
+    solution: dict[str, Any],
+    raster: SolutionRaster,
+    alignment_cache: RasterAlignmentCache,
+    cache_dir: Path,
+    force_download: bool,
+) -> SirapLandUseAoi:
+    """Load the SIRAP land-use AOI from the packet coberturas on the packet grid."""
+
+    bindings = {
+        layer_id: _resolve_layer_binding(manifest, solution, layer_id)
+        for layer_id in SIRAP_LAND_USE_AOI_LAYER_IDS
+    }
+    url, sha256 = packet_coberturas_source(bindings)
+    download = download_pinned({"url": url, "sha256": sha256}, cache_dir, force=force_download)
+    aligned = alignment_cache.align(
+        download.path,
+        download.sha256,
+        raster.fingerprint,
+        policy_for_layer(SIRAP_LAND_USE_AOI_LAYER_IDS[0]),
+    )
+    return load_sirap_land_use_aoi(
+        aligned.path,
+        raster.fingerprint,
+        source_url=url,
+        source_sha256=sha256,
+    )
+
+
+def _sirap_land_use_of_aoi_overrides(
+    land_use_aoi: SirapLandUseAoi,
+    boundary_mask: np.ndarray | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Build #73-#77 rows whose denominator is the packet AOI, not the selection."""
+
+    values = land_use_aoi.percents(boundary_mask)
+    scope_note = "" if boundary_mask is None else " within the boundary"
+    rows: dict[str, dict[str, Any]] = {}
+    for definition in computable_metrics():
+        if definition.metric_id not in values:
+            continue
+        layer_id = definition.layer_id or ""
+        value = values[definition.metric_id]
+        if value is None:
+            rows[definition.metric_id] = _metric_value(
+                definition,
+                value=None,
+                status="blocked",
+                notes="Packet AOI area is zero in this scope; cannot compute percent.",
+                source=f"raster:{layer_id}",
+            )
+            continue
+        rows[definition.metric_id] = _metric_value(
+            definition,
+            value=value,
+            status="ready",
+            notes=(
+                f"(AOI ∩ '{layer_id}') / aoi_area × 100; AOI = packet coberturas "
+                f"valid cells on the packet grid{scope_note}."
+            ),
+            source=f"raster:{layer_id}",
+        )
+    return rows
+
+
 def _build_grouped_boundary_primitives(
     raster: SolutionRaster,
     indexes: dict[str, AnyBoundaryIndex],
@@ -4979,6 +5051,14 @@ def _process_solution(
             )
     if alignment_cache is None:
         alignment_cache = RasterAlignmentCache(cache_dir)
+    # SIRAP rasters hold only the selection, so #73-#77 need the packet AOI.
+    sirap_land_use_aoi = (
+        _sirap_land_use_aoi(
+            manifest, solution, raster, alignment_cache, cache_dir, force_download
+        )
+        if packet_identity is not None
+        else None
+    )
 
     # --- Sub-national setup ---
     boundary_grids: dict[str, BoundaryIdGrid] = {}
@@ -5256,6 +5336,11 @@ def _process_solution(
         species_target_policy=effective_target_policy,
         species_records=species_records,
         species_exception_binding=species_exception_binding,
+        grouped_metric_overrides=(
+            _sirap_land_use_of_aoi_overrides(sirap_land_use_aoi)
+            if sirap_land_use_aoi is not None
+            else None
+        ),
     )
 
     geographies: dict[str, Any] = {
@@ -5450,6 +5535,18 @@ def _process_solution(
                     scope_valid_cells = scoped_raster.valid_cells
                     selected_cells = scoped_raster.selected_cells
                     boundary_grid_cells = boundary_mask_cache.cell_count(px_mask)
+                if sirap_land_use_aoi is not None:
+                    level_masks = packet_boundary_masks.get(geo_level)
+                    if level_masks is None or len(level_masks) != len(features):
+                        raise RasterError(
+                            f"SIRAP land-use AOI has no boundary masks for {geo_level!r}."
+                        )
+                    grouped_overrides = {
+                        **(grouped_overrides or {}),
+                        **_sirap_land_use_of_aoi_overrides(
+                            sirap_land_use_aoi, level_masks[boundary_index]
+                        ),
+                    }
                 # Look up the precomputed species counts for this boundary, if any.
                 feat_species: SpeciesScopeMetrics | None = None
                 if fanout is not None and counts_list is not None and species_pool_sizes:

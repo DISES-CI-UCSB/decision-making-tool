@@ -778,3 +778,199 @@ def test_packet_smsp_default_endemic_csv_is_the_national_responsibility_csv():
     ].default
     assert default == DEFAULT_ENDEMIC_CSV
     assert default.is_file()
+
+
+_LAND_USE_CLASSIC_IDEAM = {
+    "coberturas_artificial_surfaces": 1,
+    "coberturas_agricultural_areas": 2,
+    "coberturas_forests_and_semi_natural_areas": 3,
+    "coberturas_wetlands": 4,
+    "coberturas_water_bodies": 5,
+}
+
+
+def _land_use_packet_inputs(tmp_path):
+    """A 4x4 packet coberturas raster and a SIRAP selection of its top-left 2x2.
+
+    Like a real SIRAP raster, the selection is the only valid solution data.
+    """
+
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from raster_metrics import SolutionRaster, read_reference_raster
+
+    classes = np.array(
+        [
+            [3, 3, 2, 2],
+            [3, 3, 2, 2],
+            [1, 2, 2, 2],
+            [5, 4, 2, 2],
+        ],
+        dtype=np.uint8,
+    )
+    clc_path = tmp_path / "ideam_clc_2022_level1_national.tif"
+    with rasterio.open(
+        clc_path,
+        "w",
+        driver="GTiff",
+        width=4,
+        height=4,
+        count=1,
+        dtype="uint8",
+        crs="EPSG:9377",
+        transform=from_origin(4_800_000.0, 2_100_000.0, 1000.0, 1000.0),
+        nodata=0,
+    ) as dataset:
+        dataset.write(classes, 1)
+    grid = read_reference_raster(clc_path)
+    selected = np.zeros((4, 4), dtype=bool)
+    selected[:2, :2] = True
+    solution_raster = SolutionRaster(
+        path=tmp_path / "solution.tif",
+        selected_mask=selected,
+        valid_mask=selected.copy(),
+        pixel_area_km2_per_row=grid.pixel_area_km2_per_row,
+        fingerprint=grid.fingerprint,
+        selected_cells=4,
+        valid_cells=4,
+    )
+    sha256 = hashlib.sha256(clc_path.read_bytes()).hexdigest()
+    solution = _sirap_solution()
+    solution["regionalInputPacket"]["layers"].update(
+        {
+            layer_id: {
+                "url": clc_path.as_uri(),
+                "sha256": sha256,
+                "rendering": {"valueType": "binary", "selectedValue": selected_value},
+            }
+            for layer_id, selected_value in _LAND_USE_CLASSIC_IDEAM.items()
+        }
+    )
+    return solution, solution_raster
+
+
+def test_sirap_land_use_of_aoi_uses_packet_aoi_not_the_selection(
+    tmp_path, manifest: ResolvedManifest, monkeypatch
+):
+    from raster_align import RasterAlignmentCache
+
+    solution, solution_raster = _land_use_packet_inputs(tmp_path)
+    land_use_aoi = pipeline._sirap_land_use_aoi(
+        manifest,
+        solution,
+        solution_raster,
+        RasterAlignmentCache(tmp_path / "cache"),
+        tmp_path / "cache",
+        False,
+    )
+    assert land_use_aoi.raster.valid_cells == 16
+
+    land_use = tuple(
+        definition
+        for definition in computable_metrics()
+        if definition.metric_id.startswith("land_use_")
+    )
+    monkeypatch.setattr(pipeline, "computable_metrics", lambda: land_use)
+    rows = pipeline._build_metrics(
+        solution_raster,
+        solution,
+        manifest,
+        pipeline._LayerMaskCache(),
+        pipeline._LayerValueCache(),
+        tmp_path,
+        False,
+        preloaded_layer_masks=dict(land_use_aoi.layer_masks),
+        grouped_metric_overrides=pipeline._sirap_land_use_of_aoi_overrides(land_use_aoi),
+    )
+    by_id = {row["metricId"]: row for row in rows}
+
+    # #51-#56 describe the selection (all forest); #73-#77 describe the packet AOI.
+    assert by_id["land_use_forests_and_semi_natural_areas_pct"]["value"] == pytest.approx(100.0)
+    assert by_id["land_use_agricultural_areas_pct"]["value"] == pytest.approx(0.0)
+    of_aoi = {
+        "land_use_forests_and_semi_natural_areas_pct_of_aoi": 25.0,
+        "land_use_agricultural_areas_pct_of_aoi": 56.25,
+        "land_use_artificial_surfaces_pct_of_aoi": 6.25,
+        "land_use_wetlands_pct_of_aoi": 6.25,
+        "land_use_water_bodies_pct_of_aoi": 6.25,
+    }
+    for metric_id, expected in of_aoi.items():
+        assert by_id[metric_id]["status"] == "ready"
+        assert by_id[metric_id]["value"] == pytest.approx(expected)
+    assert (
+        by_id["land_use_forests_and_semi_natural_areas_pct_of_aoi"]["value"]
+        != by_id["land_use_forests_and_semi_natural_areas_pct"]["value"]
+    )
+
+    # Without the packet AOI the selection is the denominator and #73-#77
+    # repeat #51-#56; this is the 3.8.0 SIRAP run's bug.
+    unfixed = {
+        row["metricId"]: row
+        for row in pipeline._build_metrics(
+            solution_raster,
+            solution,
+            manifest,
+            pipeline._LayerMaskCache(),
+            pipeline._LayerValueCache(),
+            tmp_path,
+            False,
+            preloaded_layer_masks=dict(land_use_aoi.layer_masks),
+        )
+    }
+    assert unfixed["land_use_forests_and_semi_natural_areas_pct_of_aoi"]["value"] == pytest.approx(100.0)
+
+
+def test_sirap_land_use_of_aoi_intersects_the_packet_aoi_with_a_boundary(
+    tmp_path, manifest: ResolvedManifest
+):
+    from raster_align import RasterAlignmentCache
+
+    solution, solution_raster = _land_use_packet_inputs(tmp_path)
+    land_use_aoi = pipeline._sirap_land_use_aoi(
+        manifest,
+        solution,
+        solution_raster,
+        RasterAlignmentCache(tmp_path / "cache"),
+        tmp_path / "cache",
+        False,
+    )
+    left_half = np.zeros((4, 4), dtype=bool)
+    left_half[:, :2] = True
+
+    rows = pipeline._sirap_land_use_of_aoi_overrides(land_use_aoi, left_half)
+
+    assert rows["land_use_forests_and_semi_natural_areas_pct_of_aoi"]["value"] == pytest.approx(50.0)
+    assert rows["land_use_agricultural_areas_pct_of_aoi"]["value"] == pytest.approx(12.5)
+    assert rows["land_use_water_bodies_pct_of_aoi"]["value"] == pytest.approx(12.5)
+    assert "within the boundary" in rows["land_use_wetlands_pct_of_aoi"]["notes"]
+
+
+def test_sirap_land_use_of_aoi_fails_closed_on_mixed_or_remapped_coberturas():
+    from backfill_land_use_of_aoi import SourcePinError
+    from sirap_land_use_aoi import packet_coberturas_source
+
+    bindings = {
+        layer_id: {
+            "url": "https://packets.test/clc.tif",
+            "sha256": "c" * 64,
+            "rendering": {"valueType": "binary", "selectedValue": selected_value},
+        }
+        for layer_id, selected_value in _LAND_USE_CLASSIC_IDEAM.items()
+    }
+    assert packet_coberturas_source(bindings) == ("https://packets.test/clc.tif", "c" * 64)
+
+    remapped = copy.deepcopy(bindings)
+    remapped["coberturas_forests_and_semi_natural_areas"]["rendering"]["selectedValue"] = 1
+    with pytest.raises(SourcePinError, match="classic IDEAM"):
+        packet_coberturas_source(remapped)
+
+    mixed = copy.deepcopy(bindings)
+    mixed["coberturas_wetlands"]["url"] = "https://packets.test/other.tif"
+    with pytest.raises(SourcePinError, match="share one coberturas raster"):
+        packet_coberturas_source(mixed)
+
+    missing = copy.deepcopy(bindings)
+    del missing["coberturas_water_bodies"]
+    with pytest.raises(SourcePinError, match="no binding"):
+        packet_coberturas_source(missing)
