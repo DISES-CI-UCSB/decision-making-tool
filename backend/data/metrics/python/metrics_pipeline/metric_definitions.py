@@ -28,7 +28,7 @@ T10 metrics added (9 additional, species):
   Richness:           21, 22, 23, 24, 25  (per-class species counts)
   Threatened:         26, 3                (CR/EN/VU non-fish; secured @ solution target %)
   Endemic:            27                   (Colombia-endemic non-fish with solution coverage)
-  Country share:      28                   (selected species count / non-fish pool × 100)
+  Country share:      28                   (selected species count / solution summary-CSV species total × 100)
 
 Edit METRIC_CATALOG below if the Tier 1 scope changes.
 """
@@ -68,7 +68,7 @@ MetricKind = Literal[
     "species_threatened_count",          # #26: count of CR/EN/VU non-fish present
     "species_endemic_count",             # #27: count of Colombia-endemic non-fish present
     "species_threatened_secured",        # #3:  threatened species with coverage >= solution target %
-    "species_pct_of_national",           # #28: present species / non-fish pool × 100
+    "species_pct_of_national",           # #28: present species / summary-CSV species total × 100
     # Metric defined but required data layer not yet available.
     "blocked_no_data",
     "deferred_pairwise",
@@ -534,9 +534,11 @@ METRIC_CATALOG: tuple[MetricDefinition, ...] = (
         unit="%",
         format_hint="percent",
         source_note=(
-            "Number of non-fish species whose modelled range overlaps the priority "
-            "area within the current scope, divided by the total non-fish species "
-            "pool (8,300 in biomod_spp_ranges_updatedIUCN.csv) × 100. Excludes "
+            "Number of species from the solution's summary CSV whose modelled range "
+            "overlaps the priority area within the current scope, divided by the "
+            "number of species in that summary CSV with a modelled range (the "
+            "pinned species universe for solutions whose summary CSV lists no "
+            "species) × 100. The denominator is the same at every scope. Excludes "
             "Actinopteri."
         ),
         kind="species_pct_of_national",

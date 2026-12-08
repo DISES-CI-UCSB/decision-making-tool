@@ -503,7 +503,7 @@ def test_packet_smsp_species_group_coverage_counts_only_summary_csv_species(
     """UCS-205: SIRAP's Species Coverage Breakdown follows the packet summary CSV.
 
     A species with range data but no summary CSV row is left out of the
-    breakdown; richness (presence) still counts it.
+    breakdown, and (UCS-410) out of richness, presence and #28's denominator.
     """
     monkeypatch.setattr("sirap_packet._SPECIES_CELL_CHUNK_SIZE", 1)
     raster = raster_from_fixture(
@@ -571,7 +571,9 @@ def test_packet_smsp_species_group_coverage_counts_only_summary_csv_species(
         coverage_species_filter=lambda _name: species_in_summary_csv,
     )
 
-    assert accumulator.national.by_bucket["mammals"] == 1
+    assert accumulator.national.by_bucket["mammals"] == expected_coverage_total
+    assert accumulator.national.threatened_present == expected_coverage_total
+    assert accumulator.national_species_total() == expected_coverage_total
     coverage = accumulator.national.coverage_by_bucket["mammals"]
     assert coverage.total == expected_coverage_total
 

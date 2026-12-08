@@ -307,6 +307,12 @@ def _flush_solution(
     )
     threatened = np.asarray([species.threatened for species in records], dtype=bool)
     endemic = np.asarray([species.endemic for species in records], dtype=bool)
+    # The solution's summary CSV decides which species count, exactly as in
+    # SpeciesAccumulator.record_species_national/_sub_level (UCS-205, UCS-410).
+    counted = np.asarray(
+        [accumulator._counts_toward_coverage(species) for species in records],
+        dtype=bool,
+    )
     dual_reference = bool(
         accumulator.target_policy is not None
         and accumulator.target_policy.kind == "dual_reference"
@@ -320,6 +326,7 @@ def _flush_solution(
         statuses=statuses,
         threatened=threatened,
         endemic=endemic,
+        counted=counted,
         dual_reference=dual_reference,
         national=True,
     )
@@ -333,6 +340,7 @@ def _flush_solution(
             statuses=statuses,
             threatened=threatened,
             endemic=endemic,
+            counted=counted,
             dual_reference=dual_reference,
             national=False,
         )
@@ -348,22 +356,30 @@ def _update_scope_batch(
     statuses: np.ndarray,
     threatened: np.ndarray,
     endemic: np.ndarray,
+    counted: np.ndarray,
     dual_reference: bool,
     national: bool,
 ) -> None:
     positive_total = total > 0
-    present = selected > 0
+    counted_rows = counted[:, None]
+    present = (selected > 0) & counted_rows
     ratio = np.divide(
         selected,
         total,
         out=np.zeros_like(selected),
         where=positive_total,
     ) * 100.0
-    target_applicable = np.isfinite(targets)[:, None]
+    target_applicable = np.isfinite(targets)[:, None] & counted_rows
     coverage_applicable = target_applicable & (True if national else positive_total)
     target_met = coverage_applicable & positive_total & (ratio >= targets[:, None])
 
     _add_scope_values(scopes, "all_present", present.sum(axis=0))
+    if national:
+        _add_scope_values(
+            scopes,
+            "counted_species_with_range",
+            (positive_total & counted_rows).sum(axis=0),
+        )
     _add_scope_values(
         scopes,
         "threatened_present",
@@ -392,7 +408,7 @@ def _update_scope_batch(
             reference_threshold=None,
         )
         if dual_reference:
-            reference_applicable = in_bucket[:, None] & (
+            reference_applicable = in_bucket[:, None] & counted_rows & (
                 True if national else positive_total
             )
             for threshold in (17.0, 30.0):

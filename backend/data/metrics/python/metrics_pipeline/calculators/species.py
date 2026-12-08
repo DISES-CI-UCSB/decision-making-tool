@@ -113,6 +113,11 @@ class SpeciesScopeCounts:
     )
     # All-non-fish present (numerator of #28).
     all_present: int = 0
+    # Species that count (pass the accumulator's coverage_species_filter) and
+    # have a modelled range (> 0) in the scope. Recorded for the national scope
+    # only, where it is #28's denominator: the solution's summary-CSV species
+    # total, never the catalog species pool (UCS-410).
+    counted_species_with_range: int = 0
 
 
 @dataclass
@@ -148,12 +153,13 @@ class SpeciesAccumulator:
     target_pct: float | None              # 17.0 or 30.0 — None means "skip secured"
     pool_sizes: SpeciesPoolSizes
     target_policy: SpeciesTargetPolicy | None = None
-    # Gates species_group_coverage (#2) counting only: a species must satisfy
-    # the filter to enter coverage_by_bucket / reference_coverage_by_threshold.
-    # Used to require the Species Coverage Breakdown's species count to match
-    # its solution's summary CSV and to omit species whose summary CSV row
-    # shows a met-target-yet-0-km2-coverage contradiction (UCS-205). None
-    # means unfiltered; the national, microbatch and SIRAP paths in main.py
+    # The solution's summary CSV decides which species count (UCS-205,
+    # UCS-410): a species must satisfy the filter to enter coverage_by_bucket /
+    # reference_coverage_by_threshold, the present counts (#21-#27, #3, #28's
+    # numerator) and #28's denominator. It omits species the summary CSV does
+    # not list and species whose row shows a met-target-yet-0-km2-coverage
+    # contradiction. None means unfiltered (legacy tests; #28 then divides by
+    # the catalog pool); the national, microbatch and SIRAP paths in main.py
     # always resolve a real filter and raise rather than passing None.
     coverage_species_filter: Callable[[str], bool] | None = None
     # Absolute area slack, in the units of the areas passed in, for every
@@ -209,6 +215,8 @@ class SpeciesAccumulator:
             area_tolerance=self.target_area_tolerance,
         )
         counts_toward_coverage = self._counts_toward_coverage(sp)
+        if counts_toward_coverage and total_range_area_m2 > 0:
+            self.national.counted_species_with_range += 1
         if sp.bucket is not None and target_is_applicable and counts_toward_coverage:
             self.national.coverage_by_bucket[sp.bucket].record(
                 coverage_target_met,
@@ -233,7 +241,7 @@ class SpeciesAccumulator:
                     sp.iucn_status,
                 )
 
-        if selected_range_area_m2 <= 0:
+        if selected_range_area_m2 <= 0 or not counts_toward_coverage:
             return
         self.national.all_present += 1
         if sp.bucket is not None:
@@ -331,6 +339,8 @@ class SpeciesAccumulator:
                         sp.iucn_status,
                     )
 
+        if not counts_toward_coverage:
+            return
         present_indices = np.flatnonzero(sel_per_boundary > 0)
         if present_indices.size == 0:
             return
@@ -378,6 +388,19 @@ class SpeciesAccumulator:
             or self.coverage_species_filter(species.scientific_name)
         )
 
+    def national_species_total(self) -> int | None:
+        """#28's denominator for every scope of this solution.
+
+        The number of species the solution's summary CSV counts (the coverage
+        filter admits) that have a modelled range, from the national scope.
+        Sub-national scopes divide by this same national total: #28 is the
+        share of the country's species. None when the accumulator has no
+        coverage filter (legacy/unfiltered), which keeps the catalog pool.
+        """
+        if self.coverage_species_filter is None:
+            return None
+        return self.national.counted_species_with_range
+
 
 # ---------------------------------------------------------------------------
 # Per-scope metric value extraction (used by main.py to inject results)
@@ -398,18 +421,47 @@ class SpeciesScopeMetrics:
     threatened_present: int               # #26
     endemic_present: int                  # #27
     threatened_secured: int               # #3
-    pct_of_national: float                # #28: all_present / pool * 100
+    pct_of_national: float                # #28: all_present / pct_denominator * 100
     species_group_coverage: dict[str, object]  # #2 details payload
     species_group_reference_outcomes: list[dict[str, object]]
     threatened_secured_reference_outcomes: list[dict[str, object]]
+    # #28's denominator, and whether it is the solution's summary-CSV species
+    # total (True) or the legacy unfiltered catalog pool (False).
+    pct_denominator: int = 0
+    pct_denominator_from_summary_csv: bool = False
 
     @classmethod
     def from_counts(
         cls,
         counts: SpeciesScopeCounts,
         pool_sizes: SpeciesPoolSizes,
+        *,
+        national_species_total: int | None = None,
     ) -> SpeciesScopeMetrics:
-        denom = pool_sizes.total_non_fish
+        """Derive one scope's species metric values.
+
+        ``national_species_total`` is ``SpeciesAccumulator.national_species_total()``:
+        the solution's summary-CSV species with a modelled range in the
+        country. #28 divides by it at every scope. The UI must never show #28
+        against the catalog species pool, so a filtered total of 0 fails
+        closed. None (no coverage filter) keeps the legacy pool denominator.
+        """
+        if national_species_total is None:
+            denom = pool_sizes.total_non_fish
+        else:
+            if national_species_total <= 0:
+                raise ValueError(
+                    "species_pct_of_national: the solution's summary-CSV species "
+                    "total is 0, so there is no national species total to divide "
+                    "by; refusing to fall back to the catalog species pool."
+                )
+            if counts.all_present > national_species_total:
+                raise ValueError(
+                    "species_pct_of_national: "
+                    f"{counts.all_present} counted species are present, more than "
+                    f"the solution's national species total of {national_species_total}."
+                )
+            denom = national_species_total
         pct = (counts.all_present / denom) * 100.0 if denom else 0.0
         return cls(
             mammals_present=counts.by_bucket["mammals"],
@@ -441,6 +493,8 @@ class SpeciesScopeMetrics:
                 }
                 for threshold in REFERENCE_THRESHOLDS
             ],
+            pct_denominator=denom,
+            pct_denominator_from_summary_csv=national_species_total is not None,
         )
 
 

@@ -1,9 +1,10 @@
-"""Pin UCS-205: species_group_coverage counts must match the summary CSV.
+"""Pin UCS-205/UCS-410: species counts must match the summary CSV.
 
 ``SpeciesAccumulator.coverage_species_filter`` gates which species enter
-``coverage_by_bucket`` (metric #2, Species Coverage Breakdown). It must not
-affect the other species metrics (richness, threatened, endemic) that are
-computed from the full Mesa species list.
+``coverage_by_bucket`` (metric #2, Species Coverage Breakdown), the present
+counts (richness #21-#25, threatened #26, endemic #27, threatened secured #3)
+and both sides of % of National Species Total (#28). The UI never shows a
+species number against the wider catalog species pool.
 """
 
 from __future__ import annotations
@@ -86,22 +87,150 @@ def test_coverage_filter_omits_contradictory_species_entirely():
     assert summary == {"metSpeciesCount": 0, "totalSpeciesCount": 0}
 
 
-def test_coverage_filter_does_not_affect_richness_or_presence_counts():
-    """Only #2's coverage breakdown is gated; richness/presence stay on the full list."""
-    excluded = (lambda _name: False)
+def _threatened_endemic(name: str) -> SpeciesRecord:
+    return SpeciesRecord(
+        scientific_name=name,
+        csv_class="Mammalia",
+        iucn_status="EN",
+        range_km2=100.0,
+        bucket="mammals",
+        threatened=True,
+        endemic=True,
+    )
+
+
+def test_coverage_filter_gates_richness_and_presence_counts():
+    """A species the summary CSV rejects counts in no present count (UCS-410)."""
+    only_panthera = (lambda name: name == "Panthera onca")
     accumulator = SpeciesAccumulator(
         target_pct=30.0,
         pool_sizes=_pool_sizes(),
         target_policy=_scalar_policy(),
-        coverage_species_filter=excluded,
+        coverage_species_filter=only_panthera,
     )
-    sp = _record("Felis catus")
-    accumulator.record_species_national(sp, 40.0, 100.0)
+    accumulator.record_species_national(_threatened_endemic("Panthera onca"), 40.0, 100.0)
+    # Present and meeting its target, but not in the summary CSV.
+    accumulator.record_species_national(_threatened_endemic("Felis catus"), 40.0, 100.0)
 
-    metrics = SpeciesScopeMetrics.from_counts(accumulator.national, _pool_sizes())
+    metrics = SpeciesScopeMetrics.from_counts(
+        accumulator.national,
+        _pool_sizes(),
+        national_species_total=accumulator.national_species_total(),
+    )
     assert metrics.mammals_present == 1
+    assert metrics.threatened_present == 1
+    assert metrics.endemic_present == 1
+    assert metrics.threatened_secured == 1
+    assert accumulator.national.all_present == 1
     coverage_summary = metrics.species_group_coverage["summary"]
-    assert coverage_summary == {"metSpeciesCount": 0, "totalSpeciesCount": 0}
+    assert coverage_summary == {"metSpeciesCount": 1, "totalSpeciesCount": 1}
+
+
+def test_pct_of_national_divides_by_summary_csv_species_with_range():
+    """#28 is present / (summary-CSV species with a range), never the pool."""
+    in_csv = {"Panthera onca", "Puma concolor", "Tapirus terrestris"}
+    accumulator = SpeciesAccumulator(
+        target_pct=30.0,
+        pool_sizes=SpeciesPoolSizes(total_non_fish=5, threatened_total=0, by_bucket={"mammals": 5}),
+        target_policy=_scalar_policy(),
+        coverage_species_filter=in_csv.__contains__,
+    )
+    accumulator.record_species_national(_record("Panthera onca"), 40.0, 100.0)  # present
+    accumulator.record_species_national(_record("Puma concolor"), 0.0, 100.0)  # range only
+    accumulator.record_species_national(_record("Tapirus terrestris"), 0.0, 0.0)  # no range
+    accumulator.record_species_national(_record("Felis catus"), 40.0, 100.0)  # not in CSV
+    accumulator.record_species_national(_record("Canis lupus"), 0.0, 100.0)  # not in CSV
+
+    assert accumulator.national_species_total() == 2
+    metrics = SpeciesScopeMetrics.from_counts(
+        accumulator.national,
+        accumulator.pool_sizes,
+        national_species_total=accumulator.national_species_total(),
+    )
+    assert metrics.pct_of_national == pytest.approx(50.0)  # 1 / 2, not 2 / 5
+    assert metrics.pct_denominator == 2
+    assert metrics.pct_denominator_from_summary_csv
+    definition = next(
+        d for d in pipeline.computable_metrics() if d.metric_id == "species_pct_of_national"
+    )
+    row = pipeline.render_national_species_metric(definition, metrics, _scalar_policy(), None)
+    assert row["value"] == pytest.approx(50.0)
+    assert "2 summary-CSV species" in row["notes"]
+    assert "8,300" not in row["notes"]
+
+
+def test_sub_national_pct_of_national_divides_by_the_national_total():
+    import numpy as np
+
+    in_csv = {"Panthera onca", "Puma concolor"}
+    accumulator = SpeciesAccumulator(
+        target_pct=30.0,
+        pool_sizes=SpeciesPoolSizes(total_non_fish=3, threatened_total=0, by_bucket={"mammals": 3}),
+        target_policy=_scalar_policy(),
+        coverage_species_filter=in_csv.__contains__,
+    )
+    accumulator.init_sub({"departments": 2})
+    for name, national, per_boundary in (
+        ("Panthera onca", (40.0, 100.0), ([40.0, 0.0], [60.0, 40.0])),
+        ("Puma concolor", (0.0, 50.0), ([0.0, 0.0], [0.0, 50.0])),
+        ("Felis catus", (10.0, 10.0), ([0.0, 10.0], [0.0, 10.0])),  # not in CSV
+    ):
+        record = _record(name)
+        accumulator.record_species_national(record, *national)
+        accumulator.record_species_sub_level(
+            record,
+            "departments",
+            sel_per_boundary=np.array(per_boundary[0]),
+            total_per_boundary=np.array(per_boundary[1]),
+        )
+
+    total = accumulator.national_species_total()
+    assert total == 2
+    first, second = (
+        SpeciesScopeMetrics.from_counts(
+            counts, accumulator.pool_sizes, national_species_total=total
+        )
+        for counts in accumulator.sub["departments"]
+    )
+    assert first.pct_of_national == pytest.approx(50.0)
+    # Felis catus is present here but not in the summary CSV.
+    assert second.pct_of_national == 0.0
+    assert second.mammals_present == 0
+
+
+def test_pct_of_national_fails_closed_without_a_summary_csv_total():
+    accumulator = SpeciesAccumulator(
+        target_pct=30.0,
+        pool_sizes=_pool_sizes(),
+        target_policy=_scalar_policy(),
+        coverage_species_filter=lambda _name: False,
+    )
+    accumulator.record_species_national(_record("Felis catus"), 40.0, 100.0)
+
+    assert accumulator.national_species_total() == 0
+    with pytest.raises(ValueError, match="catalog species pool"):
+        SpeciesScopeMetrics.from_counts(
+            accumulator.national, _pool_sizes(), national_species_total=0
+        )
+
+
+def test_unfiltered_pct_of_national_keeps_the_pool_denominator():
+    """No coverage filter (legacy/unfiltered tests): #28 still divides by the pool."""
+    accumulator = SpeciesAccumulator(
+        target_pct=30.0, pool_sizes=_pool_sizes(), target_policy=_scalar_policy()
+    )
+    accumulator.record_species_national(_record("Panthera onca"), 40.0, 100.0)
+
+    assert accumulator.national_species_total() is None
+    metrics = SpeciesScopeMetrics.from_counts(
+        accumulator.national,
+        _pool_sizes(),
+        national_species_total=accumulator.national_species_total(),
+    )
+    assert metrics.pct_of_national == pytest.approx(50.0)  # 1 / pool of 2
+    assert metrics.pct_denominator == 2
+    assert not metrics.pct_denominator_from_summary_csv
+    assert metrics.mammals_present == 1
 
 
 def test_coverage_filter_applies_to_sub_national_recording():
@@ -126,8 +255,9 @@ def test_coverage_filter_applies_to_sub_national_recording():
     boundary_counts = accumulator.sub["departments"][0]
     summary = boundary_counts.coverage_by_bucket["mammals"].as_dict()
     assert summary == {"metSpeciesCount": 0, "totalSpeciesCount": 0}
-    # Presence is unaffected by the coverage filter.
-    assert boundary_counts.by_bucket["mammals"] == 1
+    # Presence follows the summary CSV too (UCS-410).
+    assert boundary_counts.by_bucket["mammals"] == 0
+    assert boundary_counts.all_present == 0
 
 
 # ---------------------------------------------------------------------------

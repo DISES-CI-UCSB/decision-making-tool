@@ -3348,11 +3348,22 @@ def _compute_species_metric(
         )
 
     if definition.kind == "species_pct_of_national":
+        denominator = int(species_metrics.pct_denominator)
+        if species_metrics.pct_denominator_from_summary_csv:
+            notes = (
+                "(species from this solution's summary CSV present in scope) / "
+                f"({denominator:,} summary-CSV species with a modelled range) × 100."
+            )
+        else:
+            notes = (
+                "(non-fish species present in scope) / "
+                f"({denominator:,} non-fish catalog species) × 100."
+            )
         return _metric_value(
             definition,
             value=float(species_metrics.pct_of_national),
             status="ready",
-            notes="(non-fish species present in scope) / (8,300 non-fish pool) × 100.",
+            notes=notes,
             source="csv:biomod_spp_ranges_updatedIUCN+raster:species_ranges",
         )
 
@@ -5317,9 +5328,16 @@ def _process_solution(
         )
 
     # --- National level ---
+    national_species_total = (
+        species_accumulator.national_species_total()
+        if species_accumulator
+        else None
+    )
     national_species = (
         SpeciesScopeMetrics.from_counts(
-            species_accumulator.national, species_pool_sizes
+            species_accumulator.national,
+            species_pool_sizes,
+            national_species_total=national_species_total,
         )
         if species_accumulator and species_pool_sizes
         else None
@@ -5553,7 +5571,9 @@ def _process_solution(
                     try:
                         bidx = fanout.boundary_ids.index(feat.boundary_id)
                         feat_species = SpeciesScopeMetrics.from_counts(
-                            counts_list[bidx], species_pool_sizes
+                            counts_list[bidx],
+                            species_pool_sizes,
+                            national_species_total=national_species_total,
                         )
                     except ValueError:
                         feat_species = None

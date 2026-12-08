@@ -437,26 +437,67 @@ def scope_metrics_by_id(
     partition: Mapping[str, Any],
     policy: SpeciesTargetPolicy,
     coverage_species_filter: Callable[[str], bool],
+    *,
+    national_species_total: int | None = None,
 ) -> dict[str, SpeciesScopeMetrics]:
-    """Ten-metric bundles keyed by the partition's scope IDs."""
+    """Ten-metric bundles keyed by the partition's scope IDs.
+
+    ``national_species_total`` is #28's denominator, which comes from the
+    national partition (``national_species_total``). The national level
+    derives it from its own rows; a sub-national level requires it.
+    """
 
     level = partition["geographyLevel"]
     if level == "national":
         accumulator = accumulate_national(joined, partition, policy, coverage_species_filter)
+        own_total = accumulator.national_species_total()
+        if national_species_total is not None and national_species_total != own_total:
+            raise SpeciesSummaryReconciliationError(
+                f"national species total {national_species_total} does not match "
+                f"the national partition's {own_total}"
+            )
         return {
             partition["scopeCatalog"][0][0]: SpeciesScopeMetrics.from_counts(
-                accumulator.national, joined.pool_sizes
+                accumulator.national,
+                joined.pool_sizes,
+                national_species_total=own_total,
             )
         }
+    if national_species_total is None:
+        raise SpeciesSummaryReconciliationError(
+            f"{level}: species_pct_of_national needs the national species total "
+            "from the national partition"
+        )
     accumulator = accumulate_sub_level(
         joined, partition, policy, level, coverage_species_filter
     )
     return {
         scope_id: SpeciesScopeMetrics.from_counts(
-            accumulator.sub[level][index], joined.pool_sizes
+            accumulator.sub[level][index],
+            joined.pool_sizes,
+            national_species_total=national_species_total,
         )
         for index, (scope_id, _name) in enumerate(partition["scopeCatalog"])
     }
+
+
+def national_species_total(
+    joined: JoinedCatalog,
+    national_partition: Mapping[str, Any],
+    policy: SpeciesTargetPolicy,
+    coverage_species_filter: Callable[[str], bool],
+) -> int:
+    """#28's denominator: summary-CSV species with a modelled national range.
+
+    Replays the national partition exactly as ``scope_metrics_by_id`` does, so
+    every level of a solution divides by the same total main.py would use.
+    """
+
+    total = accumulate_national(
+        joined, national_partition, policy, coverage_species_filter
+    ).national_species_total()
+    assert total is not None  # a coverage filter is always given here
+    return total
 
 
 def _check_exception_binding(
@@ -550,6 +591,9 @@ def reconcile_document(
     if not isinstance(geographies, dict):
         raise SpeciesSummaryReconciliationError("metrics document has no geographies")
 
+    species_total = national_species_total(
+        joined, partitions["national"], policy, coverage_species_filter
+    )
     patched = 0
     patched_by_level: dict[str, int] = {}
     for level, partition in partitions.items():
@@ -559,7 +603,11 @@ def reconcile_document(
                 f"{solution_id}: metrics document has no {level!r} geography"
             )
         bundles = scope_metrics_by_id(
-            joined, partition, policy, coverage_species_filter
+            joined,
+            partition,
+            policy,
+            coverage_species_filter,
+            national_species_total=species_total,
         )
         level_patched = 0
         for scope_id, scope in scopes.items():
@@ -610,6 +658,9 @@ def reconcile_document(
             "threatenedTotal": joined.pool_sizes.threatened_total,
             "byBucket": dict(joined.pool_sizes.by_bucket),
         },
+        # #28's denominator: this solution's summary-CSV species with a
+        # modelled national range (never the catalog pool above).
+        "nationalSpeciesTotal": species_total,
         "inputs": {
             "catalogSha256": catalog["catalogSha256"],
             "compactPartitions": {

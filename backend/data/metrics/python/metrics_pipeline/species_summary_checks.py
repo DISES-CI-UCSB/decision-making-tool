@@ -14,9 +14,12 @@ Every check is an invariant of ``calculators.species.SpeciesAccumulator``:
 - #21-#25 (richness per bucket), #26 (threatened), #27 (endemic) are counts of
   species present in the scope, so each is a non-negative integer, at most its
   pool size, and at most the scope's all-species presence count.
-- #28 is ``all_present / pool.total_non_fish * 100``, in [0, 100]. The implied
-  ``all_present`` must be at least the sum of #21-#25 (species without a bucket
-  count toward ``all_present`` only) and at least #26 and #27.
+- #28 is ``all_present / national species total * 100``, in [0, 100], where
+  the total is the solution's summary-CSV species with a modelled range
+  (``nationalSpeciesTotal`` in the reconciliation stamp; older stamps carry
+  only the catalog pool ``totalNonFish``). The implied ``all_present`` must be
+  at least the sum of #21-#25 (species without a bucket count toward
+  ``all_present`` only) and at least #26 and #27.
 - #3 (threatened secured) counts present threatened species meeting the
   target, so it is at most #26.
 - #2's ``value`` (species meeting target) is at most its
@@ -106,7 +109,10 @@ def _rows_by_id(scope: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def _pool_sizes(provenance: Mapping[str, Any]) -> dict[str, Any] | None:
     stamp = provenance.get(SPECIES_RECONCILIATION_KEY)
     pools = stamp.get("poolSizes") if isinstance(stamp, dict) else None
-    return pools if isinstance(pools, dict) else None
+    if not isinstance(pools, dict):
+        return None
+    national_total = stamp.get("nationalSpeciesTotal")
+    return {**pools, "nationalSpeciesTotal": national_total} if national_total else pools
 
 
 def check_scope(
@@ -181,7 +187,12 @@ def check_scope(
                     f"{label}: {PCT_OF_NATIONAL} is 0 but richness counts sum to "
                     f"{richness_sum:g}"
                 )
-            total_pool = _numeric(pools.get("totalNonFish")) if pools is not None else None
+            total_pool = (
+                _numeric(pools.get("nationalSpeciesTotal"))
+                or _numeric(pools.get("totalNonFish"))
+                if pools is not None
+                else None
+            )
             if total_pool:
                 implied_present = pct * total_pool / 100.0
                 for name, needed in (

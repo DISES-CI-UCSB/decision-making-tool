@@ -277,7 +277,9 @@ TARGETED_EXPECTED = {
         "species_richness_plants": 1,
         "threatened_species_count": 2,  # A, C (D has no selected cells)
         "endemic_species_count": 1,  # A
-        "species_pct_of_national": 60.0,  # 3 present / 5 pool
+        # 3 present / 4 summary-CSV species with a range (Ee five has none),
+        # never the 5-species catalog pool (UCS-410).
+        "species_pct_of_national": 75.0,
     },
     ("departments", "d1"): {
         "species_groups_protected": 1,  # A 83%; C 25%
@@ -289,7 +291,7 @@ TARGETED_EXPECTED = {
         "species_richness_plants": 1,
         "threatened_species_count": 2,
         "endemic_species_count": 1,
-        "species_pct_of_national": 40.0,
+        "species_pct_of_national": 50.0,  # 2 / the same national total of 4
     },
     ("departments", "d2"): {
         "species_groups_protected": 0,  # A 0%, B 10%, D 0%
@@ -301,7 +303,7 @@ TARGETED_EXPECTED = {
         "species_richness_plants": 0,
         "threatened_species_count": 0,
         "endemic_species_count": 0,
-        "species_pct_of_national": 20.0,
+        "species_pct_of_national": 25.0,  # 1 / the same national total of 4
     },
 }
 
@@ -671,10 +673,43 @@ def test_reconciliation_applies_the_summary_csv_coverage_filter(tmp_path):
         "details"
     ]["summary"]
     assert summary == {"metSpeciesCount": 0, "totalSpeciesCount": 4}
-    # Non-coverage metrics are unaffected by the coverage filter.
-    assert _species_rows(document, "national", "colombia")["threatened_species_count"][
-        "value"
-    ] == 2
+    # Every species number follows the summary CSV (UCS-410): Aa one (present,
+    # VU, endemic, mammal) counts nowhere, and #28 divides by the 3 summary-CSV
+    # species with a range (Bb, Cc, Dd), not the 5-species catalog pool.
+    for level, scope, expected in (
+        (
+            "national",
+            "colombia",
+            {
+                "species_richness_mammals": 0,
+                "species_richness_birds": 1,
+                "species_richness_plants": 1,
+                "threatened_species_count": 1,
+                "threatened_species_secured": 0,
+                "endemic_species_count": 0,
+                "species_pct_of_national": 2 / 3 * 100.0,
+            },
+        ),
+        (
+            "departments",
+            "d1",
+            {
+                "species_richness_mammals": 0,
+                "species_richness_plants": 1,
+                "threatened_species_count": 1,
+                "threatened_species_secured": 0,
+                "endemic_species_count": 0,
+                "species_pct_of_national": 1 / 3 * 100.0,
+            },
+        ),
+    ):
+        rows = _species_rows(document, level, scope)
+        assert {key: rows[key]["value"] for key in expected} == pytest.approx(expected)
+    pct_row = _species_rows(document, "national", "colombia")["species_pct_of_national"]
+    assert "3 summary-CSV species" in pct_row["notes"]
+    stamp = document[PROVENANCE_KEY][SPECIES_RECONCILIATION_KEY]
+    assert stamp["nationalSpeciesTotal"] == 3
+    assert stamp["poolSizes"]["totalNonFish"] == 5
 
 
 def test_coverage_filter_is_a_required_argument(tmp_path):

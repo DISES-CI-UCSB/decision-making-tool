@@ -131,6 +131,7 @@ def _accumulators(
     records: list[SpeciesRecord],
     policies: list[SpeciesTargetPolicy],
     sinks=None,
+    coverage_species_filter=None,
 ) -> list[SpeciesAccumulator]:
     pool = compute_pool_sizes(records)
     values = [
@@ -140,6 +141,7 @@ def _accumulators(
             target_policy=policy,
             species_expected=len(records),
             detail_sink=None if sinks is None else sinks[index],
+            coverage_species_filter=coverage_species_filter,
         )
         for index, policy in enumerate(policies)
     ]
@@ -148,8 +150,16 @@ def _accumulators(
     return values
 
 
+# A summary CSV that omits two species (UCS-205/UCS-410): the buffered path must
+# gate coverage, presence and #28's denominator exactly like the per-species one.
+_SUMMARY_CSV_FILTERS = [None, lambda name: name not in {"Species 1", "Species 2"}]
+
+
+@pytest.mark.parametrize("coverage_species_filter", _SUMMARY_CSV_FILTERS)
 @pytest.mark.parametrize("chunk_size", [1, 2, 4, 128])
-def test_buffered_chunks_match_v1_for_all_target_policies(tmp_path, chunk_size):
+def test_buffered_chunks_match_v1_for_all_target_policies(
+    tmp_path, chunk_size, coverage_species_filter
+):
     records = _records()
     policies = _policies(records)
     overlaps = _overlaps(len(records))
@@ -160,8 +170,12 @@ def test_buffered_chunks_match_v1_for_all_target_policies(tmp_path, chunk_size):
     categories = np.random.default_rng(9).integers(
         0, 3, size=(12, len(policies)), dtype=np.uint8
     )
-    expected = _accumulators(records, policies)
-    observed = _accumulators(records, policies)
+    expected = _accumulators(
+        records, policies, coverage_species_filter=coverage_species_filter
+    )
+    observed = _accumulators(
+        records, policies, coverage_species_filter=coverage_species_filter
+    )
 
     process_exact_species_batch(
         species_records=records,
@@ -190,6 +204,11 @@ def test_buffered_chunks_match_v1_for_all_target_policies(tmp_path, chunk_size):
         assert left.sub == right.sub
         assert left.species_processed == right.species_processed
         assert left.species_with_range == right.species_with_range
+        assert left.national_species_total() == right.national_species_total()
+    if coverage_species_filter is not None:
+        assert expected[0].national.counted_species_with_range < sum(
+            bool(overlap.flat_indices.size) for overlap in overlaps
+        )
 
 
 def test_buffered_detail_flush_preserves_canonical_order(tmp_path):
