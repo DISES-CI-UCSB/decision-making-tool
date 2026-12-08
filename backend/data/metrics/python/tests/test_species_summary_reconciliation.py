@@ -486,13 +486,90 @@ def test_cli_reconciles_two_geography_levels_without_geotiffs(tmp_path, monkeypa
     assert len(inputs["catalogFileSha256"]) == 64
     assert not species_summaries_pending_reconciliation(after)
     # Every other provenance field is preserved.
-    assert {k: v for k, v in after[PROVENANCE_KEY].items() if k != SPECIES_RECONCILIATION_KEY} == before[
-        PROVENANCE_KEY
-    ]
+    assert {
+        k: v
+        for k, v in after[PROVENANCE_KEY].items()
+        if k not in (SPECIES_RECONCILIATION_KEY, "speciesCompleteness")
+    } == before[PROVENANCE_KEY]
+    # Every level is filled, so the deferred species pass is now complete.
+    assert after["speciesCompleteness"] == after[PROVENANCE_KEY]["speciesCompleteness"]
+    assert after["speciesCompleteness"]["complete"] is True
+    counts = after["speciesCompleteness"]
+    assert counts["expected"] == counts["aligned"] == counts["processed"] == 5
 
     # Idempotent: a second run patches nothing and keeps the stamp.
     assert cli.main(["--metrics-dir", str(metrics_dir), "--species-goals-root", str(root), "--pinned-metadata", str(pinned)]) == 0
     assert json.loads(path.read_text(encoding="utf-8")) == after
+
+
+def test_cli_skips_marine_and_refreshes_the_publish_report(tmp_path):
+    """UCS-410: a full release directory also holds marine documents.
+
+    Marine is skipped instead of failing the run, and the publish report main.py
+    wrote is re-synced with the rewritten land document. Otherwise the publisher
+    rejects it with "local artifact checksum differs from publish inventory".
+    """
+
+    policy = SpeciesTargetPolicy("scalar", 30.0, {}, None)
+    root, pinned, metrics_dir, path, _ = _setup(tmp_path, "eco30_esp30", policy)
+    marine = _metrics_document("marine_demo")
+    marine[PROVENANCE_KEY]["solutionDomain"] = "marine"
+    marine_path = metrics_dir / "cache" / "marine_demo.metrics.json"
+    marine_path.write_text(json.dumps(marine), encoding="utf-8")
+    marine_before = marine_path.read_bytes()
+    stale_entry = {
+        "solutionId": "eco30_esp30",
+        "artifactSha256": "0" * 64,
+        "nationalMetricStatusCounts": {"derivation_needed": 10},
+        "speciesExpected": 0,
+        "speciesAligned": 0,
+        "speciesProcessed": 0,
+    }
+    marine_entry = {"solutionId": "marine_demo", "artifactSha256": "1" * 64}
+    (metrics_dir / "publish-report.json").write_text(
+        json.dumps({"entries": [stale_entry, marine_entry]}), encoding="utf-8"
+    )
+    report = tmp_path / "report.json"
+
+    assert cli.main([
+        "--metrics-dir", str(metrics_dir),
+        "--species-goals-root", str(root),
+        "--pinned-metadata", str(pinned),
+        "--report", str(report),
+    ]) == 0
+
+    run = json.loads(report.read_text(encoding="utf-8"))
+    assert run["failures"] == []
+    assert [item["solutionId"] for item in run["skipped"]] == ["marine_demo"]
+    assert run["publishReportEntriesRefreshed"] == 1
+    assert marine_path.read_bytes() == marine_before
+    entries = json.loads((metrics_dir / "publish-report.json").read_text(encoding="utf-8"))["entries"]
+    land, sea = entries
+    import hashlib
+    assert land["artifactSha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert "derivation_needed" not in land["nationalMetricStatusCounts"]
+    assert land["speciesExpected"] == land["speciesAligned"] == land["speciesProcessed"] == 5
+    assert sea == marine_entry
+    # Naming a marine solution explicitly is still an error.
+    assert cli.main([
+        "--metrics-dir", str(metrics_dir),
+        "--species-goals-root", str(root),
+        "--pinned-metadata", str(pinned),
+        "--solution-id", "marine_demo",
+    ]) == 2
+
+
+def test_partial_level_run_leaves_species_incomplete(tmp_path):
+    policy = SpeciesTargetPolicy("scalar", 30.0, {}, None)
+    root, pinned, metrics_dir, path, _ = _setup(tmp_path, "eco30_esp30", policy)
+    assert cli.main([
+        "--metrics-dir", str(metrics_dir),
+        "--species-goals-root", str(root),
+        "--pinned-metadata", str(pinned),
+        "--geography-level", "national",
+    ]) == 0
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert "speciesCompleteness" not in after
 
 
 def test_release_gate_requires_reconciliation_for_sparse_runs(tmp_path):
@@ -638,3 +715,34 @@ def test_real_resolver_raises_without_a_summary_csv(tmp_path, monkeypatch):
         resolve_solution_coverage_filter(
             "s1", {"metadataUrl": "ftp://bad.test/x.txt"}, tmp_path
         )
+
+
+def test_sidecar_km2_rounding_does_not_flip_an_exactly_met_target():
+    """UCS-410: Mimosa quitensis holds 68 of 400 Mesa cells, exactly 17%.
+
+    Its 6-decimal sidecar km² (68.526315 of 403.095973) give 16.9999999%, so
+    the exact ratio test called it not met although the science-team CSV says
+    met. Reconciliation allows the sidecars' 1e-6 km² rounding envelope;
+    main.py's default (no tolerance) keeps the exact test.
+    """
+
+    from calculators.species import _species_coverage_target_met
+    from species_summary_reconciliation import SIDECAR_KM2_ROUNDING_TOLERANCE
+
+    held, total = 68.526315, 403.095973
+    assert not _species_coverage_target_met(
+        selected_area_m2=held, total_area_m2=total, target_pct=17.0
+    )
+    assert _species_coverage_target_met(
+        selected_area_m2=held,
+        total_area_m2=total,
+        target_pct=17.0,
+        area_tolerance=SIDECAR_KM2_ROUNDING_TOLERANCE,
+    )
+    # One fewer cell (67/400) is a real miss and stays one.
+    assert not _species_coverage_target_met(
+        selected_area_m2=round(total * 67 / 400, 6),
+        total_area_m2=total,
+        target_pct=17.0,
+        area_tolerance=SIDECAR_KM2_ROUNDING_TOLERANCE,
+    )

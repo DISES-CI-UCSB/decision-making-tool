@@ -51,6 +51,7 @@ from metric_definitions import computable_metrics, species_metric_ids
 from metrics_contract import PROVENANCE_KEY, SPECIES_RECONCILIATION_KEY
 from summary_metadata import SummaryMetadataError, resolve_summary_csv_url
 from species_data import THREATENED_IUCN_STATUSES, SpeciesPoolSizes, SpeciesRecord, compute_pool_sizes
+from species_goals import _KM2_ROUNDING_ABS as SIDECAR_KM2_ROUNDING_TOLERANCE
 from species_goals import (
     CATALOG_ROW_LAYOUT,
     COMPACT_ROW_LAYOUT,
@@ -352,6 +353,7 @@ def accumulate_national(
         target_policy=policy,
         species_expected=sum(joined.available),
         coverage_species_filter=coverage_species_filter,
+        target_area_tolerance=SIDECAR_KM2_ROUNDING_TOLERANCE,
     )
     for row in partition["rows"]:
         if row[_R_FLAGS] & FLAG_UNAVAILABLE:
@@ -394,6 +396,7 @@ def accumulate_sub_level(
         pool_sizes=joined.pool_sizes,
         target_policy=policy,
         coverage_species_filter=coverage_species_filter,
+        target_area_tolerance=SIDECAR_KM2_ROUNDING_TOLERANCE,
     )
     accumulator.init_sub({level: scope_count})
     rows_by_species: dict[int, list[Sequence[Any]]] = defaultdict(list)
@@ -629,13 +632,79 @@ def reconcile_document(
     }
     if patched or not isinstance(previous, dict):
         provenance[SPECIES_RECONCILIATION_KEY] = stamp
+    species_complete = _mark_species_complete_if_reconciled(
+        document,
+        reconciled_levels=stamp["reconciledLevels"],
+        catalog_total=len(joined.records),
+        available_expected=sum(joined.available),
+        exception_binding=binding,
+    )
     return {
         "solutionId": solution_id,
         "patchedMetricRows": patched,
         "patchedByLevel": patched_by_level,
         "targetPolicyKind": policy.kind,
         "targetPolicyVerification": policy_verification,
+        "speciesComplete": species_complete,
     }
+
+
+def _mark_species_complete_if_reconciled(
+    document: dict[str, Any],
+    *,
+    reconciled_levels: Sequence[str],
+    catalog_total: int,
+    available_expected: int,
+    exception_binding: Mapping[str, Any] | None,
+) -> bool:
+    """Record that the deferred species pass is complete once every level is filled.
+
+    With the sparse calculator, main.py writes ``speciesCompleteness`` with
+    zero aligned/processed species because it never touches species data. The
+    regular-artifact contract (compact, assemble) requires those counts to equal
+    the species actually covered, so this stage owns setting them, but only
+    when every geography level in the document is reconciled and no species
+    row is still ``derivation_needed``. Otherwise the document stays incomplete.
+    """
+
+    geographies = document.get("geographies") or {}
+    if not set(geographies) <= set(reconciled_levels):
+        return False
+    species_ids = set(species_metric_ids())
+    for scopes in geographies.values():
+        for scope in (scopes or {}).values():
+            for metric in (scope or {}).get("metrics") or []:
+                if (
+                    isinstance(metric, dict)
+                    and metric.get("metricId") in species_ids
+                    and metric.get("status") == "derivation_needed"
+                ):
+                    return False
+    if exception_binding is not None and (
+        exception_binding["catalogTotal"] != catalog_total
+        or exception_binding["availableExpected"] != available_expected
+    ):
+        raise SpeciesSummaryReconciliationError(
+            f"{document.get('solutionId')}: species-goals catalog has "
+            f"{catalog_total} species ({available_expected} available) but the "
+            f"species exception binding declares {exception_binding['catalogTotal']} "
+            f"({exception_binding['availableExpected']} available)"
+        )
+    completeness = {
+        "catalogTotal": catalog_total,
+        "availableExpected": available_expected,
+        "excluded": catalog_total - available_expected,
+        "expected": available_expected,
+        "aligned": available_expected,
+        "processed": available_expected,
+        "missing": 0,
+        "missingUnexpected": 0,
+        "exception": dict(exception_binding) if exception_binding else None,
+        "complete": True,
+    }
+    document["speciesCompleteness"] = completeness
+    document[PROVENANCE_KEY]["speciesCompleteness"] = json.loads(json.dumps(completeness))
+    return True
 
 
 def reconcile_solution_file(

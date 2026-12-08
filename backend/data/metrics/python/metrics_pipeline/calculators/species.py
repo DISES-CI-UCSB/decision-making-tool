@@ -156,6 +156,13 @@ class SpeciesAccumulator:
     # means unfiltered; the national, microbatch and SIRAP paths in main.py
     # always resolve a real filter and raise rather than passing None.
     coverage_species_filter: Callable[[str], bool] | None = None
+    # Absolute area slack, in the units of the areas passed in, for every
+    # "coverage >= target" comparison. 0 (main.py) keeps the exact ratio test.
+    # Step 3 reconciliation replays Calculator A sidecar km² that are rounded
+    # to 6 decimals, which can put a species Mesa counts as exactly on target
+    # (e.g. 68 of 400 cells = 17%) a hair under it; it passes the sidecars'
+    # documented 1e-6 km² rounding envelope here (UCS-410).
+    target_area_tolerance: float = 0.0
     species_expected: int = 0
     species_processed: int = 0
     species_aligned: int = 0
@@ -199,6 +206,7 @@ class SpeciesAccumulator:
             selected_area_m2=selected_range_area_m2,
             total_area_m2=total_range_area_m2,
             target_pct=target_pct,
+            area_tolerance=self.target_area_tolerance,
         )
         counts_toward_coverage = self._counts_toward_coverage(sp)
         if sp.bucket is not None and target_is_applicable and counts_toward_coverage:
@@ -220,6 +228,7 @@ class SpeciesAccumulator:
                         selected_area_m2=selected_range_area_m2,
                         total_area_m2=total_range_area_m2,
                         target_pct=threshold,
+                        area_tolerance=self.target_area_tolerance,
                     ),
                     sp.iucn_status,
                 )
@@ -231,11 +240,11 @@ class SpeciesAccumulator:
             self.national.by_bucket[sp.bucket] += 1
         if sp.threatened:
             self.national.threatened_present += 1
-            if (
-                target_is_applicable
-                and total_range_area_m2 > 0
-                and (selected_range_area_m2 / total_range_area_m2) * 100.0
-                >= target_pct
+            if target_is_applicable and _species_coverage_target_met(
+                selected_area_m2=selected_range_area_m2,
+                total_area_m2=total_range_area_m2,
+                target_pct=target_pct,
+                area_tolerance=self.target_area_tolerance,
             ):
                 self.national.threatened_secured += 1
             if (
@@ -243,9 +252,13 @@ class SpeciesAccumulator:
                 and self.target_policy.kind == "dual_reference"
                 and total_range_area_m2 > 0
             ):
-                ratio_pct = (selected_range_area_m2 / total_range_area_m2) * 100.0
                 for threshold in REFERENCE_THRESHOLDS:
-                    if ratio_pct >= threshold:
+                    if _species_coverage_target_met(
+                        selected_area_m2=selected_range_area_m2,
+                        total_area_m2=total_range_area_m2,
+                        target_pct=threshold,
+                        area_tolerance=self.target_area_tolerance,
+                    ):
                         self.national.reference_threatened_secured[threshold] += 1
         if sp.endemic:
             self.national.endemic_present += 1
@@ -291,6 +304,7 @@ class SpeciesAccumulator:
                         selected_area_m2=selected,
                         total_area_m2=denom,
                         target_pct=target,
+                        area_tolerance=self.target_area_tolerance,
                     ),
                     sp.iucn_status,
                 )
@@ -312,6 +326,7 @@ class SpeciesAccumulator:
                             selected_area_m2=selected,
                             total_area_m2=denom,
                             target_pct=threshold,
+                            area_tolerance=self.target_area_tolerance,
                         ),
                         sp.iucn_status,
                     )
@@ -331,15 +346,25 @@ class SpeciesAccumulator:
                 denom = float(total_per_boundary[bidx])
                 if denom <= 0:
                     continue
-                ratio_pct = (float(sel_per_boundary[bidx]) / denom) * 100.0
-                if target is not None and ratio_pct >= target:
+                selected = float(sel_per_boundary[bidx])
+                if target is not None and _species_coverage_target_met(
+                    selected_area_m2=selected,
+                    total_area_m2=denom,
+                    target_pct=target,
+                    area_tolerance=self.target_area_tolerance,
+                ):
                     counts.threatened_secured += 1
                 if (
                     self.target_policy is not None
                     and self.target_policy.kind == "dual_reference"
                 ):
                     for threshold in REFERENCE_THRESHOLDS:
-                        if ratio_pct >= threshold:
+                        if _species_coverage_target_met(
+                            selected_area_m2=selected,
+                            total_area_m2=denom,
+                            target_pct=threshold,
+                            area_tolerance=self.target_area_tolerance,
+                        ):
                             counts.reference_threatened_secured[threshold] += 1
 
     def _target_for(self, species: SpeciesRecord) -> float | None:
@@ -443,11 +468,15 @@ def _species_coverage_target_met(
     selected_area_m2: float,
     total_area_m2: float,
     target_pct: float | None,
+    area_tolerance: float = 0.0,
 ) -> bool:
-    return (
-        target_pct is not None
-        and total_area_m2 > 0
-        and (selected_area_m2 / total_area_m2) * 100.0 >= target_pct
+    if target_pct is None or total_area_m2 <= 0:
+        return False
+    if (selected_area_m2 / total_area_m2) * 100.0 >= target_pct:
+        return True
+    # With no tolerance this is the exact ratio test above, unchanged.
+    return area_tolerance > 0 and (
+        selected_area_m2 >= total_area_m2 * (target_pct / 100.0) - area_tolerance
     )
 
 

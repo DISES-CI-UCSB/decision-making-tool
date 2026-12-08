@@ -15,6 +15,7 @@ See ``metrics_pipeline/species_summary_reconciliation.py`` for the contract.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -24,7 +25,14 @@ PIPELINE_DIR = Path(__file__).resolve().parent / "metrics_pipeline"
 sys.path.insert(0, str(PIPELINE_DIR))
 
 from console_encoding import use_utf8_console_streams  # noqa: E402
-from local_io import CACHE_SUFFIX, DEFAULT_CACHE_DIR, cache_solution_path  # noqa: E402
+from local_io import (  # noqa: E402
+    CACHE_SUFFIX,
+    DEFAULT_CACHE_DIR,
+    _write_json_atomic,
+    cache_solution_path,
+)
+from metric_output import status_counts  # noqa: E402
+from metrics_contract import PROVENANCE_KEY  # noqa: E402
 from species_exception import SpeciesExceptionError, load_species_exception  # noqa: E402
 from species_goals import GEOGRAPHY_LEVELS, SpeciesGoalsContractError  # noqa: E402
 from species_pinned_metadata import default_pinned_metadata_path  # noqa: E402
@@ -146,6 +154,54 @@ def _solution_ids(metrics_dir: Path, requested: list[str]) -> list[str]:
     )
 
 
+def _solution_domain(path: Path) -> str | None:
+    document = json.loads(path.read_text(encoding="utf-8"))
+    provenance = document.get(PROVENANCE_KEY) if isinstance(document, dict) else None
+    return provenance.get("solutionDomain") if isinstance(provenance, dict) else None
+
+
+def _refresh_publish_report(metrics_dir: Path, solution_ids: list[str]) -> int:
+    """Re-sync main.py's publish report with documents rewritten in place.
+
+    The report pins each document's sha256 and species counts. Reconciling in
+    place changes both, so without this the publisher rejects every land
+    document ("local artifact checksum differs from publish inventory").
+    """
+
+    report_path = metrics_dir / "publish-report.json"
+    if not solution_ids or not report_path.is_file():
+        return 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    wanted = set(solution_ids)
+    refreshed = 0
+    for entry in report.get("entries") or []:
+        solution_id = entry.get("solutionId")
+        if solution_id not in wanted:
+            continue
+        path = cache_solution_path(metrics_dir, solution_id)
+        content = path.read_bytes()
+        document = json.loads(content.decode("utf-8"))
+        completeness = document.get("speciesCompleteness") or {}
+        national = (document.get("geographies") or {}).get("national") or {}
+        national_metrics = [
+            metric
+            for scope in national.values()
+            for metric in (scope or {}).get("metrics") or []
+        ]
+        entry["artifactSha256"] = hashlib.sha256(content).hexdigest()
+        entry["nationalMetricStatusCounts"] = status_counts(national_metrics)
+        for entry_key, completeness_key in (
+            ("speciesExpected", "expected"),
+            ("speciesAligned", "aligned"),
+            ("speciesProcessed", "processed"),
+        ):
+            if completeness_key in completeness:
+                entry[entry_key] = completeness[completeness_key]
+        refreshed += 1
+    _write_json_atomic(report_path, report)
+    return refreshed
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     pinned_path = args.pinned_metadata or default_pinned_metadata_path()
@@ -171,11 +227,20 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     results: list[dict[str, Any]] = []
     failures: list[dict[str, str]] = []
+    skipped: list[dict[str, str]] = []
     for solution_id in solution_ids:
         source = cache_solution_path(args.metrics_dir, solution_id)
         try:
             if not source.is_file():
                 raise SpeciesSummaryReconciliationError(f"metrics document is missing: {source}")
+            domain = _solution_domain(source)
+            if domain != "land" and not args.solution_id:
+                # A full release directory also holds marine solutions, which
+                # have no species summaries; only an explicit request for one
+                # is an error.
+                skipped.append({"solutionId": solution_id, "reason": f"domain={domain}"})
+                print(f"[species-summaries] skipped {solution_id}: not a land solution")
+                continue
             result = reconcile_solution_file(
                 source,
                 species_goals_root=args.species_goals_root,
@@ -212,12 +277,23 @@ def main(argv: list[str] | None = None) -> int:
             f"(policy={result['targetPolicyKind']}, "
             f"{result['targetPolicyVerification']})"
         )
-    report = {"results": results, "failures": failures}
+    refreshed = 0
+    if args.output_dir is None:
+        refreshed = _refresh_publish_report(
+            args.metrics_dir, [result["solutionId"] for result in results]
+        )
+    report = {
+        "results": results,
+        "skipped": skipped,
+        "failures": failures,
+        "publishReportEntriesRefreshed": refreshed,
+    }
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(
-        f"[species-summaries] done: {len(results)} reconciled, {len(failures)} failed"
+        f"[species-summaries] done: {len(results)} reconciled, {len(skipped)} skipped, "
+        f"{len(failures)} failed; {refreshed} publish-report entries refreshed"
     )
     return 2 if failures else 0
 
