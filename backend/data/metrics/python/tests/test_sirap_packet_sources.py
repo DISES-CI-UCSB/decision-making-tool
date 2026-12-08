@@ -20,6 +20,7 @@ from sirap_packet import (
     read_summary,
     regional_species_accumulator,
     regional_species_richness,
+    summary_csv_species_cells,
 )
 from sparse.format import SparseMetadata, SpeciesMatrixEntry, encode_species_matrix
 from species_target_policy import SpeciesTargetPolicy
@@ -670,6 +671,188 @@ def test_packet_smsp_pct_of_national_divides_by_national_summary_csv_total(
     assert metrics.pct_denominator == 2
     assert metrics.pct_denominator_from_summary_csv
     assert metrics.pct_of_national == pytest.approx(50.0)
+
+
+def _two_species_packet(tmp_path, cells_by_name):
+    metadata = SparseMetadata(
+        width=2,
+        height=2,
+        x_origin=0,
+        y_origin=2,
+        x_scale=1,
+        y_scale=-1,
+        nodata=None,
+        crs="EPSG:32618",
+        count=1,
+        transform=(1, 0, 0, 0, -1, 2),
+    )
+    encoded = encode_species_matrix(
+        [
+            SpeciesMatrixEntry(
+                name=name,
+                iucn="LC",
+                csv_class="Mammalia",
+                cell_ids=np.array(cells, dtype=np.uint32),
+                metadata=metadata,
+            )
+            for name, cells in cells_by_name.items()
+        ]
+    )
+    matrix = tmp_path / "mammals.smsp.gz"
+    matrix.write_bytes(encoded)
+    lookup = tmp_path / "species.csv"
+    lookup.write_text(
+        "scientific_name,class,iucn_status,range_km2\n"
+        + "".join(f"{name},Mammalia,LC,4\n" for name in cells_by_name),
+        encoding="utf-8",
+    )
+    return {
+        "matrices": [
+            {
+                "taxonomicClass": "Mammalia",
+                "format": "smsp-v1",
+                "url": matrix.as_uri(),
+                "sha256": hashlib.sha256(encoded).hexdigest(),
+                "gridSha256": "a" * 64,
+            }
+        ],
+        "metadataLookup": {
+            "url": lookup.as_uri(),
+            "sha256": hashlib.sha256(lookup.read_bytes()).hexdigest(),
+        },
+        "nationalDenominator": {"nonFishCount": len(cells_by_name)},
+    }
+
+
+def _one_selected_cell_raster():
+    return raster_from_fixture(
+        {
+            "shape": [2, 2],
+            "pixel_area_km2": 1,
+            "selected": [[True, False], [False, False]],
+            "valid": [[True, False], [False, False]],
+        }
+    )
+
+
+def _primary_counts(tmp_path, binding, policy, summary_species_cells):
+    accumulator, _ = regional_species_accumulator(
+        binding,
+        _one_selected_cell_raster(),
+        "a" * 64,
+        {},
+        tmp_path / "cache",
+        force=False,
+        target_policy=policy,
+        coverage_species_filter=lambda _name: True,
+        summary_species_cells=summary_species_cells,
+    )
+    return accumulator.national
+
+
+_SCALAR_30 = SpeciesTargetPolicy("scalar", 30.0, {}, None)
+_DUAL = SpeciesTargetPolicy("dual_reference", None, {}, None)
+
+
+@pytest.mark.parametrize("policy", [_SCALAR_30, _DUAL], ids=["scalar", "dual_reference"])
+def test_packet_species_with_zero_summary_csv_range_leave_primary_scope_totals(
+    tmp_path, monkeypatch, policy
+):
+    """UCS-410: the SIRAP summary CSV is the source of truth for #2's totals.
+
+    The packet grid is the region's bounding rectangle, so a species can have
+    SMSP cells outside the planning area while the summary CSV lists it with
+    total_amount 0. It must not enter the primary (sirap) scope's #2 totals
+    (target or 17%/30% reference) as "not met".
+    """
+    monkeypatch.setattr("sirap_packet._SPECIES_CELL_CHUNK_SIZE", 1)
+    binding = _two_species_packet(
+        tmp_path,
+        {"Planning species": [0, 1], "Outside species": [3]},
+    )
+
+    def totals(cells):
+        national = _primary_counts(tmp_path, binding, policy, cells)
+        if policy.kind == "scalar":
+            return national.coverage_by_bucket["mammals"].total, national.all_present
+        return (
+            national.reference_coverage_by_threshold[17.0]["mammals"].total,
+            national.all_present,
+        )
+
+    assert totals(None) == (2, 1)
+    assert totals({"planning species": (2.0, 1.0), "outside species": (0.0, 0.0)}) == (1, 1)
+
+
+def test_packet_primary_scope_coverage_is_summary_csv_held_over_total(
+    tmp_path, monkeypatch
+):
+    """UCS-410: sirap-scope met / not met is the CSV's absolute_held / total_amount.
+
+    SMSP range on the bounding-rectangle grid is larger than the CSV's, so
+    held / SMSP range understates coverage. Here SMSP gives 1 of 4 cells (25%)
+    and the CSV 1 of 2 (50%): only the CSV meets 30%.
+    """
+    monkeypatch.setattr("sirap_packet._SPECIES_CELL_CHUNK_SIZE", 1)
+    binding = _two_species_packet(tmp_path, {"Planning species": [0, 1, 2, 3]})
+
+    smsp = _primary_counts(tmp_path, binding, _DUAL, None)
+    csv_rule = _primary_counts(tmp_path, binding, _DUAL, {"planning species": (2.0, 1.0)})
+
+    assert smsp.reference_coverage_by_threshold[17.0]["mammals"].met == 1
+    assert smsp.reference_coverage_by_threshold[30.0]["mammals"].met == 0
+    assert csv_rule.reference_coverage_by_threshold[17.0]["mammals"].met == 1
+    assert csv_rule.reference_coverage_by_threshold[30.0]["mammals"].met == 1
+    assert csv_rule.reference_coverage_by_threshold[30.0]["mammals"].total == 1
+    scalar = _primary_counts(tmp_path, binding, _SCALAR_30, {"planning species": (2.0, 1.0)})
+    assert scalar.coverage_by_bucket["mammals"].met == 1
+    assert scalar.all_present == 1
+
+
+@pytest.mark.parametrize(
+    ("cells_by_name", "summary_cells"),
+    [
+        ({"Planning species": [0, 1]}, {"planning species": (0.0, 0.0)}),
+        ({"Planning species": [0, 1]}, {"planning species": (2.0, 0.0)}),
+        ({"Planning species": [1, 2]}, {"planning species": (2.0, 1.0)}),
+    ],
+    ids=["csv-zero-range", "csv-not-held", "smsp-not-selected"],
+)
+def test_packet_presence_disagreeing_with_summary_csv_fails_closed(
+    tmp_path, monkeypatch, cells_by_name, summary_cells
+):
+    monkeypatch.setattr("sirap_packet._SPECIES_CELL_CHUNK_SIZE", 1)
+    binding = _two_species_packet(tmp_path, cells_by_name)
+    with pytest.raises(ValueError, match="on whether it is present"):
+        _primary_counts(tmp_path, binding, _SCALAR_30, summary_cells)
+
+
+def test_summary_csv_species_cells_reads_species_rows(tmp_path):
+    summary = tmp_path / "summary.csv"
+    summary.write_text(
+        "feature,met,total_amount,absolute_held,feature_type,class\n"
+        "Zero_species,NA,0,0,species,Mammalia\n"
+        "Ranged species,NA,12,3,species,Mammalia\n"
+        "paramos,TRUE,0,0,strategic ecosystem,NA\n",
+        encoding="utf-8",
+    )
+    assert summary_csv_species_cells(summary) == {
+        "zero species": (0.0, 0.0),
+        "ranged species": (12.0, 3.0),
+    }
+
+
+@pytest.mark.parametrize(
+    "row", ["Bad species,NA,NA,NA,species,Mammalia", "Bad species,NA,2,3,species,Mammalia"]
+)
+def test_summary_csv_species_cells_fails_closed_on_unusable_rows(tmp_path, row):
+    summary = tmp_path / "summary.csv"
+    summary.write_text(
+        "feature,met,total_amount,absolute_held,feature_type,class\n" + row + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        summary_csv_species_cells(summary)
 
 
 def test_reject_selected_equals_total_tautology_skips_small_inventories():

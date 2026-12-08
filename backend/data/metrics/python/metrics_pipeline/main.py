@@ -234,6 +234,7 @@ from sirap_packet import (
     download_pinned,
     read_summary,
     regional_species_accumulator,
+    summary_csv_species_cells,
 )
 from sparse.format import SparseFormatError
 from species_universe import load_pinned_species_universe
@@ -5197,6 +5198,13 @@ def _process_solution(
                 solution, cache_dir, force_download
             ),
             detail_sink=species_detail_sink,
+            summary_species_cells=summary_csv_species_cells(
+                download_pinned(
+                    solution["regionalInputPacket"]["authoritativeSummary"],
+                    cache_dir,
+                    force=force_download,
+                ).path
+            ),
         )
         solution["_sirapPacketSpeciesProvenance"] = species_provenance
         species_pool_sizes = species_accumulator.pool_sizes

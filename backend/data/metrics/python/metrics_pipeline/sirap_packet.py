@@ -156,6 +156,7 @@ def regional_species_accumulator(
     coverage_species_filter: Callable[[str], bool],
     detail_sink: SpeciesDetailSink | None = None,
     endemic_csv_path: Path = DEFAULT_ENDEMIC_CSV,
+    summary_species_cells: dict[str, tuple[float, float]] | None = None,
 ) -> tuple[SpeciesAccumulator, list[dict[str, str]]]:
     """Compute packet SMSP species metrics for the primary and nested scopes.
 
@@ -163,6 +164,21 @@ def regional_species_accumulator(
     weight as the species-range denominator, including cells the solution
     GeoTIFF stores as nodata. SIRAP exports often omit 0 (unselected PU), so
     clipping range to solution_data_valid_mask would make every species 100%.
+
+    ``summary_species_cells`` (from ``summary_csv_species_cells``) maps each
+    species of the solution's regional summary CSV to its
+    ``(total_amount, absolute_held)`` planning-unit cell counts. The summary
+    CSV is the source of truth for the primary (sirap) scope's species numbers
+    (UCS-410). The packet grid is the region's bounding rectangle, larger than
+    the CSV's planning area, so SMSP range (held / range for #2 and #3) and
+    the set of ranged species disagree with the CSV: SMSP range is 1.5-3x the
+    CSV's, and SMSP gives a range to species the CSV lists with 0. The primary
+    scope is therefore recorded from the CSV row: a species with
+    total_amount 0 enters no total, and coverage is absolute_held /
+    total_amount. SMSP selection must agree with the CSV on presence
+    (held > 0), or this fails closed. Nested scopes and species goals keep
+    SMSP: the CSV has no per-boundary breakdown. None keeps SMSP everywhere
+    (unit tests of the SMSP path only).
 
     Colombia-endemic flags (#27) come from ``endemic_csv_path``, the same
     responsibility CSV the national pipeline uses. The packet lookup is cached
@@ -292,6 +308,11 @@ def regional_species_accumulator(
                 pre_existing=pre_existing,
                 new_prioritizr=new_prioritizr,
                 boundary_indexes=boundary_indexes,
+                primary_scope_cells=(
+                    None
+                    if summary_species_cells is None
+                    else _summary_cells_for(summary_species_cells, normalized_name)
+                ),
             )
             accumulator.species_processed += 1
             accumulator.species_aligned += 1
@@ -354,6 +375,52 @@ def summary_csv_national_species_total(
     )
 
 
+def summary_csv_species_cells(summary_csv_path: Path) -> dict[str, tuple[float, float]]:
+    """``{normalized name: (total_amount, absolute_held)}`` for a SIRAP summary CSV's species rows.
+
+    Both are Mesa planning-unit cell counts in the solution's planning area. A
+    species row without numeric values fails closed: the CSV is the source of
+    truth for the sirap scope's species numbers (UCS-410).
+    """
+    cells: dict[str, tuple[float, float]] = {}
+    with summary_csv_path.open(newline="", encoding="utf-8-sig") as handle:
+        for row in csv.DictReader(handle):
+            if (row.get("feature_type") or "").strip().lower() != "species":
+                continue
+            name = normalize_species_name(row.get("feature") or "")
+            if not name:
+                continue
+            try:
+                total = float(row["total_amount"])
+                held = float(row["absolute_held"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Summary CSV species {row.get('feature')!r} has no numeric "
+                    "total_amount/absolute_held."
+                ) from exc
+            if name in cells:
+                raise ValueError(f"Summary CSV lists species {row.get('feature')!r} twice.")
+            if total < 0 or held < 0 or held > total:
+                raise ValueError(
+                    f"Summary CSV species {row.get('feature')!r} has held {held} "
+                    f"outside [0, total_amount {total}]."
+                )
+            cells[name] = (total, held)
+    return cells
+
+
+def _summary_cells_for(
+    summary_species_cells: dict[str, tuple[float, float]],
+    normalized_name: str,
+) -> tuple[float, float]:
+    """The CSV row's cells, or (0, 0) for a species the CSV omits.
+
+    A species the CSV omits is already left out by the coverage filter; it is
+    recorded with no range so it can't enter any primary-scope total either.
+    """
+    return summary_species_cells.get(normalized_name, (0.0, 0.0))
+
+
 def normalize_species_name(value: str) -> str:
     """Normalize only formatting differences; never infer taxonomic synonyms."""
     return re.sub(r"\s+", " ", value.replace("_", " ").strip().lower())
@@ -371,6 +438,7 @@ def _record_species_in_chunks(
     pre_existing: np.ndarray,
     new_prioritizr: np.ndarray,
     boundary_indexes: dict[str, AnyBoundaryIndex],
+    primary_scope_cells: tuple[float, float] | None = None,
 ) -> tuple[bool, bool]:
     national = np.zeros(4, dtype=np.float64)
     national_cells = np.zeros(4, dtype=np.int64)
@@ -463,15 +531,33 @@ def _record_species_in_chunks(
             ):
                 total += values
 
+    # Primary (sirap) scope from the summary CSV row (see
+    # regional_species_accumulator). record_species_national only uses the
+    # selected/total ratio and their signs for the scope counters, so CSV cell
+    # counts stand in for areas; the split areas only feed the detail sink,
+    # which is detached here.
+    if primary_scope_cells is None:
+        primary_selected, primary_total = national[1], national[0]
+        primary_pre_existing, primary_new = national[2], national[3]
+    else:
+        primary_total, primary_selected = primary_scope_cells
+        if (primary_selected > 0) != (national[1] > 0):
+            raise ValueError(
+                f"Regional species {species_name!r}: SMSP selected area "
+                f"{national[1]:g} m2 disagrees with the summary CSV's "
+                f"absolute_held {primary_selected:g} (total_amount "
+                f"{primary_total:g}) on whether it is present."
+            )
+        primary_pre_existing, primary_new = 0.0, None
     sink = accumulator.detail_sink
     accumulator.detail_sink = None
     try:
         accumulator.record_species_national(
             record,
-            national[1],
-            national[0],
-            pre_existing_range_area_m2=national[2],
-            new_prioritizr_range_area_m2=national[3],
+            primary_selected,
+            primary_total,
+            pre_existing_range_area_m2=primary_pre_existing,
+            new_prioritizr_range_area_m2=primary_new,
         )
         for level, (total, selected_area, pre_existing_area, new_area) in per_level.items():
             accumulator.record_species_sub_level(
