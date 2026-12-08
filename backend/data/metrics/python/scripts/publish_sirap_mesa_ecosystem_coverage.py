@@ -40,15 +40,27 @@ from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[4]
-RELEASE_ID = "sirap-2026-09-09-v7-endemic"
+DEFAULT_RELEASE_ID = "sirap-2026-09-09-v7-endemic"
 PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
 BLOB_API_HOST = "https://blob.vercel-storage.com"
 BLOB_TOKEN_ENV_VAR = "BLOB_READ_WRITE_TOKEN"
+# Rebound by configure_release(); the release id fixes every blob path below.
+RELEASE_ID = DEFAULT_RELEASE_ID
 MANIFEST_BLOB_PATH = f"releases/{RELEASE_ID}/manifest.json"
 MANIFEST_URL = f"{PUBLIC_BLOB_HOST}/{MANIFEST_BLOB_PATH}"
 COMPACT_BLOB_PREFIX = (
     f"releases/{RELEASE_ID}/mesa-ecosystem-coverage/compact/v1"
 )
+
+
+def configure_release(release_id: str) -> None:
+    """Point the manifest and shard blob paths at one SIRAP release."""
+
+    global RELEASE_ID, MANIFEST_BLOB_PATH, MANIFEST_URL, COMPACT_BLOB_PREFIX
+    RELEASE_ID = release_id
+    MANIFEST_BLOB_PATH = f"releases/{release_id}/manifest.json"
+    MANIFEST_URL = f"{PUBLIC_BLOB_HOST}/{MANIFEST_BLOB_PATH}"
+    COMPACT_BLOB_PREFIX = f"releases/{release_id}/mesa-ecosystem-coverage/compact/v1"
 DEFAULT_OUTPUT = REPO / "data/metrics/generated/local/sirap-mesa-ecosystem-coverage"
 COMPACT_SUFFIX = ".mesa-ecosystem-coverage.compact.json"
 GEOGRAPHY_LEVELS = (
@@ -146,11 +158,21 @@ def discover_shards(output_root: Path) -> list[CompactShard]:
     shards: list[CompactShard] = []
     if not publish.is_dir():
         return shards
+    mismatched: list[str] = []
     for path in sorted(publish.glob(f"*/*{COMPACT_SUFFIX}")):
         level = path.name.removesuffix(COMPACT_SUFFIX)
         if level not in GEOGRAPHY_LEVELS:
             continue
+        release_id = json.loads(path.read_text(encoding="utf-8")).get("releaseId")
+        if release_id != RELEASE_ID:
+            mismatched.append(f"{path.parent.name}/{level}={release_id!r}")
+            continue
         shards.append(CompactShard(solution_id=path.parent.name, level=level, local_path=path))
+    if mismatched:
+        raise SystemExit(
+            f"{len(mismatched)} local shard(s) are not stamped releaseId {RELEASE_ID!r}: "
+            + ", ".join(mismatched[:8])
+        )
     return shards
 
 
@@ -489,6 +511,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     mode.add_argument("--manifest", action="store_true", help="patch live SIRAP mesa URLs only")
     mode.add_argument("--all", action="store_true", help="upload then manifest")
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--release-id",
+        default=DEFAULT_RELEASE_ID,
+        help="SIRAP release whose manifest is patched and whose prefix receives the shards",
+    )
     parser.add_argument("--workers", type=int, default=MAX_WORKERS)
     parser.add_argument(
         "--no-skip-existing",
@@ -500,6 +527,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    configure_release(args.release_id)
     output_root = args.output_root if args.output_root.is_absolute() else REPO / args.output_root
     workers = max(1, min(int(args.workers), MAX_WORKERS))
     shards = discover_shards(output_root)
