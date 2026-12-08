@@ -16,6 +16,10 @@
     {
       "id": "FS-400",
       "name": "Deployment migration"
+    },
+    {
+      "id": "FS-600",
+      "name": "Analysis panels"
     }
   ],
   "features": [
@@ -107,6 +111,13 @@
       "id": "F-420",
       "featureSetId": "FS-400",
       "name": "Sign-in uses the target's own Firebase project",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
+      "id": "F-620",
+      "featureSetId": "FS-600",
+      "name": "Area species inventory",
       "lifecycle": "active",
       "lifecycleChange": null
     }
@@ -880,6 +891,25 @@
       "durationBudgetMs": 300000,
       "fast": false,
       "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-034.api.spec.ts"
+    },
+    {
+      "id": "FBT-054",
+      "name": "A Spanish-language user sees taxon groups in Spanish when filtering species in a drawn area.",
+      "methodology": "Signed out and in Spanish, the test draws a triangle on the map and opens that area's species list. What it checks: the group menu and every species row show Spanish group names. Choosing Aves leaves a shorter list, all Aves. Real: this copy of the app, the published scenario files and the live species service. Test-only: the local page is allowed to read the public files. Not checked: English, species counts, coverage figures, conservation status codes, regional scenarios, other screens or the deployed site.",
+      "category": "feature-behavior",
+      "owner": "F-620",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-224",
+      "rootCauseAnalysis": "Symptom: in Spanish, a drawn area's species list showed taxon groups in English, such as birds and mammals. Cause: the list printed the group ID from the data instead of its translated name. Other panels already translated it. If it returns: look for a new group in the data with no translation, or a screen that prints the ID directly.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 90000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-600-analysis-panels/F-620-area-species-inventory/behavior/FBT-054.live-local.spec.ts"
     }
   ]
 }
