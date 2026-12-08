@@ -22,7 +22,12 @@ from calculators.species import SpeciesDetailSink
 from local_io import CachedDownload, DownloadError, cached_download
 from raster_metrics import SolutionRaster
 from sparse.format import SparseFormatError, iter_species_matrix_chunks
-from species_data import SpeciesRecord, compute_pool_sizes, load_species_records
+from species_data import (
+    DEFAULT_ENDEMIC_CSV,
+    SpeciesRecord,
+    compute_pool_sizes,
+    load_species_records,
+)
 from species_target_policy import SpeciesTargetPolicy
 from species_taxonomy import class_bucket, normalize_class_name
 
@@ -150,6 +155,7 @@ def regional_species_accumulator(
     target_policy: SpeciesTargetPolicy,
     coverage_species_filter: Callable[[str], bool],
     detail_sink: SpeciesDetailSink | None = None,
+    endemic_csv_path: Path = DEFAULT_ENDEMIC_CSV,
 ) -> tuple[SpeciesAccumulator, list[dict[str, str]]]:
     """Compute packet SMSP species metrics for the primary and nested scopes.
 
@@ -157,14 +163,28 @@ def regional_species_accumulator(
     weight as the species-range denominator, including cells the solution
     GeoTIFF stores as nodata. SIRAP exports often omit 0 (unselected PU), so
     clipping range to solution_data_valid_mask would make every species 100%.
+
+    Colombia-endemic flags (#27) come from ``endemic_csv_path``, the same
+    responsibility CSV the national pipeline uses. The packet lookup is cached
+    under a hashed filename, so the sibling-file fallback in
+    ``load_species_records`` never finds it; a missing CSV therefore fails
+    closed instead of silently reporting zero endemic species.
     """
+    if not endemic_csv_path.is_file():
+        raise FileNotFoundError(
+            "SIRAP endemic species count requires the Colombia-endemic flag CSV; "
+            f"not found at {endemic_csv_path}."
+        )
     matrices = species_binding["matrices"]
     metadata_download = download_pinned(
         species_binding["metadataLookup"],
         cache_dir,
         force=force,
     )
-    national_records = load_species_records(metadata_download.path)
+    national_records = load_species_records(
+        metadata_download.path,
+        endemic_csv_path=endemic_csv_path,
+    )
     expected_denominator = species_binding["nationalDenominator"]["nonFishCount"]
     if len(national_records) != expected_denominator:
         raise ValueError(

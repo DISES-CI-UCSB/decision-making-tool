@@ -648,3 +648,133 @@ def test_packet_smsp_rejects_checksum_mismatch(tmp_path):
             tmp_path / "cache",
             force=False,
         )
+
+
+def _endemic_packet_inputs(tmp_path):
+    """One endemic mammal whose range covers both selected cells of a 2x2 packet grid."""
+    raster = raster_from_fixture(
+        {
+            "shape": [2, 2],
+            "pixel_area_km2": 1,
+            "selected": [[True, False], [False, True]],
+            "valid": [[True, False], [True, True]],
+        }
+    )
+    metadata = SparseMetadata(
+        width=2,
+        height=2,
+        x_origin=0,
+        y_origin=2,
+        x_scale=1,
+        y_scale=-1,
+        nodata=None,
+        crs="EPSG:32618",
+        count=1,
+        transform=(1, 0, 0, 0, -1, 2),
+    )
+    encoded = encode_species_matrix(
+        [
+            SpeciesMatrixEntry(
+                name="Endemic species",
+                iucn="LC",
+                csv_class="Mammalia",
+                cell_ids=np.array([0, 3], dtype=np.uint32),
+                metadata=metadata,
+            )
+        ]
+    )
+    matrix = tmp_path / "mammals.smsp.gz"
+    matrix.write_bytes(encoded)
+    lookup = tmp_path / "species.csv"
+    lookup.write_text(
+        "scientific_name,class,iucn_status,range_km2\n"
+        "Endemic species,Mammalia,LC,2\n",
+        encoding="utf-8",
+    )
+    endemic_csv = tmp_path / "endemic.csv"
+    endemic_csv.write_text(
+        "scientific_name,class,endemic\nEndemic species,Mammalia,1\n",
+        encoding="utf-8",
+    )
+    species_binding = {
+        "matrices": [
+            {
+                "taxonomicClass": "Mammalia",
+                "format": "smsp-v1",
+                "url": matrix.as_uri(),
+                "sha256": hashlib.sha256(encoded).hexdigest(),
+                "gridSha256": "a" * 64,
+            }
+        ],
+        "metadataLookup": {
+            "url": lookup.as_uri(),
+            "sha256": hashlib.sha256(lookup.read_bytes()).hexdigest(),
+        },
+        "nationalDenominator": {"nonFishCount": 1},
+    }
+    boundary_index = ExclusiveBoundaryIndex(
+        level="departments",
+        boundary_ids=("left", "right"),
+        boundary_names=("Left", "Right"),
+        boundary_provenance=(),
+        total_claims=4,
+        claimed_pixels=4,
+        overlap_pixels=0,
+        max_multiplicity=1,
+        estimated_bytes=16,
+        estimated_peak_build_bytes=16,
+        flat=np.array([0, 1, 0, 1], dtype=np.int32),
+    )
+    return raster, species_binding, boundary_index, endemic_csv
+
+
+def test_packet_smsp_counts_endemic_species_in_sirap_and_nested_scopes(tmp_path):
+    """#27 for SIRAP used to be 0 everywhere: the packet lookup was loaded without
+    the Colombia-endemic flag CSV (found by the sirap-2026-12-08-v8 rebuild)."""
+    raster, species_binding, boundary_index, endemic_csv = _endemic_packet_inputs(tmp_path)
+
+    accumulator, _ = regional_species_accumulator(
+        species_binding,
+        raster,
+        "a" * 64,
+        {"departments": boundary_index},
+        tmp_path / "cache",
+        force=False,
+        target_policy=SpeciesTargetPolicy("scalar", 50.0, {}, None),
+        coverage_species_filter=lambda _name: True,
+        endemic_csv_path=endemic_csv,
+    )
+
+    assert accumulator.national.endemic_present == 1
+    # Cell 0 is in "left" and cell 3 in "right"; both are selected.
+    assert accumulator.sub["departments"][0].endemic_present == 1
+    assert accumulator.sub["departments"][1].endemic_present == 1
+
+
+def test_packet_smsp_fails_closed_without_endemic_flag_csv(tmp_path):
+    raster, species_binding, boundary_index, _ = _endemic_packet_inputs(tmp_path)
+
+    with pytest.raises(FileNotFoundError, match="endemic"):
+        regional_species_accumulator(
+            species_binding,
+            raster,
+            "a" * 64,
+            {"departments": boundary_index},
+            tmp_path / "cache",
+            force=False,
+            target_policy=SpeciesTargetPolicy("scalar", 50.0, {}, None),
+            coverage_species_filter=lambda _name: True,
+            endemic_csv_path=tmp_path / "missing-endemic.csv",
+        )
+
+
+def test_packet_smsp_default_endemic_csv_is_the_national_responsibility_csv():
+    import inspect
+
+    from species_data import DEFAULT_ENDEMIC_CSV
+
+    default = inspect.signature(regional_species_accumulator).parameters[
+        "endemic_csv_path"
+    ].default
+    assert default == DEFAULT_ENDEMIC_CSV
+    assert default.is_file()
