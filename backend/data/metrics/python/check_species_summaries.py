@@ -11,6 +11,16 @@ Exits 1 if any document fails, 0 otherwise. See
 ``metrics_pipeline/species_summary_checks.py`` for the exact checks. This
 complements ``verify_artifacts.py`` (which proves step 3 ran and the published
 files match local ones): it proves the values step 3 wrote make sense.
+
+Release gate (UCS-410): pass ``--solution-manifest`` (the manifest step 3
+reconciled with) to also check every land document against its own summary
+CSV. The national species total of #2 must equal the CSV's species minus rows
+with total range 0 km2, and #28 must divide by that same total in every scope,
+never by the species catalog count (8,300). See
+``metrics_pipeline/species_summary_csv_gate.py``. A release run must pass it:
+
+    python check_species_summaries.py <output-dir>/cache
+        --solution-manifest <manifest.json> --report species-check.json
 """
 
 from __future__ import annotations
@@ -25,6 +35,7 @@ sys.path.insert(0, str(PIPELINE_DIR))
 
 from console_encoding import use_utf8_console_streams  # noqa: E402
 from species_summary_checks import check_paths  # noqa: E402
+from local_io import DEFAULT_CACHE_DIR  # noqa: E402
 
 _MAX_ISSUES_PRINTED_PER_DOCUMENT = 10
 
@@ -33,9 +44,50 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", nargs="+", type=Path, help="Metrics files or directories.")
     parser.add_argument("--report", type=Path, default=None, help="Write a JSON report here.")
+    parser.add_argument(
+        "--solution-manifest",
+        type=Path,
+        default=None,
+        help=(
+            "Runtime manifest / solution catalog JSON with a 'solutions' array "
+            "carrying each solution's metadataUrl (the one step 3 reconciled "
+            "with). Turns on the summary-CSV release gate."
+        ),
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help=f"Download cache holding the summary CSVs (default: {DEFAULT_CACHE_DIR}).",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Force re-download of summary CSVs even if cached.",
+    )
     args = parser.parse_args(argv)
 
-    results = check_paths(args.paths)
+    if args.solution_manifest is None:
+        results = check_paths(args.paths)
+        print(
+            "[species-check] summary-CSV gate NOT run (no --solution-manifest): species "
+            "totals were not compared with the summary CSVs; this is not a release check"
+        )
+    else:
+        # Imported only for a gate run: it pulls in the summary-CSV readers.
+        from species_summary_csv_gate import (
+            check_paths_with_summary_csvs,
+            load_solution_entries,
+        )
+
+        try:
+            entries = load_solution_entries(args.solution_manifest)
+        except (OSError, ValueError) as exc:
+            print(f"[species-check] ERROR: {exc}", file=sys.stderr)
+            return 1
+        results = check_paths_with_summary_csvs(
+            args.paths, entries, args.cache_dir, args.no_cache
+        )
     checked = [r for r in results if r.skipped is None]
     failed = [r for r in checked if not r.ok]
     skipped = [r for r in results if r.skipped is not None]
@@ -63,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(
                 {
                     "format": "species-summary-check-report-v1",
+                    "summaryCsvGate": args.solution_manifest is not None,
                     "checked": len(checked),
                     "failed": len(failed),
                     "skipped": len(skipped),
