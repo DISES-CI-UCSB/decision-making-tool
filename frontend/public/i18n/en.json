@@ -87,7 +87,8 @@
     "regionalCorporationsTitle": "Regional autonomous corporations",
     "regionalCorporationsDescription": "Regional environmental authorities that can participate in the broader conservation planning collaboration.",
     "acknowledgementsTitle": "Acknowledgements",
-    "acknowledgementsDescription": "This tool was adapted from concepts originally developed for the Where to Work tool by the Nature Conservancy of Canada and Carleton University. The first iteration of this tool was developed by the UNDP Global Programme on Nature for Development, and with financial support from the Bezos Earth Fund. The most recent iteration has been developed by the ECOPLAN team, with financial support from NSF, UCSB, and CI. Data and modeling methods were developed by the Mesa Nacional de Prioridades de Conservación and other institutions and organizations listed above, and implemented by the ECOPLAN team."
+    "acknowledgementsDescription": "This tool was adapted from concepts originally developed for the Where to Work tool by the Nature Conservancy of Canada and Carleton University. The first iteration of this tool was developed by the UNDP Global Programme on Nature for Development, and with financial support from the Bezos Earth Fund. The most recent iteration has been developed by the ECOPLAN team, with financial support from NSF, UCSB, and CI. Data and modeling methods were developed by the Mesa Nacional de Prioridades de Conservación and other institutions and organizations listed above, and implemented by the ECOPLAN team.",
+    "acknowledgementsSpeciesModels": "We acknowledge support for the development of the species distribution models from the National Geographic Society through the “AI for Earth Innovation Grant” program (Grant NGS-86896T-21) and NASA (Grants 80NSSC18K0406 and 80NSSC21K1351)."
   },
   "guide": {
     "kicker": "User guide",

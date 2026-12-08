@@ -16,6 +16,10 @@
     {
       "id": "FS-400",
       "name": "Deployment migration"
+    },
+    {
+      "id": "FS-700",
+      "name": "Project information"
     }
   ],
   "features": [
@@ -107,6 +111,13 @@
       "id": "F-420",
       "featureSetId": "FS-400",
       "name": "Sign-in uses the target's own Firebase project",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
+      "id": "F-710",
+      "featureSetId": "FS-700",
+      "name": "About page acknowledgements",
       "lifecycle": "active",
       "lifecycleChange": null
     }
@@ -880,6 +891,25 @@
       "durationBudgetMs": 300000,
       "fast": false,
       "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-034.api.spec.ts"
+    },
+    {
+      "id": "FBT-055",
+      "name": "A visitor to the About page sees the species-model funding acknowledgement in their chosen language.",
+      "methodology": "Opens the About page with no sign-in and checks that the full English acknowledgement shows, without the Spanish one. Then clicks ES in the header and checks the reverse. Real: this checkout's app served locally, its translation files, and desktop Chromium. Stood in for: outside services such as file storage and the basemap get empty replies. Not checked: layout, phone screens, translation quality, the older acknowledgement paragraph, or the deployed site.",
+      "category": "feature-behavior",
+      "owner": "F-710",
+      "additionalFeatureAssociations": [],
+      "scope": "integration",
+      "environment": "browser",
+      "browserMode": "deterministic",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 15000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-700-project-information/F-710-about-page-acknowledgements/behavior/FBT-055.deterministic.spec.ts"
     }
   ]
 }
