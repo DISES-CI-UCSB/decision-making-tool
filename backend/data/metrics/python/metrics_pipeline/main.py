@@ -185,6 +185,7 @@ from metrics_contract import (
     build_metrics_provenance,
     build_scope_state,
     generation_config,
+    partial_species_exception,
     provenance_issues,
     regular_artifact_completeness_issues,
 )
@@ -1555,7 +1556,8 @@ def _required_input_metric_issues(
                         )
                     else (
                         "partial"
-                        if species_exception_binding is not None
+                        if partial_species_exception(species_exception_binding)
+                        is not None
                         and is_species_metric_kind(definition.kind)
                         else "ready"
                     )
@@ -4295,6 +4297,7 @@ def render_national_species_metric(
 
     policy = species_target_policy or SpeciesTargetPolicy("scalar", None, {}, None)
     metric = _compute_species_metric(definition, species_metrics, policy)
+    species_exception_binding = partial_species_exception(species_exception_binding)
     if species_exception_binding is not None and (
         (
             metric.get("status") == "ready"

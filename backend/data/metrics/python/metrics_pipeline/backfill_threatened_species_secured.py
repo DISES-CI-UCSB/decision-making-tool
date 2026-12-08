@@ -54,7 +54,11 @@ from cli_utils import find_repo_root
 from compact_metrics import COMPACT_CACHE_SUFFIX
 from metric_definitions import computable_metrics, species_metric_ids
 from metric_output import empty_boundary, metric_value, not_applicable
-from metrics_contract import PROVENANCE_KEY, regular_artifact_completeness_issues
+from metrics_contract import (
+    PROVENANCE_KEY,
+    partial_species_exception,
+    regular_artifact_completeness_issues,
+)
 from solution_catalog import load_solution_catalog
 from species_data import DEFAULT_ENDEMIC_CSV, SpeciesRecord, load_endemic_flags
 from species_goals import (
@@ -454,6 +458,7 @@ def _apply_exception(
     row: dict[str, Any],
     exception_binding: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
+    exception_binding = partial_species_exception(exception_binding)
     if exception_binding is None or row.get("status") not in {"ready", "partial"}:
         return row
     updated = dict(row)

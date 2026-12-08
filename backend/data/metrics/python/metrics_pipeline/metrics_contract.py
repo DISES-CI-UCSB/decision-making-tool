@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from boundaries.boundary_loader import (
@@ -28,6 +28,22 @@ from species_solution_batch import resolve_species_execution
 # Bump this when output schema or calculation semantics change without a
 # corresponding MetricDefinition change. The catalog itself is hashed below.
 METRICS_SCHEMA_VERSION = 4
+
+
+def partial_species_exception(
+    binding: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """The exception binding that makes species rows ``partial``, if any.
+
+    A signed exception contract is bound to every release, but it only makes
+    species values partial when it actually excludes species. A zero-exclusion
+    contract (every catalog species has data) leaves rows ``ready``; marking
+    them partial made the app caveat "8300 of 8300 species" (UCS-410).
+    """
+
+    if binding is None or not binding.get("excluded"):
+        return None
+    return binding
 CATALOG_SIGNATURE_VERSION = "metrics-catalog-v4"
 PROVENANCE_KEY = "metricsProvenance"
 # Top-level metricsProvenance keys for the species calculator contract.
@@ -1136,7 +1152,7 @@ def regular_artifact_completeness_issues(
                 elif skip_species and is_species_metric_kind(definition.kind):
                     expected_status = None
                 elif dual_reference_metric or (
-                    species_exception_binding is not None
+                    partial_species_exception(species_exception_binding) is not None
                     and is_species_metric_kind(definition.kind)
                 ):
                     expected_status = "partial"
@@ -1169,7 +1185,7 @@ def regular_artifact_completeness_issues(
                     )
                 if status == "partial" and (
                     metric.get("details", {}).get("speciesException")
-                    != species_exception_binding
+                    != partial_species_exception(species_exception_binding)
                 ):
                     issues.append(
                         f"{level}/{scope_id}/{definition.metric_id} has invalid "
