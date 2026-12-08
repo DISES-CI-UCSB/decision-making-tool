@@ -16,6 +16,10 @@
     {
       "id": "FS-400",
       "name": "Deployment migration"
+    },
+    {
+      "id": "FS-500",
+      "name": "Map layers and area of interest"
     }
   ],
   "features": [
@@ -107,6 +111,13 @@
       "id": "F-420",
       "featureSetId": "FS-400",
       "name": "Sign-in uses the target's own Firebase project",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
+      "id": "F-530",
+      "featureSetId": "FS-500",
+      "name": "Map layer explanations",
       "lifecycle": "active",
       "lifecycleChange": null
     }
@@ -880,6 +891,25 @@
       "durationBudgetMs": 300000,
       "fast": false,
       "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-034.api.spec.ts"
+    },
+    {
+      "id": "FBT-053",
+      "name": "A Spanish-language user sees the approved description in the ecosystem layer help.",
+      "methodology": "The test opens this branch's copy of the app in a real browser, without signing in. It chooses Spanish, loads a scenario, and opens the help for the layer \"Ecosistemas (Familia de bioma)\". The pop-up must be fully on screen, uncovered, and match the wording approved in UCS-223 word for word. Real: the app, the published data files and the clicks. Test-only: the public data bucket normally refuses a locally run app, so the test adds the missing permission header to those real files. Not checked: translation quality, the English text, other help pop-ups, map drawing, signed-in users or the deployed site.",
+      "category": "feature-behavior",
+      "owner": "F-530",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 45000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-500-map-layers-and-area-of-interest/F-530-map-layer-explanations/behavior/FBT-053.live-local.spec.ts"
     }
   ]
 }
