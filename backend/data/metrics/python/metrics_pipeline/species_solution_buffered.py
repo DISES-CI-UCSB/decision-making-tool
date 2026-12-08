@@ -370,7 +370,9 @@ def _update_scope_batch(
         where=positive_total,
     ) * 100.0
     target_applicable = np.isfinite(targets)[:, None] & counted_rows
-    coverage_applicable = target_applicable & (True if national else positive_total)
+    # Species with no modelled range (0 km2) never enter a species total,
+    # nationally or per boundary (UCS-410), as in SpeciesAccumulator.
+    coverage_applicable = target_applicable & positive_total
     target_met = coverage_applicable & positive_total & (ratio >= targets[:, None])
 
     _add_scope_values(scopes, "all_present", present.sum(axis=0))
@@ -408,9 +410,7 @@ def _update_scope_batch(
             reference_threshold=None,
         )
         if dual_reference:
-            reference_applicable = in_bucket[:, None] & counted_rows & (
-                True if national else positive_total
-            )
+            reference_applicable = in_bucket[:, None] & counted_rows & positive_total
             for threshold in (17.0, 30.0):
                 reference_met = reference_applicable & (ratio >= threshold)
                 _add_coverage_values(

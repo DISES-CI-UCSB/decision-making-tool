@@ -8,9 +8,12 @@ import pytest
 from species_universe import (
     SpeciesUniverseError,
     build_species_universe,
+    build_zero_range_species,
     load_pinned_species_universe,
+    load_pinned_zero_range_species,
     load_species_universe,
     render_species_universe,
+    universe_zero_range_names,
 )
 
 _HEADER = "feature,met,relative_held,absolute_held_km2,feature_type,class"
@@ -81,3 +84,58 @@ def test_the_release_contract_pins_the_8129_species_the_summary_csvs_list():
 
     assert len(universe.included_names) == 8129
     assert universe.contradictory_names == frozenset()
+
+
+_RANGE_HEADER = "feature,met,absolute_held_km2,total_amount,feature_type,class"
+
+
+def _ranged_universe(tmp_path: Path) -> tuple[dict, dict[str, Path]]:
+    sources = {}
+    for name, rows in (
+        ("national.csv", [
+            "Ara macao,TRUE,9,30,species,Aves",
+            "No range,FALSE,0,0,species,Aves",
+            "Regional gap,FALSE,0,50,species,Aves",
+            "Unknown range,FALSE,0,NA,species,Aves",
+        ]),
+        ("sirap.csv", [
+            "No range,FALSE,0,0,species,Aves",
+            "Regional gap,FALSE,0,0,species,Aves",
+            "Unknown range,FALSE,0,0,species,Aves",
+        ]),
+    ):
+        path = tmp_path / name
+        path.write_text("\n".join([_RANGE_HEADER, *rows]) + "\n", encoding="utf-8")
+        sources[name] = path
+    universe = build_species_universe(list(sources.items()))
+    return universe, sources
+
+
+def test_zero_range_species_have_no_range_in_any_universe_source(tmp_path):
+    universe, sources = _ranged_universe(tmp_path)
+    # A regional 0 does not make a species zero-range; NA is not 0.
+    assert universe_zero_range_names(universe, sources) == {"no range"}
+    document = build_zero_range_species(universe, "u" * 64, sources)
+    assert document["speciesCount"] == 1
+    assert document["species"] == [{"scientificName": "No range", "class": "Aves"}]
+
+
+def test_zero_range_build_rejects_an_altered_source(tmp_path):
+    universe, sources = _ranged_universe(tmp_path)
+    sources["sirap.csv"].write_text(_RANGE_HEADER + "\nNo range,FALSE,0,4,species,Aves\n", encoding="utf-8")
+    with pytest.raises(SpeciesUniverseError, match="the universe pins"):
+        universe_zero_range_names(universe, sources)
+
+
+def test_the_release_contract_pins_the_6_zero_range_universe_species():
+    load_pinned_zero_range_species.cache_clear()
+    names = load_pinned_zero_range_species()
+    assert names == {
+        "hemiphractus fasciatus",
+        "megaceryle alcyon",
+        "nymphargus siren",
+        "pristimantis malkini",
+        "pristimantis martiae",
+        "pteronotus davyi",
+    }
+    assert len(load_pinned_species_universe().included_names) - len(names) == 8123

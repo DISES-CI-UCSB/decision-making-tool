@@ -1070,3 +1070,32 @@ def test_sirap_land_use_of_aoi_fails_closed_on_mixed_or_remapped_coberturas():
     del missing["coberturas_water_bodies"]
     with pytest.raises(SourcePinError, match="no binding"):
         packet_coberturas_source(missing)
+
+
+def test_sirap_national_species_total_drops_the_pinned_zero_range_species():
+    """UCS-410: SIRAP #28 divides by 8,123, like national solutions.
+
+    The national lookup gives Megaceryle alcyon a range, but every summary
+    CSV lists it with 0 km2, so the pinned zero-range list takes it out.
+    """
+    from sirap_packet import summary_csv_national_species_total
+    from species_data import SpeciesRecord
+    from species_universe import load_pinned_zero_range_species
+
+    def record(name: str, range_km2: float) -> SpeciesRecord:
+        return SpeciesRecord(
+            scientific_name=name,
+            csv_class="Aves",
+            iucn_status="LC",
+            range_km2=range_km2,
+            bucket="birds",
+            threatened=False,
+        )
+
+    records = [record("Ara macao", 10.0), record("Megaceryle alcyon", 3.0), record("No range", 0.0)]
+    pinned = load_pinned_zero_range_species()
+    assert len(pinned) == 6 and "megaceryle alcyon" in pinned
+    assert summary_csv_national_species_total(records, lambda _name: True) == 1
+    assert summary_csv_national_species_total(
+        records, lambda _name: True, zero_range_species=frozenset()
+    ) == 2

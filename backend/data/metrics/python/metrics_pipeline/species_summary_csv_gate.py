@@ -38,9 +38,19 @@ SIRAP (regional) solutions: the packet summary CSV's ``total_amount`` is the
 regional range, and a SIRAP document's "national" scope is the SIRAP region.
 #28 still divides by Colombia's species (``sirap_packet.
 summary_csv_national_species_total``): the CSV's species, less met-with-zero-
-held rows, that have a modelled national range in the pinned species lookup.
+held rows, that have a modelled national range in the pinned species lookup
+and are not zero-range universe species (8,123, never 8,129).
 The gate checks #28 and the catalog-count rule against that total and does
 not compare #2's regional totals with it.
+
+Species matrices: every summary-CSV species with a nonzero total range must
+have a Calculator A sparse matrix, i.e. an ``available`` row in the
+species-goals catalog step 4 reads (``--species-goals-root``). Otherwise the
+pipeline cannot see the species and every total silently comes out short, so
+the gate names the solution and the missing species. Ecosystem-only solutions
+check the universe species that have a range in some source CSV. SIRAP
+packets carry their own regional matrices and are not checked against the
+national catalog.
 
 Every failure is reported per solution; anything the gate cannot read (no
 manifest entry, no summary CSV, a checksum mismatch) fails closed.
@@ -82,7 +92,12 @@ from species_summary_checks import (
     discover_metric_documents,
 )
 from species_taxonomy import class_bucket
-from species_universe import SPECIES_UNIVERSE_FORMAT
+from species_universe import (
+    SPECIES_UNIVERSE_FORMAT,
+    SpeciesUniverseError,
+    load_pinned_zero_range_species,
+    universe_zero_range_names,
+)
 from summary_metadata import resolve_summary_csv_url
 from summary_species_coverage import is_met_with_zero_held, normalize_species_name
 
@@ -110,6 +125,9 @@ class SummaryCsvSpeciesTotal:
     # #2's totals there are regional and are not compared with ``total``.
     national_scope_is_country: bool = True
     excluded_reason: str = "with total range 0 km2"
+    # Species with a nonzero range that the solution counts (CSV rows, or the
+    # universe for ecosystem-only solutions); None when not checked (SIRAP).
+    ranged_species: frozenset[str] | None = None
 
     @property
     def total(self) -> int:
@@ -160,6 +178,42 @@ def read_summary_csv_species(
     return frozenset(listed), frozenset(excluded)
 
 
+def _ranged_csv_species(path: Path) -> frozenset[str]:
+    """Species rows whose ``total_amount`` parses to a number above 0."""
+
+    ranged: set[str] = set()
+    for name, row in _species_rows(path):
+        text = str(row.get("total_amount") or "").strip()
+        try:
+            if text and text.upper() != "NA" and float(text) > 0:
+                ranged.add(name)
+        except ValueError:
+            continue
+    return frozenset(ranged)
+
+
+def load_matrix_species(species_goals_root: Path) -> frozenset[str]:
+    """Normalized names of the species with a Calculator A sparse matrix.
+
+    The ``available`` rows of the species-goals catalog step 4 reconciles from.
+    """
+
+    from species_goals import catalog_path, validate_catalog
+
+    path = catalog_path(species_goals_root)
+    if not path.is_file():
+        raise SummaryCsvGateError(f"species-goals catalog is missing: {path}")
+    catalog = validate_catalog(json.loads(path.read_text(encoding="utf-8")))
+    layout = list(catalog["rowLayout"])
+    name_index = layout.index("scientificName")
+    availability_index = layout.index("availability")
+    return frozenset(
+        normalize_species_name(str(row[name_index]))
+        for row in catalog["rows"]
+        if row[availability_index] == "available"
+    )
+
+
 def national_range_species(pinned_metadata_path: Path | None = None) -> frozenset[str]:
     """Species with a modelled national range (range_km2 > 0) in the pinned lookup."""
 
@@ -185,13 +239,22 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@dataclass(frozen=True)
+class UniverseRanges:
+    names: frozenset[str]  # every pinned species-universe species
+    zero_range: frozenset[str]  # no range in any of the universe's source CSVs
+    source: str
+
+
 @lru_cache(maxsize=4)
-def universe_species_total(cache_dir: Path, force_download: bool = False) -> SummaryCsvSpeciesTotal:
-    """The pinned species universe's total, less species with no range anywhere.
+def universe_ranges(cache_dir: Path, force_download: bool = False) -> UniverseRanges:
+    """The pinned species universe and its zero-range species, from its sources.
 
     Reads the universe pinned in the release contract (checking its SHA-256)
     and each of its source summary CSVs (checking each source's SHA-256), so
     the zero-range status comes from the same CSVs the universe was built from.
+    The pipeline's own pinned zero-range list (``speciesZeroRange``, used by
+    the SIRAP path) must name exactly these species, or the gate fails closed.
     """
 
     config_path = _find_release_config()
@@ -206,35 +269,43 @@ def universe_species_total(cache_dir: Path, force_download: bool = False) -> Sum
     document = json.loads(universe_path.read_text(encoding="utf-8"))
     if document.get("format") != SPECIES_UNIVERSE_FORMAT:
         raise SummaryCsvGateError(f"{universe_path} is not {SPECIES_UNIVERSE_FORMAT}")
-    names = {normalize_species_name(entry["scientificName"]) for entry in document["species"]}
     sources = document.get("sources") or []
     if not sources:
         raise SummaryCsvGateError(f"{universe_path} lists no source summary CSVs")
-
-    has_range: set[str] = set()
-    seen: set[str] = set()
-    for source in sources:
-        download = cached_download(source["source"], cache_dir, force=force_download)
-        if download.sha256 != source["sha256"]:
-            raise SummaryCsvGateError(
-                f"species-universe source {source['source']} has SHA-256 "
-                f"{download.sha256}; the universe pins {source['sha256']}"
-            )
-        for name, row in _species_rows(download.path):
-            seen.add(name)
-            if not has_zero_range(row):
-                has_range.add(name)
-    unlisted = names - seen
-    if unlisted:
+    source_paths = {
+        source["source"]: cached_download(source["source"], cache_dir, force=force_download).path
+        for source in sources
+    }
+    try:
+        zero_range = universe_zero_range_names(document, source_paths)
+        pinned = load_pinned_zero_range_species()
+    except SpeciesUniverseError as exc:
+        raise SummaryCsvGateError(str(exc)) from exc
+    if pinned != zero_range:
         raise SummaryCsvGateError(
-            f"{len(unlisted)} species-universe species appear in none of its source "
-            f"summary CSVs (e.g. {sorted(unlisted)[0]!r})"
+            "the pinned zero-range species list (speciesZeroRange) names "
+            f"{sorted(pinned ^ zero_range)[:5]} differently from the universe's source "
+            "CSVs; rebuild it with species_universe.py --zero-range-of-pinned-universe"
         )
-    return SummaryCsvSpeciesTotal(
+    return UniverseRanges(
+        names=frozenset(
+            normalize_species_name(entry["scientificName"]) for entry in document["species"]
+        ),
+        zero_range=zero_range,
         source=f"{universe_path.name}, {len(sources)} source CSVs",
-        listed=len(names),
-        excluded=len(names - has_range),
+    )
+
+
+def universe_species_total(cache_dir: Path, force_download: bool = False) -> SummaryCsvSpeciesTotal:
+    """The pinned species universe's total, less species with no range anywhere."""
+
+    ranges = universe_ranges(cache_dir, force_download)
+    return SummaryCsvSpeciesTotal(
+        source=ranges.source,
+        listed=len(ranges.names),
+        excluded=len(ranges.names & ranges.zero_range),
         from_species_universe=True,
+        ranged_species=ranges.names - ranges.zero_range,
     )
 
 
@@ -285,6 +356,7 @@ def solution_species_total(
     universe_total: Callable[[], SummaryCsvSpeciesTotal] | None = None,
     national_range: Callable[[], frozenset[str]] | None = None,
     universe_names: Callable[[], frozenset[str]] | None = None,
+    zero_range: Callable[[], frozenset[str]] | None = None,
 ) -> SummaryCsvSpeciesTotal:
     csv_url, path = resolve_summary_csv(solution_id, solution_entry, cache_dir, force_download)
     if is_sirap_solution({**(solution_entry or {}), "id": solution_id}):
@@ -294,24 +366,34 @@ def solution_species_total(
             listed, excluded = (universe_names or _universe_names)(), frozenset()
             source = "pinned species universe"
         ranged = (national_range or national_range_species)()
+        no_range = (
+            zero_range() if zero_range is not None
+            else universe_ranges(cache_dir, force_download).zero_range
+        )
         counted = listed - excluded
         return SummaryCsvSpeciesTotal(
             source=source,
             listed=len(listed),
-            excluded=len(excluded | (counted - ranged)),
+            excluded=len(excluded | (counted - ranged) | (counted & no_range)),
             national_scope_is_country=False,
             excluded_reason=(
-                "met with 0 held or with no modelled national range in the pinned species lookup"
+                "met with 0 held, with no modelled national range in the pinned "
+                "species lookup, or with 0 km2 range in every summary CSV"
             ),
         )
     listed, excluded = read_summary_csv_species(path)
-    if not listed:
-        # No species rows: the solution does not target species and the
-        # pipeline counts the pinned species universe instead (UCS-205).
-        if universe_total is None:
-            return universe_species_total(cache_dir, force_download)
-        return universe_total()
-    return SummaryCsvSpeciesTotal(source=csv_url, listed=len(listed), excluded=len(excluded))
+    if listed:
+        return SummaryCsvSpeciesTotal(
+            source=csv_url,
+            listed=len(listed),
+            excluded=len(excluded),
+            ranged_species=_ranged_csv_species(path),
+        )
+    # No species rows: the solution does not target species and the pipeline
+    # counts the pinned species universe instead (UCS-205).
+    if universe_total is None:
+        return universe_species_total(cache_dir, force_download)
+    return universe_total()
 
 
 def _numeric(value: Any) -> float | None:
@@ -485,6 +567,24 @@ def _check_no_catalog_group_totals(
             )
 
 
+def missing_matrix_issue(
+    expected: SummaryCsvSpeciesTotal, matrix_species: frozenset[str]
+) -> str | None:
+    """A CSV species with a nonzero range but no sparse matrix, or None."""
+
+    if expected.ranged_species is None:
+        return None
+    missing = sorted(expected.ranged_species - matrix_species)
+    if not missing:
+        return None
+    shown = ", ".join(missing[:10]) + (f" (+{len(missing) - 10:,} more)" if len(missing) > 10 else "")
+    return (
+        f"{len(missing):,} species with a nonzero range in {expected.source} have no "
+        f"species matrix in the pinned inputs (species-goals catalog), so every "
+        f"species total would come out short: {shown}"
+    )
+
+
 def check_document_against_summary_csv(
     document: Mapping[str, Any],
     expected: SummaryCsvSpeciesTotal,
@@ -527,6 +627,8 @@ def check_paths_with_summary_csvs(
     solution_entries: Mapping[str, Mapping[str, Any]],
     cache_dir: Path,
     force_download: bool = False,
+    *,
+    matrix_species: frozenset[str],
 ) -> list[DocumentCheck]:
     """``species_summary_checks.check_paths`` plus the summary-CSV gate.
 
@@ -564,6 +666,9 @@ def check_paths_with_summary_csvs(
                     cache_dir,
                     force_download,
                 )
+                missing = missing_matrix_issue(expected, matrix_species)
+                if missing is not None:
+                    result.issues.append(f"summary-CSV gate: {missing}")
                 result.issues.extend(
                     f"summary-CSV gate: {issue}"
                     for issue in check_document_against_summary_csv(verbose, expected)

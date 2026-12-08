@@ -20,7 +20,11 @@ never by the species catalog count (8,300). See
 ``metrics_pipeline/species_summary_csv_gate.py``. A release run must pass it:
 
     python check_species_summaries.py <output-dir>/cache
-        --solution-manifest <manifest.json> --report species-check.json
+        --solution-manifest <manifest.json> --species-goals-root <calc-a-root>
+        --report species-check.json
+
+It also fails a solution whose summary CSV lists a species with a nonzero
+range that has no species matrix in the species-goals catalog.
 """
 
 from __future__ import annotations
@@ -55,6 +59,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--species-goals-root",
+        type=Path,
+        default=None,
+        help=(
+            "Calculator A --output-root (as for reconcile_species_summaries.py). "
+            "Required with --solution-manifest: every summary-CSV species with a "
+            "nonzero range must have a species matrix in its catalog."
+        ),
+    )
+    parser.add_argument(
         "--cache-dir",
         type=Path,
         default=DEFAULT_CACHE_DIR,
@@ -77,16 +91,26 @@ def main(argv: list[str] | None = None) -> int:
         # Imported only for a gate run: it pulls in the summary-CSV readers.
         from species_summary_csv_gate import (
             check_paths_with_summary_csvs,
+            load_matrix_species,
             load_solution_entries,
         )
 
+        if args.species_goals_root is None:
+            print(
+                "[species-check] ERROR: --solution-manifest needs --species-goals-root "
+                "to check that every summary-CSV species has a species matrix",
+                file=sys.stderr,
+            )
+            return 1
         try:
             entries = load_solution_entries(args.solution_manifest)
-        except (OSError, ValueError) as exc:
+            matrix_species = load_matrix_species(args.species_goals_root)
+        except (OSError, ValueError, RuntimeError) as exc:
             print(f"[species-check] ERROR: {exc}", file=sys.stderr)
             return 1
         results = check_paths_with_summary_csvs(
-            args.paths, entries, args.cache_dir, args.no_cache
+            args.paths, entries, args.cache_dir, args.no_cache,
+            matrix_species=matrix_species,
         )
     checked = [r for r in results if r.skipped is None]
     failed = [r for r in checked if not r.ok]

@@ -17,5 +17,9 @@
   "speciesUniverse": {
     "path": "layer-manifest/species-universe/summary-csv-species-universe-v1.json",
     "sha256": "fda9ea3aa998c8d6c2db2135457536145093c12393312a71c5f221aa64083449"
+  },
+  "speciesZeroRange": {
+    "path": "layer-manifest/species-universe/summary-csv-zero-range-species-v1.json",
+    "sha256": "08ed3774619ae2c033afb8e8a375a702c22d8c7f6c8ac27ca52eaf451b274e4a"
   }
 }

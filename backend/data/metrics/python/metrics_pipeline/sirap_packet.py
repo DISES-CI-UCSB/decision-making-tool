@@ -323,6 +323,7 @@ def regional_species_accumulator(
 def summary_csv_national_species_total(
     national_records: list[SpeciesRecord],
     coverage_species_filter: Callable[[str], bool],
+    zero_range_species: frozenset[str] | None = None,
 ) -> int:
     """#28's denominator for a SIRAP solution: Colombia's species, not the region's.
 
@@ -331,13 +332,24 @@ def summary_csv_national_species_total(
     the accumulator's own count of ranged species would be the regional total
     (5,684 for Eje Cafetero) and #28 would read close to 100%. The total
     is the species the solution's summary CSV counts that have a modelled
-    national range in the pinned national lookup (8,129 for every SIRAP
-    summary CSV), the same rule as national solutions (UCS-410).
+    national range, the same rule as national solutions (UCS-410): 8,123 for
+    every SIRAP summary CSV.
+
+    The national lookup still gives a range to the 6 species that every
+    summary CSV lists with 0 km2, so those come out through the pinned
+    zero-range list (``speciesZeroRange`` in the release contract,
+    ``species_universe.load_pinned_zero_range_species``). Pass
+    ``zero_range_species`` (normalized names) to override it in tests.
     """
+    if zero_range_species is None:
+        from species_universe import load_pinned_zero_range_species
+
+        zero_range_species = load_pinned_zero_range_species()
     return sum(
         1
         for record in national_records
         if (record.range_km2 or 0) > 0
+        and normalize_species_name(record.scientific_name) not in zero_range_species
         and coverage_species_filter(record.scientific_name)
     )
 

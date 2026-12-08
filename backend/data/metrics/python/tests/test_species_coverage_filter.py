@@ -462,3 +462,43 @@ def test_resolve_species_coverage_filter_uses_pinned_universe_when_csv_lists_no_
 
     assert coverage_filter("Panthera onca")
     assert not coverage_filter("Felis catus")
+
+
+@pytest.mark.parametrize("kind", ["scalar", "dual_reference"])
+def test_zero_range_species_are_left_out_of_national_species_totals(kind):
+    """A species with no modelled range counts in no #2 total (UCS-410).
+
+    Ecosystem-only solutions (dual_reference) count the pinned species
+    universe, which lists 6 species with 0 km2 range; counting them as "not
+    met" showed 8,129 species while #28 divided by 8,123.
+    """
+    policy = (
+        _scalar_policy()
+        if kind == "scalar"
+        else SpeciesTargetPolicy("dual_reference", None, {}, {"kind": "dual_reference"})
+    )
+    accumulator = SpeciesAccumulator(
+        target_pct=policy.scalar_target_pct,
+        pool_sizes=_pool_sizes(),
+        target_policy=policy,
+        coverage_species_filter=lambda _name: True,
+    )
+    accumulator.record_species_national(_record("Panthera onca"), 40.0, 100.0)
+    accumulator.record_species_national(_record("Felis catus"), 0.0, 0.0)
+
+    metrics = SpeciesScopeMetrics.from_counts(
+        accumulator.national,
+        _pool_sizes(),
+        national_species_total=accumulator.national_species_total(),
+    )
+    assert accumulator.national_species_total() == 1
+    if kind == "scalar":
+        assert metrics.species_group_coverage["summary"] == {
+            "metSpeciesCount": 1,
+            "totalSpeciesCount": 1,
+        }
+    else:
+        assert [
+            outcome["details"]["summary"]["totalSpeciesCount"]
+            for outcome in metrics.species_group_reference_outcomes
+        ] == [1, 1]

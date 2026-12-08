@@ -327,8 +327,9 @@ def test_targeted_solution_matches_hand_computed_summaries(tmp_path):
     national_coverage = _species_rows(document, "national", "colombia")[
         "species_groups_protected"
     ]["details"]
-    # Zero-range Ee five still counts in the targeted denominator, as in main.py.
-    assert national_coverage["summary"] == {"metSpeciesCount": 1, "totalSpeciesCount": 5}
+    # Zero-range Ee five is left out of the species total, like a summary-CSV
+    # row with total range 0 km2 (UCS-410): 4 species, not 5.
+    assert national_coverage["summary"] == {"metSpeciesCount": 1, "totalSpeciesCount": 4}
     # Empty-scope species rows are not touched.
     assert document["geographies"]["departments"]["d3"] == before["geographies"]["departments"]["d3"]
 
@@ -407,11 +408,11 @@ def test_per_species_policy_resolved_from_manifest_and_hash_verified(tmp_path):
     rows = _species_rows(json.loads(path.read_text(encoding="utf-8")), "national", "colombia")
     assert result["targetPolicyKind"] == "per_species"
     assert result["targetPolicyVerification"] == "sha256-verified"
-    # Targeted species only: A 50>=30 met, C 25>=20 met, zero-range E counted
-    # in the denominator exactly as main.py's record_species_national(sp, 0, 0).
+    # Targeted species only: A 50>=30 met, C 25>=20 met; zero-range E is left
+    # out of the total, as main.py's record_species_national(sp, 0, 0) does (UCS-410).
     assert rows["species_groups_protected"]["details"]["summary"] == {
         "metSpeciesCount": 2,
-        "totalSpeciesCount": 3,
+        "totalSpeciesCount": 2,
     }
     assert rows["threatened_species_secured"]["value"] == 2
 
@@ -672,7 +673,8 @@ def test_reconciliation_applies_the_summary_csv_coverage_filter(tmp_path):
     summary = _species_rows(document, "national", "colombia")["species_groups_protected"][
         "details"
     ]["summary"]
-    assert summary == {"metSpeciesCount": 0, "totalSpeciesCount": 4}
+    # Bb, Cc, Dd: Aa one is filtered out and zero-range Ee five has no range.
+    assert summary == {"metSpeciesCount": 0, "totalSpeciesCount": 3}
     # Every species number follows the summary CSV (UCS-410): Aa one (present,
     # VU, endemic, mammal) counts nowhere, and #28 divides by the 3 summary-CSV
     # species with a range (Bb, Cc, Dd), not the 5-species catalog pool.

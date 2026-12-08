@@ -222,9 +222,20 @@ class SpeciesAccumulator:
             area_tolerance=self.target_area_tolerance,
         )
         counts_toward_coverage = self._counts_toward_coverage(sp)
-        if counts_toward_coverage and total_range_area_m2 > 0:
+        # A species with no modelled range (0 km2) is left out of every species
+        # total the UI shows, like the summary CSV rows with total range 0
+        # (UCS-410): it cannot be present or meet a target, and counting it as
+        # "not met" put the 6 zero-range universe species into ecosystem-only
+        # solutions' #2 reference totals (8,129 instead of 8,123).
+        has_range = total_range_area_m2 > 0
+        if counts_toward_coverage and has_range:
             self.national.counted_species_with_range += 1
-        if sp.bucket is not None and target_is_applicable and counts_toward_coverage:
+        if (
+            sp.bucket is not None
+            and target_is_applicable
+            and counts_toward_coverage
+            and has_range
+        ):
             self.national.coverage_by_bucket[sp.bucket].record(
                 coverage_target_met,
                 sp.iucn_status,
@@ -232,6 +243,7 @@ class SpeciesAccumulator:
         if (
             sp.bucket is not None
             and counts_toward_coverage
+            and has_range
             and self.target_policy is not None
             and self.target_policy.kind == "dual_reference"
         ):

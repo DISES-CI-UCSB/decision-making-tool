@@ -205,6 +205,13 @@ def test_buffered_chunks_match_v1_for_all_target_policies(
         assert left.species_processed == right.species_processed
         assert left.species_with_range == right.species_with_range
         assert left.national_species_total() == right.national_species_total()
+    # The last species has no range: no national #2 total counts it on either
+    # path, including the dual-reference 17%/30% outcomes (UCS-410).
+    for accumulator in (expected[-1], observed[-1]):
+        for by_bucket in accumulator.national.reference_coverage_by_threshold.values():
+            assert sum(count.total for count in by_bucket.values()) == (
+                accumulator.national.counted_species_with_range
+            )
     if coverage_species_filter is not None:
         assert expected[0].national.counted_species_with_range < sum(
             bool(overlap.flat_indices.size) for overlap in overlaps

@@ -249,7 +249,7 @@ def test_unresolvable_summary_csv_fails_closed(tmp_path: Path, entry, message):
 
 
 def _pinned_universe(tmp_path: Path, monkeypatch, sources: list[tuple[str, str]], species: list[str],
-                     *, tamper: bool = False) -> None:
+                     *, tamper: bool = False, pinned_zero_range: frozenset[str] = frozenset()) -> None:
     entries = []
     for name, text in sources:
         path = _write(tmp_path / "sources" / name, text)
@@ -274,7 +274,8 @@ def _pinned_universe(tmp_path: Path, monkeypatch, sources: list[tuple[str, str]]
         ),
     )
     monkeypatch.setattr(gate, "_find_release_config", lambda: config)
-    universe_species_total.cache_clear()
+    monkeypatch.setattr(gate, "load_pinned_zero_range_species", lambda: pinned_zero_range)
+    gate.universe_ranges.cache_clear()
 
 
 def test_universe_excludes_species_with_no_range_in_any_source(tmp_path: Path, monkeypatch):
@@ -287,11 +288,12 @@ def test_universe_excludes_species_with_no_range_in_any_source(tmp_path: Path, m
             ("b.csv", HEADER + "No range,species,Aves,FALSE,0,0,0.17\nRegional gap,species,Aves,TRUE,12,4,0.17\n"),
         ],
         ["Ara macao", "No range", "Regional gap"],
+        pinned_zero_range=frozenset({"no range"}),
     )
     total = universe_species_total(tmp_path / "cache")
     assert (total.listed, total.excluded, total.total) == (3, 1, 2)
     assert total.from_species_universe
-    universe_species_total.cache_clear()
+    gate.universe_ranges.cache_clear()
 
 
 def test_universe_source_checksum_mismatch_fails_closed(tmp_path: Path, monkeypatch):
@@ -301,7 +303,7 @@ def test_universe_source_checksum_mismatch_fails_closed(tmp_path: Path, monkeypa
     )
     with pytest.raises(SummaryCsvGateError, match="the universe pins"):
         universe_species_total(tmp_path / "cache")
-    universe_species_total.cache_clear()
+    gate.universe_ranges.cache_clear()
 
 
 def _cli_fixture(tmp_path: Path, document: dict) -> tuple[Path, Path]:
@@ -315,9 +317,19 @@ def _cli_fixture(tmp_path: Path, document: dict) -> tuple[Path, Path]:
     return manifest, metrics_dir
 
 
+# Species of SUMMARY_CSV with a nonzero total range, all with a matrix.
+MATRIX_SPECIES = frozenset({"puma concolor", "tapirus terrestris", "ara macao", "quercus humboldtii"})
+
+
+@pytest.fixture(autouse=True)
+def _matrix_catalog(monkeypatch):
+    monkeypatch.setattr(gate, "load_matrix_species", lambda _root: MATRIX_SPECIES)
+
+
 def _cli(tmp_path: Path, manifest: Path, metrics_dir: Path, *extra: str) -> int:
     return check_species_summaries.main(
         [str(metrics_dir), "--solution-manifest", str(manifest),
+         "--species-goals-root", str(tmp_path / "calc-a"),
          "--cache-dir", str(tmp_path / "cache"), *extra]
     )
 
@@ -382,10 +394,12 @@ def test_sirap_total_counts_national_range_not_the_regional_total_amount(tmp_pat
     ranged = frozenset({"puma concolor", "tapirus terrestris", "atelopus ignotus", "caiman crocodilus",
                         "quercus humboldtii"})
     total = solution_species_total(
-        "sirap-1", _sirap_entry(csv_path), tmp_path / "cache", national_range=lambda: ranged
+        "sirap-1", _sirap_entry(csv_path), tmp_path / "cache", national_range=lambda: ranged,
+        zero_range=lambda: frozenset({"atelopus ignotus"}),
     )
-    # 6 listed; Caiman claims met with 0 held; Ara macao has no national range.
-    assert (total.listed, total.excluded, total.total) == (6, 2, 4)
+    # 6 listed; Caiman claims met with 0 held; Ara macao has no national range;
+    # Atelopus has a national-lookup range but 0 km2 in every summary CSV.
+    assert (total.listed, total.excluded, total.total) == (6, 3, 3)
     assert not total.national_scope_is_country
 
 
@@ -401,4 +415,106 @@ def test_sirap_checksum_mismatch_fails_closed(tmp_path: Path):
     entry = _sirap_entry(csv_path)
     entry["regionalInputPacket"]["authoritativeSummary"]["sha256"] = "0" * 64
     with pytest.raises(Exception, match="checksum mismatch"):
-        solution_species_total("sirap-1", entry, tmp_path / "cache", national_range=frozenset)
+        solution_species_total(
+            "sirap-1", entry, tmp_path / "cache", national_range=frozenset, zero_range=frozenset
+        )
+
+
+def test_pinned_zero_range_list_must_match_the_universe_sources(tmp_path: Path, monkeypatch):
+    _pinned_universe(
+        tmp_path,
+        monkeypatch,
+        [("a.csv", HEADER + "Ara macao,species,Aves,TRUE,30,9,0.17\nNo range,species,Aves,FALSE,0,0,0.17\n")],
+        ["Ara macao", "No range"],
+        pinned_zero_range=frozenset(),
+    )
+    with pytest.raises(SummaryCsvGateError, match="speciesZeroRange"):
+        universe_species_total(tmp_path / "cache")
+    gate.universe_ranges.cache_clear()
+
+
+@pytest.mark.parametrize("national_scope_is_country", [True, False])
+def test_ecosystem_only_and_sirap_expect_8123_and_fail_on_8129(national_scope_is_country):
+    """The 6 zero-range universe species never count (UCS-410)."""
+    expected = SummaryCsvSpeciesTotal(
+        source="universe", listed=8129, excluded=6, from_species_universe=True,
+        national_scope_is_country=national_scope_is_country,
+    )
+    assert expected.total == 8123
+
+    def document(total: int) -> dict:
+        doc = _document()
+        present = (100, 900, 50, 50, 6000)
+        doc["geographies"] = {
+            "national": {"colombia": _scope(present, total=total, denominator=total, thresholds=True)}
+        }
+        return doc
+
+    assert check_document_against_summary_csv(document(8123), expected) == []
+    issues = check_document_against_summary_csv(document(8129), expected)
+    assert any("implied denominator 8,129.0" in issue for issue in issues)
+    if national_scope_is_country:
+        assert any("totalSpeciesCount is 8,129, expected 8,123" in issue for issue in issues)
+
+
+def test_ranged_csv_species_without_a_matrix_are_named(tmp_path: Path):
+    csv_path = _write(tmp_path / "src" / "Sol_summary.csv", SUMMARY_CSV)
+    total = solution_species_total("sol-a", _file_entry(csv_path), tmp_path / "cache")
+    # Zero-range Atelopus/Caiman and NA-range Quercus need no matrix.
+    assert total.ranged_species == {"puma concolor", "tapirus terrestris", "ara macao"}
+    assert gate.missing_matrix_issue(total, MATRIX_SPECIES) is None
+    issue = gate.missing_matrix_issue(total, MATRIX_SPECIES - {"ara macao"})
+    assert issue is not None
+    assert issue.startswith("1 species with a nonzero range in ")
+    assert issue.endswith("have no species matrix in the pinned inputs (species-goals catalog), "
+                          "so every species total would come out short: ara macao")
+
+
+def test_universe_species_with_a_range_need_a_matrix():
+    total = SummaryCsvSpeciesTotal(
+        source="universe", listed=3, excluded=1, from_species_universe=True,
+        ranged_species=frozenset({"ara macao", "puma concolor"}),
+    )
+    assert "puma concolor" in gate.missing_matrix_issue(total, frozenset({"ara macao"}))
+
+
+def test_sirap_totals_are_not_checked_against_the_national_matrices():
+    total = SummaryCsvSpeciesTotal(source="s", listed=3, excluded=0, national_scope_is_country=False)
+    assert gate.missing_matrix_issue(total, frozenset()) is None
+
+
+def test_cli_fails_the_solution_whose_csv_species_has_no_matrix(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setattr(gate, "load_matrix_species", lambda _root: MATRIX_SPECIES - {"tapirus terrestris"})
+    manifest, metrics_dir = _cli_fixture(tmp_path, _document())
+    assert _cli(tmp_path, manifest, metrics_dir) == 1
+    out = capsys.readouterr().out
+    assert "FAIL sol-a" in out
+    assert "have no species matrix in the pinned inputs" in out and "tapirus terrestris" in out
+
+
+def test_cli_gate_requires_the_species_goals_root(tmp_path: Path, capsys):
+    manifest, metrics_dir = _cli_fixture(tmp_path, _document())
+    exit_code = check_species_summaries.main(
+        [str(metrics_dir), "--solution-manifest", str(manifest), "--cache-dir", str(tmp_path / "cache")]
+    )
+    assert exit_code == 1
+    assert "needs --species-goals-root" in capsys.readouterr().err
+
+
+def test_matrix_species_are_the_available_catalog_rows(tmp_path: Path, monkeypatch):
+    import species_goals
+
+    monkeypatch.undo()  # drop the autouse stub so the real loader runs
+    rows = [
+        ["ara_macao", "Ara macao", "birds", "LC", 10.0, "available"],
+        ["puma_concolor", "Puma_concolor", "mammals", "LC", 5.0, "available"],
+        ["gone_species", "Gone species", "birds", "LC", 3.0, "unavailable"],
+    ]
+    catalog = {"format": "species-goals-catalog-v1", "rowLayout": list(species_goals.CATALOG_ROW_LAYOUT),
+               "rows": rows}
+    _write(species_goals.catalog_path(tmp_path), json.dumps(catalog))
+    # The catalog's own contract (provenance, checksum) is species_goals' to test.
+    monkeypatch.setattr(species_goals, "validate_catalog", lambda document: document)
+    assert gate.load_matrix_species(tmp_path) == {"ara macao", "puma concolor"}
+    with pytest.raises(SummaryCsvGateError, match="catalog is missing"):
+        gate.load_matrix_species(tmp_path / "nowhere")
