@@ -169,6 +169,13 @@ class SpeciesAccumulator:
     # (e.g. 68 of 400 cells = 17%) a hair under it; it passes the sidecars'
     # documented 1e-6 km² rounding envelope here (UCS-410).
     target_area_tolerance: float = 0.0
+    # #28's denominator when this accumulator's "national" scope is not the
+    # country. A SIRAP packet's primary scope is the SIRAP region and only
+    # the region's species are recorded, so counted_species_with_range would
+    # be the regional species count, not Colombia's. The SIRAP path sets this
+    # to the solution's summary-CSV species with a modelled national range in
+    # the pinned national lookup. None derives it from the national scope.
+    national_species_total_override: int | None = None
     species_expected: int = 0
     species_processed: int = 0
     species_aligned: int = 0
@@ -399,6 +406,8 @@ class SpeciesAccumulator:
         """
         if self.coverage_species_filter is None:
             return None
+        if self.national_species_total_override is not None:
+            return self.national_species_total_override
         return self.national.counted_species_with_range
 
 

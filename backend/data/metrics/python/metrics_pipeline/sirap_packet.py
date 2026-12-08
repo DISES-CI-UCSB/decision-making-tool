@@ -219,6 +219,9 @@ def regional_species_accumulator(
         target_policy=target_policy,
         detail_sink=detail_sink,
         coverage_species_filter=coverage_species_filter,
+        national_species_total_override=summary_csv_national_species_total(
+            national_records, coverage_species_filter
+        ),
     )
     accumulator.init_sub(
         {level: index.num_boundaries for level, index in boundary_indexes.items()}
@@ -315,6 +318,28 @@ def regional_species_accumulator(
         }
     )
     return accumulator, provenance
+
+
+def summary_csv_national_species_total(
+    national_records: list[SpeciesRecord],
+    coverage_species_filter: Callable[[str], bool],
+) -> int:
+    """#28's denominator for a SIRAP solution: Colombia's species, not the region's.
+
+    "% of National Species Total" is the share of the country's species found
+    in the scope. The packet's SMSP matrices only hold the region's species, so
+    the accumulator's own count of ranged species would be the regional total
+    (5,684 for Eje Cafetero) and #28 would read close to 100%. The total
+    is the species the solution's summary CSV counts that have a modelled
+    national range in the pinned national lookup (8,129 for every SIRAP
+    summary CSV), the same rule as national solutions (UCS-410).
+    """
+    return sum(
+        1
+        for record in national_records
+        if (record.range_km2 or 0) > 0
+        and coverage_species_filter(record.scientific_name)
+    )
 
 
 def normalize_species_name(value: str) -> str:
