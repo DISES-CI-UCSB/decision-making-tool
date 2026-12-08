@@ -105,6 +105,14 @@ interface SpeciesCoverageMetric {
 const NATIONAL_SPECIES_COVERAGE_METRIC_IDS = ['solution-coverage', 'pre-existing', 'new'] as const;
 const SIRAP_SPECIES_COVERAGE_METRIC_IDS = ['pre-existing', 'new', 'solution-coverage'] as const;
 
+const TAXON_GROUP_LABEL_KEYS: Readonly<Record<string, string>> = {
+  mammals: 'analysis.aoi.biodiversityTaxa.mammals',
+  birds: 'analysis.aoi.biodiversityTaxa.birds',
+  amphibians: 'analysis.aoi.biodiversityTaxa.amphibians',
+  reptiles: 'analysis.aoi.biodiversityTaxa.reptiles',
+  plants: 'analysis.aoi.biodiversityTaxa.plants',
+};
+
 interface SpeciesNationalRange {
   formattedAmount: string;
   ariaLabel: string;
@@ -552,6 +560,11 @@ export class CustomAoiSpeciesInventoryComponent {
 
   protected formatAreaKm2(value: number): string {
     return `${this.areaNumberFormatter().format(value)} km²`;
+  }
+
+  /** An unknown group has no label key, so the translate pipe shows its ID unchanged. */
+  protected speciesGroupLabelKey(group: string): string {
+    return TAXON_GROUP_LABEL_KEYS[group] ?? group;
   }
 
   protected formatIucn(value: string | null): string {
