@@ -51,7 +51,7 @@ from summary_species_coverage import is_met_with_zero_held
 
 GOALS_FORMAT = "conservation-goals-v1"
 # Bumping this invalidates resumable goals documents built under an older policy.
-GOALS_SPECIES_ROW_POLICY = "exclude-met-with-zero-held-v1"
+GOALS_SPECIES_ROW_POLICY = "exclude-met-with-zero-held-and-zero-range-v2"
 GOALS_PROVENANCE_FORMAT = "conservation-goals-provenance-v1"
 GOALS_SUFFIX = ".goals.json"
 GENERATED_ROOT = Path("data/metrics/generated")
@@ -181,6 +181,20 @@ def build_goals_document(
         row
         for row in summary_rows
         if not (_feature_type(row, domain) == "species" and is_met_with_zero_held(row))
+    ]
+    # A species with no range inside the planning area (total_amount == 0) has
+    # nothing to protect, so it can be neither met nor missed. Counting it as
+    # "not met" deflated pctMet; the 3.7.x goals served from Blob had these
+    # rows stripped by an out-of-repo cleanup, which this replaces (UCS-410).
+    excluded_zero_range_species = sorted(
+        _clean_text(row.get("feature"))
+        for row in summary_rows
+        if _feature_type(row, domain) == "species" and _has_zero_range(row)
+    )
+    summary_rows = [
+        row
+        for row in summary_rows
+        if not (_feature_type(row, domain) == "species" and _has_zero_range(row))
     ]
     evaluation_source_counts = Counter(
         _clean_text(row.get("evaluated")) or "NA" for row in summary_rows
@@ -319,6 +333,7 @@ def build_goals_document(
             ),
             "sourceRowCount": len(source_rows),
             "excludedContradictorySpecies": excluded_contradictory_species,
+            "excludedZeroRangeSpecies": excluded_zero_range_species,
             "rowCounts": {
                 "species": len(species_features),
                 "strategicEcosystems": len(strategic_features),
@@ -738,6 +753,12 @@ def _parse_bool_or_none(value: Any) -> bool | None:
     if text in {"false", "0", "no", "n"}:
         return False
     return None
+
+
+def _has_zero_range(row: dict[str, Any]) -> bool:
+    """True only when total_amount is present and exactly 0; NA/missing is kept."""
+
+    return _parse_float(row.get("total_amount")) == 0.0
 
 
 def _parse_float(value: Any) -> float | None:

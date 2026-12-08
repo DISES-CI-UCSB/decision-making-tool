@@ -740,3 +740,33 @@ def test_species_rows_claiming_met_with_zero_held_are_left_out_of_goals(tmp_path
     assert doc["diagnostics"]["sourceRowCount"] == 4
     assert doc["diagnostics"]["excludedContradictorySpecies"] == ["Nymphargus siren"]
     assert conservation_goals.goals_document_is_complete(doc, solution_id="demo_solution")
+
+
+def test_species_rows_with_zero_range_are_left_out_of_goals(tmp_path: Path):
+    """UCS-410: a species with total_amount 0 has no range in the planning area.
+
+    It can be neither met nor missed, so counting it as "not met" deflated
+    pctMet. The rule is species-only, and an NA total_amount is kept.
+    """
+    doc = _land_goals_document(
+        tmp_path,
+        RELEASE_SUMMARY_HEADER,
+        [
+            "Ecosystem empty,NA,0,0,0,0,0.17,NA,NA,ecosystem,NA,demo,post-hoc",
+            "Panthera onca,TRUE,10,1.7,3,0,0.17,0.3,0,species,Mammalia,demo,prioritizr_model",
+            "Megaceryle alcyon,NA,0,0,0,0,0.17,NA,NA,species,Aves,demo,post-hoc",
+            "Ara macao,FALSE,NA,1.7,0,1.7,0.17,0,0.17,species,Aves,demo,prioritizr_model",
+        ],
+    )
+
+    species_names = [feature["featureName"] for feature in doc["features"]["species"]]
+    assert species_names == ["Panthera onca", "Ara macao"]
+    assert doc["summary"]["byType"]["species"] == {
+        "metSpeciesCount": 1,
+        "totalSpeciesCount": 2,
+        "pctMet": 50.0,
+    }
+    assert [f["featureName"] for f in doc["features"]["ecosystems"]] == ["Ecosystem empty"]
+    assert doc["diagnostics"]["excludedZeroRangeSpecies"] == ["Megaceryle alcyon"]
+    assert doc["diagnostics"]["excludedContradictorySpecies"] == []
+    assert conservation_goals.goals_document_is_complete(doc, solution_id="demo_solution")
