@@ -137,6 +137,13 @@
       "lifecycleChange": null
     },
     {
+      "id": "F-630",
+      "featureSetId": "FS-600",
+      "name": "Overview metric help",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
       "id": "F-710",
       "featureSetId": "FS-700",
       "name": "About page acknowledgements",
@@ -913,6 +920,25 @@
       "durationBudgetMs": 300000,
       "fast": false,
       "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-034.api.spec.ts"
+    },
+    {
+      "id": "FBT-052",
+      "name": "Opening the Total Carbon help in Spanish shows the whole explanation and its source link.",
+      "methodology": "Checks that a Spanish reader can read the whole Total Carbon help and reach its source. What it checks: pointing at the icon beside \"Carbono total\" shows the full explanation; nothing cuts off or covers the box; moving down and across to the source link keeps it open; the link points to the Spawn et al. 2020 article. Real: this branch's app in Chromium at 1280 by 800, with live public map data. Test-only: access headers so a local page can load that data. Not checked: other languages or help boxes, keyboard, touch, other browsers, or whether the article opens.",
+      "category": "feature-behavior",
+      "owner": "F-630",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-237",
+      "rootCauseAnalysis": "Symptom: in Spanish, the left end of each line of the help was cut off at the sidebar's edge. Cause: the box sat inside the sidebar's scrolling area, which hides anything sticking out sideways, and it reached mostly left of its icon. Fix: the box is now placed against the browser window. If it comes back: look for the box inside that scrolling area again.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 45000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-600-analysis-panels/F-630-overview-metric-help/behavior/FBT-052.live-local.spec.ts"
     },
     {
       "id": "FBT-053",
