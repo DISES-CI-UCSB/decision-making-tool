@@ -15,9 +15,14 @@ import {
 } from '@angular/core';
 import { AuthService } from '@core/services/auth.service';
 import { FirebaseClientService } from '@core/services/firebase-client.service';
+import { TranslatePipe } from '@ngx-translate/core';
 import { type User } from 'firebase/auth';
 import { environment } from '../../../../environments/environment';
-import { GoogleIdentityService, type GoogleProfile } from '../services/google-identity.service';
+import {
+  GIS_SIGN_IN_CANCELLED_MESSAGE,
+  GoogleIdentityService,
+  type GoogleProfile,
+} from '../services/google-identity.service';
 import {
   AUTH_ERROR_CODE_EXPIRED,
   AUTH_ERROR_INVALID_OTP,
@@ -35,7 +40,9 @@ import {
   TOTP_RESTART_MESSAGE,
   TotpMfaService,
   hasTotpSecondFactorClaim,
+  isAuthError,
   isTotpMfaError,
+  totpMessageKey,
   totpSupportCode,
   toTotpMfaError,
   type TotpChallengeSession,
@@ -47,13 +54,28 @@ import {
 export const ACCOUNT_NOT_ACTIVE_MESSAGE =
   'This Google account is not active. Contact an administrator for help.';
 
+const ACCOUNT_NOT_ACTIVE_KEY = 'auth.modal.errors.accountNotActive';
+const SIGN_IN_UNFINISHED_KEY = 'auth.modal.errors.signInUnfinished';
+const SIGN_IN_CANCELLED_KEY = 'auth.modal.errors.signInCancelled';
+
+const GOOGLE_ERROR_KEYS: Readonly<Record<string, string>> = {
+  'auth/popup-closed-by-user': SIGN_IN_CANCELLED_KEY,
+  'auth/cancelled-popup-request': SIGN_IN_CANCELLED_KEY,
+  'auth/user-cancelled': SIGN_IN_CANCELLED_KEY,
+  'auth/popup-blocked': 'auth.modal.errors.popupBlocked',
+  'auth/network-request-failed': 'auth.modal.errors.network',
+  unavailable: 'auth.modal.errors.network',
+  'auth/too-many-requests': 'auth.modal.errors.tooManyRequests',
+  'auth/user-disabled': ACCOUNT_NOT_ACTIVE_KEY,
+};
+
 export type AuthModalState = 'entry' | 'scannerRemovalNotice' | 'mfaEnroll' | 'mfaChallenge';
 export type GoogleSignInContinuation = 'first-factor' | 'challenge';
 
 @Component({
   selector: 'app-auth-modal',
   standalone: true,
-  imports: [A11yModule],
+  imports: [A11yModule, TranslatePipe],
   templateUrl: './auth-modal.html',
   styleUrl: './auth-modal.scss',
 })
@@ -77,10 +99,12 @@ export class AuthModalComponent implements OnDestroy {
 
   protected readonly state = signal<AuthModalState>('entry');
   protected readonly isSubmitting = signal(false);
+  /** `loginError` and `totpError` hold translation keys, so open messages follow the language. */
   protected readonly loginError = signal<string | null>(null);
+  protected readonly loginSupportCode = signal<string | null>(null);
   protected readonly loginStatus = signal<string | null>(null);
   protected readonly totpIssuer = TOTP_ISSUER;
-  protected readonly enrollmentReplaceWarning = TOTP_ENROLLMENT_REPLACE_WARNING;
+  protected readonly enrollmentReplaceWarningKey = totpMessageKey(TOTP_ENROLLMENT_REPLACE_WARNING);
   /** Firebase's account email links, including the undo link a scanner opens, point at this domain. */
   protected readonly accountEmailLinkDomain = environment.firebase.config.authDomain;
   protected readonly totpCode = signal('');
@@ -286,7 +310,7 @@ export class AuthModalComponent implements OnDestroy {
     if (this.isSubmitting()) {
       return;
     }
-    const message = this.totpError() ?? TOTP_RESTART_MESSAGE;
+    const errorKey = this.totpError() ?? totpMessageKey(TOTP_RESTART_MESSAGE);
     const preserveIdentity = this.state() === 'mfaEnroll' && this.mfaEnrollment() === null;
     if (preserveIdentity) {
       this.clearMfaSessions();
@@ -294,7 +318,7 @@ export class AuthModalComponent implements OnDestroy {
       await this.abortMfaSessions();
     }
     this.resetForms();
-    this.loginError.set(message);
+    this.loginError.set(errorKey);
     this.state.set('entry');
   }
 
@@ -308,6 +332,7 @@ export class AuthModalComponent implements OnDestroy {
     }
     this.isSubmitting.set(true);
     this.loginError.set(null);
+    this.loginSupportCode.set(null);
     this.loginStatus.set(null);
     try {
       const result = await this.googleIdentity.signIn();
@@ -319,7 +344,7 @@ export class AuthModalComponent implements OnDestroy {
         await this.continueAfterGoogleSignIn(result.profile, 'first-factor');
       }
     } catch (error) {
-      this.loginError.set(this.googleErrorMessage(error));
+      this.showGoogleError(error);
     } finally {
       this.isSubmitting.set(false);
     }
@@ -349,7 +374,7 @@ export class AuthModalComponent implements OnDestroy {
 
     const user = this.firebase.currentUser;
     if (!user) {
-      this.loginError.set('Google sign-in did not finish. Please try again.');
+      this.loginError.set(SIGN_IN_UNFINISHED_KEY);
       this.state.set('entry');
       return;
     }
@@ -369,7 +394,7 @@ export class AuthModalComponent implements OnDestroy {
     if (ensured.status === 'denied') {
       this.totpMfa.clearEnrollmentInProgress(user.uid);
       await this.authService.logout();
-      this.loginError.set(ACCOUNT_NOT_ACTIVE_MESSAGE);
+      this.loginError.set(ACCOUNT_NOT_ACTIVE_KEY);
       this.state.set('entry');
       return;
     }
@@ -486,7 +511,7 @@ export class AuthModalComponent implements OnDestroy {
       return;
     }
     this.totpErrorKind.set(mapped.kind);
-    this.totpError.set(mapped.message);
+    this.totpError.set(totpMessageKey(mapped.message));
     this.enrollmentSupportCode.set(
       this.state() === 'mfaEnroll' ? totpSupportCode(mapped.code) : null,
     );
@@ -536,7 +561,7 @@ export class AuthModalComponent implements OnDestroy {
     const mapped = isTotpMfaError(error) ? error : toTotpMfaError(error);
     this.mfaEnrollment.set(null);
     this.totpErrorKind.set('restart');
-    this.totpError.set(mapped.message);
+    this.totpError.set(totpMessageKey(mapped.message));
     this.enrollmentSupportCode.set(totpSupportCode(mapped.code));
     this.totpCode.set('');
     this.isSubmitting.set(false);
@@ -545,7 +570,7 @@ export class AuthModalComponent implements OnDestroy {
 
   private holdEnrollmentForRetry(message: string, code?: string): void {
     this.totpErrorKind.set('retry');
-    this.totpError.set(message);
+    this.totpError.set(totpMessageKey(message));
     this.enrollmentSupportCode.set(totpSupportCode(code));
     this.totpCode.set('');
     this.requestTotpFocus();
@@ -557,7 +582,7 @@ export class AuthModalComponent implements OnDestroy {
       this.totpMfa.markEnrollmentUnconfirmed(uid);
     }
     this.totpErrorKind.set('recover');
-    this.totpError.set(message);
+    this.totpError.set(totpMessageKey(message));
     this.enrollmentSupportCode.set(totpSupportCode(code));
     this.totpCode.set('');
     this.requestTotpFocus();
@@ -671,7 +696,7 @@ export class AuthModalComponent implements OnDestroy {
 
   private applyRestartError(message: string): void {
     this.totpErrorKind.set('restart');
-    this.totpError.set(message);
+    this.totpError.set(totpMessageKey(message));
     this.enrollmentSupportCode.set(null);
     this.signOutForRestart();
   }
@@ -698,7 +723,7 @@ export class AuthModalComponent implements OnDestroy {
   private async finishMfaVerifiedSignIn(): Promise<void> {
     const user = this.firebase.currentUser;
     if (!user) {
-      this.loginError.set('Google sign-in did not finish. Please try again.');
+      this.loginError.set(SIGN_IN_UNFINISHED_KEY);
       this.state.set('entry');
       return;
     }
@@ -707,7 +732,7 @@ export class AuthModalComponent implements OnDestroy {
     if (ensured.status === 'denied') {
       this.totpMfa.clearEnrollmentInProgress(user.uid);
       await this.authService.logout();
-      this.loginError.set(ACCOUNT_NOT_ACTIVE_MESSAGE);
+      this.loginError.set(ACCOUNT_NOT_ACTIVE_KEY);
       this.state.set('entry');
       return;
     }
@@ -742,14 +767,25 @@ export class AuthModalComponent implements OnDestroy {
     this.closeRequested.emit();
   }
 
-  private googleErrorMessage(error: unknown): string {
-    return error instanceof Error && error.message
-      ? error.message
-      : 'Google sign-in failed. Please try again.';
+  /** Never shows the thrown text, which is English and written for developers. */
+  private showGoogleError(error: unknown): void {
+    if (isTotpMfaError(error)) {
+      this.loginError.set(totpMessageKey(error.message));
+      return;
+    }
+    if (error instanceof Error && error.message === GIS_SIGN_IN_CANCELLED_MESSAGE) {
+      this.loginError.set(SIGN_IN_CANCELLED_KEY);
+      return;
+    }
+    const code = isAuthError(error) ? error.code : '';
+    const knownKey = GOOGLE_ERROR_KEYS[code];
+    this.loginError.set(knownKey ?? 'auth.modal.errors.signInFailed');
+    this.loginSupportCode.set(knownKey ? null : totpSupportCode(code));
   }
 
   private resetForms(): void {
     this.loginError.set(null);
+    this.loginSupportCode.set(null);
     this.loginStatus.set(null);
     this.clearMfaSessions();
   }
