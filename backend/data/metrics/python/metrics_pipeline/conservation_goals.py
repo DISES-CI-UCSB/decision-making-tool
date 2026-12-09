@@ -47,8 +47,11 @@ from solution_catalog import (
 from solution_input_signature import canonical_sha256
 from species_taxonomy import BUCKET_LABELS as SPECIES_GROUP_LABELS, class_bucket, normalize_class_name
 from summary_metadata import resolve_summary_csv_url
+from summary_species_coverage import is_met_with_zero_held
 
 GOALS_FORMAT = "conservation-goals-v1"
+# Bumping this invalidates resumable goals documents built under an older policy.
+GOALS_SPECIES_ROW_POLICY = "exclude-met-with-zero-held-and-zero-range-v2"
 GOALS_PROVENANCE_FORMAT = "conservation-goals-provenance-v1"
 GOALS_SUFFIX = ".goals.json"
 GENERATED_ROOT = Path("data/metrics/generated")
@@ -169,6 +172,30 @@ def build_goals_document(
         _clean_text(row.get("evaluated")) for row in source_rows
     )
     summary_rows = _select_goal_rows(source_rows, domain)
+    excluded_contradictory_species = sorted(
+        _clean_text(row.get("feature"))
+        for row in summary_rows
+        if _feature_type(row, domain) == "species" and is_met_with_zero_held(row)
+    )
+    summary_rows = [
+        row
+        for row in summary_rows
+        if not (_feature_type(row, domain) == "species" and is_met_with_zero_held(row))
+    ]
+    # A species with no range inside the planning area (total_amount == 0) has
+    # nothing to protect, so it can be neither met nor missed. Counting it as
+    # "not met" deflated pctMet; the 3.7.x goals served from Blob had these
+    # rows stripped by an out-of-repo cleanup, which this replaces (UCS-410).
+    excluded_zero_range_species = sorted(
+        _clean_text(row.get("feature"))
+        for row in summary_rows
+        if _feature_type(row, domain) == "species" and _has_zero_range(row)
+    )
+    summary_rows = [
+        row
+        for row in summary_rows
+        if not (_feature_type(row, domain) == "species" and _has_zero_range(row))
+    ]
     evaluation_source_counts = Counter(
         _clean_text(row.get("evaluated")) or "NA" for row in summary_rows
     )
@@ -305,6 +332,8 @@ def build_goals_document(
                 sorted(excluded_evaluation_source_counts.items())
             ),
             "sourceRowCount": len(source_rows),
+            "excludedContradictorySpecies": excluded_contradictory_species,
+            "excludedZeroRangeSpecies": excluded_zero_range_species,
             "rowCounts": {
                 "species": len(species_features),
                 "strategicEcosystems": len(strategic_features),
@@ -319,6 +348,15 @@ def write_goals_document(output_dir: Path, solution_id: str, doc: dict[str, Any]
     target = goals_output_path(output_dir, solution_id)
     _write_json_atomic(target, doc)
     return target
+
+
+def _display_path(path: Path, repo_root: Path) -> str:
+    """Repo-relative when inside the repo; absolute for out-of-tree output dirs."""
+
+    try:
+        return str(path.relative_to(repo_root))
+    except ValueError:
+        return str(path)
 
 
 def goals_output_path(output_dir: Path, solution_id: str) -> Path:
@@ -337,6 +375,7 @@ def _goals_provenance(
     descriptor = {
         "format": GOALS_PROVENANCE_FORMAT,
         "goalsFormat": GOALS_FORMAT,
+        "speciesRowPolicy": GOALS_SPECIES_ROW_POLICY,
         "catalogSolution": catalog_entry.to_dict(),
         "manifestSolution": {
             key: value
@@ -716,6 +755,12 @@ def _parse_bool_or_none(value: Any) -> bool | None:
     return None
 
 
+def _has_zero_range(row: dict[str, Any]) -> bool:
+    """True only when total_amount is present and exactly 0; NA/missing is kept."""
+
+    return _parse_float(row.get("total_amount")) == 0.0
+
+
 def _parse_float(value: Any) -> float | None:
     text = _clean_text(value)
     if not text or text.upper() == "NA":
@@ -1072,7 +1117,7 @@ def main(argv: list[str] | None = None) -> int:
                 "solutionId": solution_id,
                 "solutionName": solution.get("name"),
                 "sourceSummaryCsvUrl": summary_csv_url,
-                "cachePath": str(local_path.relative_to(repo_root)),
+                "cachePath": _display_path(local_path, repo_root),
                 "expectedBlobPath": expected_blob_path,
                 "expectedPublicUrl": (
                     f"{public_blob_host}/{expected_blob_path}" if public_blob_host else None

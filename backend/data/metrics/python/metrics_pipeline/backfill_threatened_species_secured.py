@@ -4,7 +4,9 @@ Lifecycle: off-pipeline recovery after ``main.py --skip-species`` or when
 species metric rows must be repaired without raster recomputation. Default
 mode restamps metric #3 (``threatened_species_secured``) on the 24 untargeted
 land solutions only; optional flags widen scope or reconcile all ten species
-metrics (same behavior as ``reconcile_all_species_metrics.py``).
+metrics (same behavior as ``reconcile_all_species_metrics.py``). That
+all-ten mode is a legacy repair path for already-compacted releases; new
+production runs use ``reconcile_species_summaries.py`` as step 3.
 
 Policy comes from document provenance when present, otherwise from the runtime
 manifest ``finderInputs.structuredTargets``. Missing policy never defaults to
@@ -52,7 +54,11 @@ from cli_utils import find_repo_root
 from compact_metrics import COMPACT_CACHE_SUFFIX
 from metric_definitions import computable_metrics, species_metric_ids
 from metric_output import empty_boundary, metric_value, not_applicable
-from metrics_contract import PROVENANCE_KEY, regular_artifact_completeness_issues
+from metrics_contract import (
+    PROVENANCE_KEY,
+    partial_species_exception,
+    regular_artifact_completeness_issues,
+)
 from solution_catalog import load_solution_catalog
 from species_data import DEFAULT_ENDEMIC_CSV, SpeciesRecord, load_endemic_flags
 from species_goals import (
@@ -452,6 +458,7 @@ def _apply_exception(
     row: dict[str, Any],
     exception_binding: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
+    exception_binding = partial_species_exception(exception_binding)
     if exception_binding is None or row.get("status") not in {"ready", "partial"}:
         return row
     updated = dict(row)

@@ -895,11 +895,68 @@ def test_validate_compact_accepts_km2_rounding_across_seventeen(
     total, selected = document["rows"][0][2], document["rows"][0][3]
     km2_pct = selected / total * 100
     validate_compact(document, catalog=catalog)
-    if km2_pct >= 17:
-        assert document["rows"][0][7] & FLAG_MET_17
-    else:
-        assert not document["rows"][0][7] & FLAG_MET_17
-        assert km2_pct > 16.999
+    # 0.17 of 1.000001 km² rounds to 16.99998 %, within one rounding step of
+    # the line, so the exact 17/100 cells still count as met.
+    assert 16.999 < km2_pct < 17
+    assert document["rows"][0][7] & FLAG_MET_17
+
+
+def test_exactly_seventeen_percent_of_range_is_met_despite_float_error(
+    tmp_path: Path,
+):
+    """44.37 of 261.0 km² is exactly 17 %, but 261.0 * 0.17 = 44.370000000000005.
+
+    SIRAP Eje Cafetero municipality rows like this lost FLAG_MET_17 after the
+    switch to ``selected >= total * 0.17``; v7 counted them met.
+    """
+
+    record = _species("Exact seventeen")
+    catalog = _catalog([record])
+    pipeline = _pipeline(
+        catalog,
+        tmp_path,
+        active_levels={"siraps"},
+        primary_geography_level="siraps",
+    )
+    pipeline.record_national(record, 17, 100, display_range_km2=261.0)
+    document = pipeline.build_partition(
+        geography_level="siraps",
+        scope_catalog=[["eje-cafetero", "Eje Cafetero"]],
+    )
+
+    total, selected = document["rows"][0][2], document["rows"][0][3]
+    assert (total, selected) == (261.0, 44.37)
+    assert selected < total * 0.17  # the float error this guards against
+    assert document["rows"][0][7] & FLAG_MET_17
+    assert not document["rows"][0][7] & FLAG_MET_30
+    validate_compact(document, catalog=catalog)
+
+
+def test_exactly_thirty_percent_of_range_is_met_despite_float_error(
+    tmp_path: Path,
+):
+    """79.38 of 264.6 km² is exactly 30 %; the ratio test gives 29.999…."""
+
+    record = _species("Exact thirty")
+    catalog = _catalog([record])
+    pipeline = _pipeline(
+        catalog,
+        tmp_path,
+        active_levels={"siraps"},
+        primary_geography_level="siraps",
+    )
+    pipeline.record_national(record, 3, 10, display_range_km2=264.6)
+    document = pipeline.build_partition(
+        geography_level="siraps",
+        scope_catalog=[["eje-cafetero", "Eje Cafetero"]],
+    )
+
+    total, selected = document["rows"][0][2], document["rows"][0][3]
+    assert (total, selected) == (264.6, 79.38)
+    assert selected < total * 0.30
+    assert document["rows"][0][7] & FLAG_MET_17
+    assert document["rows"][0][7] & FLAG_MET_30
+    validate_compact(document, catalog=catalog)
 
 
 def test_validate_compact_accepts_large_range_thirty_flag_after_km2_round(

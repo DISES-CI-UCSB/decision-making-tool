@@ -19,9 +19,9 @@ export const environment = {
   },
   googleClientId: '',
   manifestBlobUrl:
-    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/releases/catalog-v3-7-1/manifest.json',
+    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/releases/catalog-v3-8-0-test-site-stage-b/manifest.json',
   catalogReleaseIndexBlobUrl:
-    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1-test-site-stage-b/catalog-release-index.json',
+    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json',
   sirapManifestBlobUrl: '',
   blobAssetProxyPath: '',
   solutionCapabilityOverrides: {

@@ -1,18 +1,23 @@
-"""Publish the Stage B Runtime Catalog release: Stage A with no Vercel Blob addresses.
+"""Publish a Stage B Runtime Catalog release: a catalog release with no Vercel Blob addresses.
 
-Stage A (catalog-releases/3.7.1-test-site-stage-a) still names public files by
-their Vercel Blob address, and the web app swaps the host at request time.
-Stage B moves the data itself: every public Vercel Blob address in the release
-graph becomes its public file bucket address.
+A published catalog release index (for example catalog-releases/3.8.0, or the
+Stage A index catalog-releases/3.7.1-test-site-stage-a) still names public files
+by their Vercel Blob address. Stage B moves the data itself: every public Vercel
+Blob address in the release graph becomes its public file bucket address. The
+GTIC site loads only Stage B indexes, because its test profile treats any Vercel
+address as a leak.
 
-Release graph: the Stage A catalog release index, the batch manifests it lists,
-and every JSON file those reference on the public host, followed transitively.
+Release graph: the source catalog release index (--source-index-key), the batch
+manifests it lists, and every JSON file those reference on the public host,
+followed transitively.
 A JSON file is rewritten only when it holds a Vercel address or references a
 rewritten JSON file. Its copy goes to a new path whose parent folder gets the
 "-stage-b" suffix ("-stage-a" folders become "-stage-b"); its referrer points
 at the new path. Unchanged files keep their original address, now on the
-bucket. manifest/manifest.json is rewritten the same way into
-manifest-stage-b/manifest.json for the backend hydrate.
+bucket. The index itself goes to catalog-releases/<version>-stage-b/ and gets
+the --release-id. Unless --no-runtime-manifest is given, manifest/manifest.json
+is rewritten the same way into manifest-stage-b/manifest.json for the backend
+hydrate.
 
 Rewrites are text substitutions inside JSON strings, so every other byte of a
 file is unchanged. Object names are urllib.parse.unquote of the URL path, the
@@ -24,13 +29,32 @@ target that already exists is accepted only when its MD5 matches.
 
 Every referenced JSON file is downloaded once and scanned; results and the
 files that need rewriting are cached in --work-dir, so a real run after a dry
-run does not download them again.
+run does not download them again. A release graph can hold 80+ GB of metrics
+JSON. --local-copies names the publish records the release was uploaded from
+({"objects": [{"key", "local"}]}); a local file is read instead of downloaded
+only when its MD5 equals the bucket object's, so the bytes scanned are the
+bucket's.
 
 Requires google-cloud-storage (not in backend/.venv):
     python3 -m venv /tmp/gcsvenv && /tmp/gcsvenv/bin/pip install google-cloud-storage
-Usage:
+Start from a Stage A index, never straight from a Vercel index. Stage A (frontend/feature-tests/
+scripts/build-stage-a-catalog.ts) points every regional-only (SIRAP) file at the Private Layer Bucket,
+where those files live; Stage B leaves private addresses alone. Run from the Vercel index, every regional
+file would get a public-bucket address where it does not exist (the first 3.8.0 run, catalog-releases/
+3.8.0-stage-b, did this and is unused).
+Usage (catalog 3.8.0; the index lands at catalog-releases/3.8.0-test-site-stage-b/):
+    (cd frontend/feature-tests && DMT_TEST_TARGET=local \
+        DMT_TEST_CATALOG_RELEASE_INDEX_URL=<public bucket>/catalog-releases/3.8.0/catalog-release-index.json \
+        node --experimental-strip-types scripts/build-stage-a-catalog.ts test-site-stage-a <out-dir>)
+    # upload <out-dir> to the public bucket without overwriting (if_generation_match=0), then:
     /tmp/gcsvenv/bin/python backend/scripts/build_stage_b_catalog.py \
-        --credentials <service-account-key.json> [--dry-run]
+        --credentials <service-account-key.json> \
+        --source-index-key catalog-releases/3.8.0-test-site-stage-a/catalog-release-index.json \
+        --release-id catalog-v3-8-0-test-site-stage-b --no-runtime-manifest --allow-missing-objects [--dry-run]
+    (--allow-missing-objects covers 58 known gaps: 56 v6 packet-manifest solution rasters, which the web
+    app never fetches, and 2 species display COGs missing from Vercel too.)
+The 3.7.1 run used --source-index-key catalog-releases/3.7.1-test-site-stage-a/catalog-release-index.json
+--release-id catalog-v3-7-1-test-site-stage-b, with the runtime manifest.
 """
 
 from __future__ import annotations
@@ -60,9 +84,7 @@ VERCEL_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
 PUBLIC_BUCKET = "pnn-priorizando-la-naturaleza-public"
 PUBLIC_BASE = f"https://storage.googleapis.com/{PUBLIC_BUCKET}"
 PRIVATE_BASE = "https://storage.googleapis.com/pnn-priorizando-la-naturaleza/"
-STAGE_A_INDEX_KEY = "catalog-releases/3.7.1-test-site-stage-a/catalog-release-index.json"
-RUNTIME_MANIFEST_KEY = "manifest/manifest.json"
-STAGE_B_RELEASE_ID = "catalog-v3-7-1-test-site-stage-b"
+DEFAULT_RUNTIME_MANIFEST_KEY = "manifest/manifest.json"
 SUFFIX = "stage-b"
 VERCEL_MARKERS = (b"vercel-storage.com", b"aagibolq28slyfof")
 CACHE_CONTROL = "public, max-age=3600"
@@ -136,9 +158,17 @@ class Bucket:
 class DocumentStore:
     """Downloads and scans source JSON files; caches results and rewrite candidates in work_dir."""
 
-    def __init__(self, bucket: Bucket, listing: dict[str, int], work_dir: Path):
+    def __init__(
+        self,
+        bucket: Bucket,
+        listing: dict[str, int],
+        work_dir: Path,
+        local_copies: dict[str, Path] | None = None,
+    ):
         self.bucket = bucket
         self.listing = listing
+        self.local_copies = local_copies or {}
+        self.local_bytes = 0
         self.docs_dir = work_dir / "docs"
         self.docs_dir.mkdir(parents=True, exist_ok=True)
         self.scan_path = work_dir / "scan.json"
@@ -161,9 +191,14 @@ class DocumentStore:
             needs_text = cached.has_vercel_refs or cached.json_children
             if not needs_text or self.cached_text_path(key).exists():
                 return cached
-        raw = blob.download_as_bytes(if_generation_match=blob.generation, timeout=600)
-        with self.lock:
-            self.downloaded_bytes += len(raw)
+        raw = self.local_bytes_matching(key, blob.md5_hash)
+        if raw is None:
+            raw = blob.download_as_bytes(if_generation_match=blob.generation, timeout=600)
+            with self.lock:
+                self.downloaded_bytes += len(raw)
+        else:
+            with self.lock:
+                self.local_bytes += len(raw)
         has_vercel_refs = any(marker in raw for marker in VERCEL_MARKERS)
         children: list[str] = []
         if has_vercel_refs or PUBLIC_BASE.encode() in raw:
@@ -180,6 +215,14 @@ class DocumentStore:
         with self.lock:
             self.scans[key] = document
         return document
+
+    def local_bytes_matching(self, key: str, bucket_md5: str | None) -> bytes | None:
+        """The local copy of key when its MD5 equals the bucket object's, else None."""
+        path = self.local_copies.get(key)
+        if path is None or bucket_md5 is None or not path.is_file():
+            return None
+        raw = path.read_bytes()
+        return raw if base64.b64encode(hashlib.md5(raw).digest()).decode() == bucket_md5 else None
 
     def text(self, key: str) -> str:
         return gzip.decompress(self.cached_text_path(key).read_bytes()).decode("utf-8")
@@ -312,9 +355,9 @@ def verify_text(
     return problems
 
 
-def finish_release_index(text: str, rewritten_file_count: int) -> str:
+def finish_release_index(text: str, rewritten_file_count: int, release_id: str) -> str:
     index = json.loads(text)
-    index["releaseId"] = STAGE_B_RELEASE_ID
+    index["releaseId"] = release_id
     index["generatedAt"] = datetime.now(timezone.utc).isoformat()
     index["stageB"] = {"publicBucket": PUBLIC_BUCKET, "rewrittenFileCount": rewritten_file_count}
     return json.dumps(index, indent=2) + "\n"
@@ -353,6 +396,18 @@ def upload(bucket: Bucket, target: str, data: bytes) -> str:
     raise AssertionError("unreachable")
 
 
+def load_local_copies(records: list[Path], root: Path) -> dict[str, Path]:
+    """Object key -> local file, from publish records {"objects": [{"key": ..., "local": ...}]}."""
+    copies: dict[str, Path] = {}
+    for record in records:
+        for entry in json.loads(record.read_text(encoding="utf-8")).get("objects") or []:
+            key, local = entry.get("key"), entry.get("local")
+            if isinstance(key, str) and isinstance(local, str) and key.endswith(".json"):
+                local_path = Path(local.replace("\\", "/"))
+                copies[key] = local_path if local_path.is_absolute() else root / local_path
+    return copies
+
+
 def list_public_bucket(bucket: Bucket) -> dict[str, int]:
     return {blob.name: blob.size for blob in bucket.get().client.list_blobs(PUBLIC_BUCKET)}
 
@@ -374,6 +429,39 @@ def main() -> int:
         default=os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"),
         help="Service account key with object create/get on the public bucket.",
     )
+    parser.add_argument(
+        "--source-index-key",
+        required=True,
+        help="Object name of the catalog release index to copy, e.g. catalog-releases/3.8.0/catalog-release-index.json.",
+    )
+    parser.add_argument(
+        "--release-id",
+        required=True,
+        help="releaseId written into the Stage B index, e.g. catalog-v3-8-0-stage-b.",
+    )
+    parser.add_argument(
+        "--runtime-manifest-key",
+        default=DEFAULT_RUNTIME_MANIFEST_KEY,
+        help=f"Hydrate recipe manifest to rewrite as well. Default {DEFAULT_RUNTIME_MANIFEST_KEY}.",
+    )
+    parser.add_argument(
+        "--no-runtime-manifest",
+        action="store_true",
+        help="Rewrite only the release graph, for a release that leaves the hydrate recipe unchanged.",
+    )
+    parser.add_argument(
+        "--local-copies",
+        type=Path,
+        action="append",
+        default=[],
+        help="Publish record ({\"objects\": [{\"key\", \"local\"}]}) whose local files may stand in for downloads.",
+    )
+    parser.add_argument(
+        "--local-root",
+        type=Path,
+        default=Path(__file__).resolve().parents[1],
+        help="Folder that relative 'local' paths start from. Default: backend/.",
+    )
     parser.add_argument("--work-dir", type=Path, default=Path("/tmp/dmt-stage-b"))
     parser.add_argument("--dry-run", action="store_true", help="Scan, rewrite, and verify without uploading.")
     parser.add_argument(
@@ -385,6 +473,10 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    index_key = args.source_index_key.strip().lstrip("/")
+    if not index_key.endswith(".json"):
+        parser.error("--source-index-key must name a JSON object.")
+    runtime_manifest_key = None if args.no_runtime_manifest else args.runtime_manifest_key.strip().lstrip("/")
     if not args.credentials or not Path(args.credentials).exists():
         parser.error("--credentials (or GOOGLE_APPLICATION_CREDENTIALS) must name an existing key file.")
     args.work_dir.mkdir(parents=True, exist_ok=True)
@@ -395,24 +487,29 @@ def main() -> int:
     prefixes = directory_prefixes(listing)
     print(f"  {len(listing)} objects")
 
-    store = DocumentStore(bucket, listing, args.work_dir)
-    print("Scanning the release graph and manifest/manifest.json...", flush=True)
-    documents = crawl(store, [STAGE_A_INDEX_KEY, RUNTIME_MANIFEST_KEY])
+    local_copies = load_local_copies(args.local_copies, args.local_root)
+    if local_copies:
+        print(f"  {len(local_copies)} local copies named by the publish records")
+    store = DocumentStore(bucket, listing, args.work_dir, local_copies)
+    roots = [index_key] + ([runtime_manifest_key] if runtime_manifest_key else [])
+    print(f"Scanning the release graph from {', '.join(roots)}...", flush=True)
+    documents = crawl(store, roots)
     new_keys = plan_new_keys(documents)
-    release_graph = reachable(documents, STAGE_A_INDEX_KEY)
-    if STAGE_A_INDEX_KEY not in new_keys or RUNTIME_MANIFEST_KEY not in new_keys:
-        raise StageBError("The release index and manifest/manifest.json must both change.")
+    release_graph = reachable(documents, index_key)
+    for root in roots:
+        if root not in new_keys:
+            raise StageBError(f"{root} holds no Vercel address; there is nothing to rewrite.")
     new_targets = set(new_keys.values())
 
     # Children first, so a referrer never names a file that is not uploaded yet; the index goes last.
-    upload_order = [key for key in new_keys if key != STAGE_A_INDEX_KEY] + [STAGE_A_INDEX_KEY]
+    upload_order = [key for key in new_keys if key != index_key] + [index_key]
     rewritten_in_release = len([key for key in new_keys if key in release_graph]) - 1
 
     def build(key: str, counts: Counter) -> tuple[str, str]:
         source = store.text(key)
         output = rewrite_text(source, new_keys, counts)
-        if key == STAGE_A_INDEX_KEY:
-            output = finish_release_index(output, rewritten_in_release)
+        if key == index_key:
+            output = finish_release_index(output, rewritten_in_release, args.release_id)
         return source, output
 
     print(f"Rewriting and verifying {len(upload_order)} files...", flush=True)
@@ -448,6 +545,7 @@ def main() -> int:
         "vercelAddressesMoved": total["vercel addresses moved"],
         "jsonReferencesRepointed": total["json references repointed"],
         "gigabytesDownloadedThisRun": round(store.downloaded_bytes / 1e9, 2),
+        "gigabytesReadFromMatchingLocalCopies": round(store.local_bytes / 1e9, 2),
         "targetsAlreadyInBucket": len([target for target in new_targets if target in listing]),
         "releaseGraphProblems": len(release_problems),
         "releaseGraphMissingObjects": len(distinct_release_missing),
@@ -459,8 +557,8 @@ def main() -> int:
             {child for key in documents if key not in release_graph for child in documents[key].missing_json_children}
         )[:10],
         "newPathsByFolder": Counter(target.rsplit("/", 1)[0] for target in new_targets).most_common(),
-        "releaseIndexUrl": f"{PUBLIC_BASE}/{new_keys[STAGE_A_INDEX_KEY]}",
-        "runtimeManifestUrl": f"{PUBLIC_BASE}/{new_keys[RUNTIME_MANIFEST_KEY]}",
+        "releaseIndexUrl": f"{PUBLIC_BASE}/{new_keys[index_key]}",
+        "runtimeManifestUrl": f"{PUBLIC_BASE}/{new_keys[runtime_manifest_key]}" if runtime_manifest_key else None,
     }
     (args.work_dir / "plan.json").write_text(
         json.dumps(
@@ -504,10 +602,11 @@ def main() -> int:
             results[result] += 1
             if done % 100 == 0:
                 print(f"  {done}/{len(children)} in {time.time() - started:.0f}s", flush=True)
-    results[build_and_upload(STAGE_A_INDEX_KEY)] += 1
+    results[build_and_upload(index_key)] += 1
     print(f"Upload results: {dict(results)}")
     print(f"Catalog release index: {summary['releaseIndexUrl']}")
-    print(f"Runtime manifest for the backend hydrate: {summary['runtimeManifestUrl']}")
+    if summary["runtimeManifestUrl"]:
+        print(f"Runtime manifest for the backend hydrate: {summary['runtimeManifestUrl']}")
     return 0
 
 

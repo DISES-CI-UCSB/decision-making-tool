@@ -399,6 +399,11 @@ def overlap_km2(
     return _area_km2(overlap, pixel_area_per_row)
 
 
+def union_mask(*masks: np.ndarray) -> np.ndarray:
+    """Boolean OR of two or more aligned masks — "present in any of these layers"."""
+    return np.logical_or.reduce(masks)
+
+
 def categorical_overlap_km2(
     selected: np.ndarray,
     layer_values: np.ndarray,

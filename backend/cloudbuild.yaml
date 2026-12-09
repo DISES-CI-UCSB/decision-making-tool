@@ -11,6 +11,8 @@ steps:
     name: "gcr.io/kaniko-project/executor:latest"
     args:
       - --dockerfile=$_DOCKERFILE_DIR$_DOCKERFILE_NAME
+      # Reported by GET /version.
+      - --build-arg=GIT_SHA=$COMMIT_SHA
       - --destination=$_REGISTRY_DOMAIN/$PROJECT_ID/$_ENVIRONMENT/$_DEPLOYMENT_NAME:$COMMIT_SHA
       - --destination=$_REGISTRY_DOMAIN/$PROJECT_ID/$_ENVIRONMENT/$_DEPLOYMENT_NAME:latest
       - --cache=true

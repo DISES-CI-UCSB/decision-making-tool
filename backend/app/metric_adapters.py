@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import gzip
-import json
 import os
-import struct
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -45,7 +42,11 @@ from calculators import land_cover as calc_land_cover  # noqa: E402
 from calculators import protected_areas as calc_protected  # noqa: E402
 from calculators import social_governance as calc_social  # noqa: E402
 from calculators import water as calc_water  # noqa: E402
-from calculator_registry import overlap_percent_of_aoi_calculator  # noqa: E402
+from calculator_registry import (  # noqa: E402
+    overlap_area_union_calculator,
+    overlap_percent_of_aoi_calculator,
+    overlap_percent_union_calculator,
+)
 from metric_definitions import (  # noqa: E402
     METRIC_CATALOG,
     NATIONAL_COBERTURAS_BLOB_PATH,
@@ -60,14 +61,19 @@ from raster_metrics import (  # noqa: E402
     read_layer_values,
     read_reference_raster,
     read_solution_raster,
+    union_mask,
 )
-from sparse.format import SMSP_MAGIC, SparseFormatError, SparseMetadata  # noqa: E402
 from species_data import CLASS_BUCKETS  # noqa: E402
 
+from .counted_species import (  # noqa: E402
+    UNAVAILABLE_REASON as SPECIES_UNIVERSE_UNAVAILABLE,
+    CountedSpeciesUniverse,
+)
 from .species_index import (  # noqa: E402
     RuntimeSpeciesBitsetIndex,
     RuntimeSpeciesIndex,
     SpeciesIndexQueryError,
+    stream_species_overlap_records,
 )
 
 RuntimeSpeciesQueryIndex = RuntimeSpeciesIndex | RuntimeSpeciesBitsetIndex
@@ -102,6 +108,7 @@ _CATEGORICAL_OVERLAP_CALCULATORS = {
 _OVERLAP_PERCENT_CALCULATORS = {
     "runap_parques": calc_protected.national_parks_percent_of_selected,
     "resguardos": calc_protected.indigenous_territory_percent_of_selected,
+    "comunidades": calc_social.community_council_territory_percent_of_selected,
     "recarga_agua": calc_water.water_recharge_percent_of_selected,
     "coberturas_artificial_surfaces": calc_land_cover.corine_level_1_pct,
     "coberturas_agricultural_areas": calc_land_cover.corine_level_1_pct,
@@ -311,7 +318,7 @@ def calculate_raster_metrics_for_aoi(
     layers: dict[str, RuntimeRasterLayer],
     species_matrices: dict[str, RuntimeSpeciesMatrix],
     species_index: RuntimeSpeciesQueryIndex | None,
-    species_pool_sizes: dict[str, Any],
+    species_universe: CountedSpeciesUniverse | None,
     metric_ids: list[str],
     *,
     aoi_mask: np.ndarray | None = None,
@@ -364,7 +371,7 @@ def calculate_raster_metrics_for_aoi(
                     raster,
                     species_matrices,
                     species_index,
-                    species_pool_sizes,
+                    species_universe,
                     species_counts,
                 )
             except SpeciesMetricUnavailable as exc:
@@ -381,6 +388,38 @@ def calculate_raster_metrics_for_aoi(
         if definition.kind == "blocked_no_data":
             metrics[metric_id] = None
             unavailable.append({"metric_id": metric_id, "reason": "catalog_marks_metric_blocked_no_data"})
+            continue
+
+        if definition.layer_ids:
+            missing = [lid for lid in definition.layer_ids if lid not in layers]
+            if missing:
+                metrics[metric_id] = None
+                unavailable.append(
+                    {"metric_id": metric_id, "reason": f"layer_not_in_artifact:{','.join(missing)}"}
+                )
+                continue
+            calc_fn = (
+                overlap_area_union_calculator(metric_id)
+                if definition.kind == "binary_overlap_area"
+                else overlap_percent_union_calculator(metric_id)
+            )
+            if calc_fn is None:
+                metrics[metric_id] = None
+                unavailable.append({"metric_id": metric_id, "reason": f"unhandled_kind:{definition.kind}"})
+                continue
+            try:
+                mask = union_mask(
+                    *(
+                        _layer_mask(layers[lid], raster, mask_cache, definition)
+                        for lid in definition.layer_ids
+                    )
+                )
+            except (RasterError, OSError, ValueError) as exc:
+                metrics[metric_id] = None
+                unavailable.append({"metric_id": metric_id, "reason": f"calculation_failed:{exc}"})
+                continue
+            used_layers.update(definition.layer_ids)
+            metrics[metric_id] = calc_fn(raster, mask)
             continue
 
         layer_id = definition.layer_id or ""
@@ -567,7 +606,7 @@ def _calculate_species_metric(
     raster: SolutionRaster,
     matrices: dict[str, RuntimeSpeciesMatrix],
     species_index: RuntimeSpeciesQueryIndex | None,
-    pool_sizes: dict[str, Any],
+    species_universe: CountedSpeciesUniverse | None,
     counts_cache: dict[str, int],
 ) -> tuple[float | int, set[str]]:
     if definition.kind == "species_group_coverage":
@@ -576,29 +615,48 @@ def _calculate_species_metric(
     if metric_id == _SPECIES_SECURED_METRIC_ID:
         raise SpeciesMetricUnavailable("requires_species_target_percent")
 
+    if definition.kind in {
+        "species_richness",
+        "species_threatened_count",
+        "species_endemic_count",
+        "species_pct_of_national",
+    } and species_universe is None:
+        # Counting without the summary-CSV universe would count, and divide by, the
+        # catalog species pool (~8,300). Fail closed instead.
+        raise SpeciesMetricUnavailable(SPECIES_UNIVERSE_UNAVAILABLE)
+
     if definition.kind == "species_richness":
         group = definition.species_bucket
         if not group:
             raise SpeciesMetricUnavailable("species_metric_missing_bucket")
-        return _species_group_count(group, raster, matrices, species_index, counts_cache), {group}
+        return (
+            _species_group_count(group, raster, matrices, species_index, species_universe, counts_cache),
+            {group},
+        )
 
     if definition.kind == "species_threatened_count":
-        return _species_group_count("threatened", raster, matrices, species_index, counts_cache), {"threatened"}
+        return (
+            _species_group_count("threatened", raster, matrices, species_index, species_universe, counts_cache),
+            {"threatened"},
+        )
 
     if definition.kind == "species_endemic_count":
-        return _species_group_count("endemic", raster, matrices, species_index, counts_cache), {"endemic"}
+        return (
+            _species_group_count("endemic", raster, matrices, species_index, species_universe, counts_cache),
+            {"endemic"},
+        )
 
     if definition.kind == "species_pct_of_national":
         missing = [group for group in CLASS_BUCKETS if group not in matrices]
         if missing:
             raise SpeciesMetricUnavailable("species_matrix_group_missing:" + ",".join(missing))
         present = sum(
-            _species_group_count(group, raster, matrices, species_index, counts_cache)
+            _species_group_count(group, raster, matrices, species_index, species_universe, counts_cache)
             for group in CLASS_BUCKETS
         )
-        total = _species_total_non_fish(pool_sizes, matrices, species_index)
-        if total <= 0:
-            raise SpeciesMetricUnavailable("species_pool_size_unavailable")
+        # Colombia's species total for every scope (national, SIRAP, sub-national): the
+        # pinned summary-CSV universe minus zero-range species (8,123 for catalog 3.8.0).
+        total = species_universe.species_count
         return (present / total) * 100.0, set(CLASS_BUCKETS)
 
     raise SpeciesMetricUnavailable(f"unhandled_species_kind:{definition.kind}")
@@ -609,140 +667,27 @@ def _species_group_count(
     raster: SolutionRaster,
     matrices: dict[str, RuntimeSpeciesMatrix],
     species_index: RuntimeSpeciesQueryIndex | None,
+    species_universe: CountedSpeciesUniverse,
     counts_cache: dict[str, int],
 ) -> int:
+    """Species of ``group`` present in the AOI that the counted universe includes."""
     if group in counts_cache:
         return counts_cache[group]
-    if species_index is not None:
-        try:
-            count = species_index.count_overlaps(group, raster)
-            counts_cache[group] = count
-            return count
-        except SpeciesIndexQueryError as exc:
-            if not str(exc).startswith("species_index_group_missing:"):
-                raise SpeciesMetricUnavailable(str(exc)) from exc
-    matrix_ref = matrices.get(group)
-    if matrix_ref is None:
-        raise SpeciesMetricUnavailable(f"species_matrix_group_missing:{group}")
-    count = _count_species_matrix_overlaps(matrix_ref, raster)
-    counts_cache[group] = count
-    return count
-
-
-def _count_species_matrix_overlaps(matrix: RuntimeSpeciesMatrix, raster: SolutionRaster) -> int:
+    records = None
     try:
-        with gzip.open(matrix.path, "rb") as handle:
-            header = handle.read(8)
-            if len(header) < 8 or header[:4] != SMSP_MAGIC:
-                raise SparseFormatError(f"bad species matrix magic for {matrix.group}")
-            toc_length = struct.unpack_from("<I", header, 4)[0]
-            toc = json.loads(handle.read(toc_length).decode("utf-8"))
-            grid = _species_grid_from_toc(toc, matrix.group)
-            selected_window = _selected_window_for_species_grid(raster, grid, matrix.group)
-
-            present_count = 0
-            cursor = 0
-            for entry in toc.get("species") or []:
-                offset = int(entry["offset"])
-                cell_count = int(entry["count"])
-                if offset != cursor:
-                    raise SparseFormatError(
-                        f"species matrix {matrix.group} has non-sequential body offset"
-                    )
-                chunk = handle.read(cell_count * 4)
-                if len(chunk) != cell_count * 4:
-                    raise SparseFormatError(
-                        f"species matrix {matrix.group} body ended early"
-                    )
-                if _species_chunk_overlaps_selection(chunk, selected_window):
-                    present_count += 1
-                cursor += len(chunk)
-            return present_count
-    except (OSError, json.JSONDecodeError, KeyError, UnicodeDecodeError, SparseFormatError) as exc:
-        raise SpeciesMetricUnavailable(f"species_matrix_load_failed:{matrix.group}") from exc
-
-
-def _species_grid_from_toc(toc: dict[str, Any], group: str) -> SparseMetadata:
-    grid_raw = toc.get("grid")
-    if not isinstance(grid_raw, dict):
-        raise SparseFormatError(f"species matrix {group} is missing grid metadata")
-    grid_with_count = dict(grid_raw)
-    grid_with_count.setdefault("count", 0)
-    return SparseMetadata.from_json(grid_with_count)
-
-
-def _selected_window_for_species_grid(
-    raster: SolutionRaster,
-    grid: SparseMetadata,
-    group: str,
-) -> np.ndarray:
-    sol_a, sol_b, sol_c, sol_d, sol_e, sol_f = raster.fingerprint.transform
-    if (
-        abs(grid.x_scale - sol_a) > 1e-6
-        or abs(grid.y_scale - sol_e) > 1e-6
-        or abs(sol_b) > 1e-9
-        or abs(sol_d) > 1e-9
-    ):
-        raise SpeciesMetricUnavailable(f"species_matrix_grid_mismatch:{group}")
-
-    if grid.crs and raster.fingerprint.crs and str(grid.crs) != str(raster.fingerprint.crs):
-        raise SpeciesMetricUnavailable(f"species_matrix_crs_mismatch:{group}")
-
-    col_offset = round((grid.x_origin - sol_c) / sol_a)
-    row_offset = round((grid.y_origin - sol_f) / sol_e)
-    row_end = row_offset + grid.height
-    col_end = col_offset + grid.width
-    if (
-        row_offset < 0
-        or col_offset < 0
-        or row_end > raster.selected_mask.shape[0]
-        or col_end > raster.selected_mask.shape[1]
-    ):
-        raise SpeciesMetricUnavailable(f"species_matrix_outside_reference_grid:{group}")
-
-    return raster.selected_mask[row_offset:row_end, col_offset:col_end].ravel()
-
-
-def _species_chunk_overlaps_selection(chunk: bytes, selected_window: np.ndarray) -> bool:
-    if not chunk:
-        return False
-    deltas = np.frombuffer(chunk, dtype=np.uint32)
-    cell_ids = np.cumsum(deltas, dtype=np.uint32)
-    return bool(selected_window[cell_ids].any())
-
-
-def _species_total_non_fish(
-    pool_sizes: dict[str, Any],
-    matrices: dict[str, RuntimeSpeciesMatrix],
-    species_index: RuntimeSpeciesQueryIndex | None,
-) -> int:
-    raw_total = pool_sizes.get("total_non_fish")
-    if isinstance(raw_total, (int, float)) and raw_total > 0:
-        return int(raw_total)
-
-    total = 0
-    for group in CLASS_BUCKETS:
         if species_index is not None:
             try:
-                total += species_index.entry_count(group)
-                continue
-            except SpeciesIndexQueryError:
-                pass
-        matrix_ref = matrices.get(group)
-        if matrix_ref is None:
-            continue
-        total += _species_matrix_entry_count(matrix_ref)
-    return total
-
-
-def _species_matrix_entry_count(matrix: RuntimeSpeciesMatrix) -> int:
-    try:
-        with gzip.open(matrix.path, "rb") as handle:
-            header = handle.read(8)
-            if len(header) < 8 or header[:4] != SMSP_MAGIC:
-                raise SparseFormatError(f"bad species matrix magic for {matrix.group}")
-            toc_length = struct.unpack_from("<I", header, 4)[0]
-            toc = json.loads(handle.read(toc_length).decode("utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError, SparseFormatError) as exc:
-        raise SpeciesMetricUnavailable(f"species_matrix_load_failed:{matrix.group}") from exc
-    return len(toc.get("species") or [])
+                records = species_index.overlap_records(group, raster)
+            except SpeciesIndexQueryError as exc:
+                if not str(exc).startswith("species_index_group_missing:"):
+                    raise
+        if records is None:
+            matrix_ref = matrices.get(group)
+            if matrix_ref is None:
+                raise SpeciesMetricUnavailable(f"species_matrix_group_missing:{group}")
+            records = stream_species_overlap_records(matrix_ref, raster)
+    except SpeciesIndexQueryError as exc:
+        raise SpeciesMetricUnavailable(str(exc)) from exc
+    count = sum(1 for record in records if species_universe.counts(record.scientific_name))
+    counts_cache[group] = count
+    return count

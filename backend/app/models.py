@@ -13,6 +13,28 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
 
 
+class SirapKitVersion(BaseModel):
+    release_id: str | None = None
+    artifact_version: str | None = None
+
+
+class VersionResponse(BaseModel):
+    """GET /version: what this deployment runs. Every field is public; nothing is a secret."""
+
+    # Commit the image was built from ($DMT_GIT_SHA from the GIT_SHA build arg), or "unknown".
+    git_sha: str
+    # UTC time the image was built, when the image recorded it.
+    build_time: str | None = None
+    # $DMT_CATALOG_RELEASE_INDEX_URL, or the default the registry builder falls back to.
+    catalog_release_index_url: str | None = None
+    # Release indexes the Signable File Registry (download-catalog.json) was built from.
+    download_catalog_release_index_urls: list[str]
+    # artifact_version of the national runtime artifact being served; None while none is loaded.
+    national_artifact_version: str | None = None
+    # Each SIRAP kit's release_id and artifact_version; None when the kit is not built.
+    sirap_kits: dict[str, SirapKitVersion | None]
+
+
 class ReadinessResponse(BaseModel):
     status: Literal["ready", "not_ready"]
     artifact_state: ArtifactState

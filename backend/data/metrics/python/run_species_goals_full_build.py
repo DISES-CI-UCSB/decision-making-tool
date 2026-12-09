@@ -27,6 +27,7 @@ sys.path.insert(0, str(PIPELINE_DIR))
 from boundaries.boundary_id_grid import build_boundary_id_grid  # noqa: E402
 from boundaries.boundary_loader import load_all_boundaries  # noqa: E402
 from boundaries.boundary_mask import BoundaryMaskCache  # noqa: E402
+from conservation_goals import goals_output_path  # noqa: E402
 from console_encoding import use_utf8_console_streams  # noqa: E402
 from local_io import DownloadError, cached_download  # noqa: E402
 from main import _species_goals_provenance  # noqa: E402
@@ -37,6 +38,7 @@ from platform_io import (  # noqa: E402
     replace_with_retry,
     windows_free_memory_percent,
 )
+from path_contracts import solution_artifact_name  # noqa: E402
 from raster_align import grid_sha256  # noqa: E402
 from raster_metrics import read_solution_raster, terrestrial_template_scope_mask  # noqa: E402
 from species_data import load_species_records  # noqa: E402
@@ -57,6 +59,7 @@ from species_goals import (  # noqa: E402
     compact_partition_path,
     partition_is_resumable,
     record_species_goals_from_smsp,
+    species_goals_smsp_matrix_paths,
     species_id,
     validate_catalog,
     validate_compact,
@@ -75,6 +78,14 @@ CATALOG_VERSION = os.environ.get("METRICS_SPECIES_GOALS_CATALOG_VERSION", "0.2.0
 SOURCE_RELEASE_ID = os.environ.get(
     "METRICS_SPECIES_GOALS_SOURCE_RELEASE_ID",
     RELEASE_ID,
+)
+# Published release whose compact metrics the validation phase compares
+# against. Defaults to the source release; set it separately when the solution
+# rasters and the last correct published metrics live under different releases
+# (e.g. 3.8.0: rasters under catalog-v3-7-0, metrics under catalog-v3-7-1).
+PARITY_RELEASE_ID = os.environ.get(
+    "METRICS_SPECIES_GOALS_PARITY_RELEASE_ID",
+    SOURCE_RELEASE_ID,
 )
 WORKER_COUNT = 3
 MAX_NATIONAL_ONLY_WORKERS = 8
@@ -101,19 +112,8 @@ def _species_goals_matrix_paths() -> list[Path]:
     directory = Path(DEFAULT_SMSP_DIR)
     if not directory.is_absolute():
         directory = REPO_ROOT / directory
-    paths = sorted(directory.glob("*.smtx.gz"))
-    stems = {path.name.removesuffix(".smtx.gz") for path in paths}
-    if stems != EXPECTED_SMSP_STEMS:
-        raise ValueError(
-            f"SMSP cache {directory} must contain exactly "
-            f"{sorted(EXPECTED_SMSP_STEMS)}, got {sorted(stems)}. Use "
-            "data/metrics/cache/mesa-v3/species-goals-calculator-a, not "
-            "species/ (stub amphibians and split plant matrices)."
-        )
-    missing = [path for path in paths if not path.is_file()]
-    if missing:
-        raise ValueError(f"SMSP matrix is not a readable file: {missing}")
-    return paths
+    # Shared fail-closed contract (also used by main.py's sparse preflight).
+    return species_goals_smsp_matrix_paths(directory)
 
 
 def _national_only() -> bool:
@@ -215,6 +215,10 @@ PUBLIC_RELEASE_ROOT = (
     "https://aagibolq28slyfof.public.blob.vercel-storage.com/releases/"
     + SOURCE_RELEASE_ID
 )
+PARITY_RELEASE_ROOT = (
+    "https://aagibolq28slyfof.public.blob.vercel-storage.com/releases/"
+    + PARITY_RELEASE_ID
+)
 EXPECTED_SCOPE_COUNTS = {
     "departments": 33,
     "municipalities": 1_105,
@@ -298,13 +302,9 @@ def _summary_url(entry: dict[str, Any]) -> str:
 
 def _published_metrics_url(solution_id: str) -> str:
     return (
-        f"{PUBLIC_RELEASE_ROOT}/regular/compact/"
+        f"{PARITY_RELEASE_ROOT}/regular/compact/"
         f"{solution_id}.metrics.compact.json"
     )
-
-
-def _goals_url(solution_id: str) -> str:
-    return f"{PUBLIC_RELEASE_ROOT}/goals/v4/{solution_id}.goals.json"
 
 
 def _published_document(
@@ -316,16 +316,53 @@ def _published_document(
     return json.loads(downloaded.path.read_text(encoding="utf-8")), downloaded.sha256
 
 
+def _local_goals_path(goals_dir: Path, solution_id: str) -> Path:
+    """Where ``metrics_pipeline/conservation_goals.py --output-dir`` writes goals."""
+
+    return goals_output_path(goals_dir, solution_id)
+
+
+def _local_input_alignment_sha256(release_cache: Path, solution_id: str) -> str:
+    """Input-alignment fingerprint from this run's step-1 (``main.py``) output."""
+
+    path = release_cache / solution_artifact_name(solution_id, suffix=".metrics.json")
+    if not path.is_file():
+        raise ValueError(
+            f"{solution_id}: step-1 metrics missing at {path}; run main.py first "
+            "and pass its <output-dir>/cache as --release-cache"
+        )
+    document = json.loads(path.read_text(encoding="utf-8"))
+    provenance = document.get("metricsProvenance")
+    alignment = provenance.get("inputAlignment") if isinstance(provenance, dict) else None
+    alignment_sha256 = alignment.get("sha256") if isinstance(alignment, dict) else None
+    if not isinstance(alignment_sha256, str) or len(alignment_sha256) != 64:
+        raise ValueError(f"{solution_id}: input alignment provenance is invalid")
+    return alignment_sha256
+
+
 def _target_policy(
     solution_id: str,
-    cache_dir: Path,
+    goals_dir: Path,
+    release_cache: Path,
     catalog_records: list[Any],
     available_records: list[Any],
-    *,
-    national_only: bool,
 ) -> tuple[dict[str, Any], SpeciesTargetPolicy, str]:
-    goals_download = cached_download(_goals_url(solution_id), cache_dir, force=False)
-    goals = json.loads(goals_download.path.read_text(encoding="utf-8"))
+    """Resolve the species target policy from THIS run's local inputs.
+
+    Goals come from ``conservation_goals.py`` (step 5 of the old order, now run
+    before this step) and the alignment fingerprint from step-1 metrics. Nothing
+    is read from a previously published release, so a new catalog version never
+    depends on the last release having shipped structuredTargets.
+    """
+
+    goals_path = _local_goals_path(goals_dir, solution_id)
+    if not goals_path.is_file():
+        raise ValueError(
+            f"{solution_id}: local goals missing at {goals_path}; run "
+            "metrics_pipeline/conservation_goals.py before this step and pass "
+            "its --output-dir as --goals-dir"
+        )
+    goals = json.loads(goals_path.read_text(encoding="utf-8"))
     if goals.get("solutionId") != solution_id:
         raise ValueError(f"{solution_id}: goals solutionId is stale")
     target_context = goals.get("targetContext")
@@ -333,7 +370,11 @@ def _target_policy(
         raise ValueError(f"{solution_id}: goals target context is missing")
     structured_targets = target_context.get("structuredTargets")
     if not isinstance(structured_targets, dict):
-        raise ValueError(f"{solution_id}: structured targets are missing")
+        raise ValueError(
+            f"{solution_id}: structured targets are missing in {goals_path}; "
+            "regenerate goals from a manifest whose finderInputs carry "
+            "structuredTargets"
+        )
     source_evaluation = structured_targets.get("sourceEvaluation")
     if source_evaluation != "final_summary_csv":
         raise ValueError(f"{solution_id}: goals source evaluation is invalid")
@@ -351,35 +392,7 @@ def _target_policy(
         catalog_records=catalog_records,
         available_records=available_records,
     )
-    published, _ = _published_document(solution_id, cache_dir)
-    expected = published.get("metricsProvenance", {}).get("speciesTargetPolicy")
-    # Calculator A may now score the two former MAXENT-gap plants the published
-    # compact still fingerprints as excluded (8300/0 vs 8298/2).
-    if policy.provenance != expected:
-        local_inventory = (
-            policy.provenance
-            if _available_excluded(policy.provenance)
-            else {
-                "availableExpected": len(available_records),
-                "excluded": max(len(catalog_records) - len(available_records), 0),
-            }
-        )
-        published_inventory = (
-            expected
-            if _available_excluded(expected)
-            else _published_inventory_document(published)
-        )
-        if not _skip_published_target_policy_fingerprint(
-            local_provenance=local_inventory,
-            published_provenance=published_inventory,
-            national_only=national_only,
-        ):
-            raise ValueError(f"{solution_id}: target provenance mismatch")
-    alignment = published.get("metricsProvenance", {}).get("inputAlignment")
-    alignment_sha256 = alignment.get("sha256") if isinstance(alignment, dict) else None
-    if not isinstance(alignment_sha256, str) or len(alignment_sha256) != 64:
-        raise ValueError(f"{solution_id}: input alignment provenance is invalid")
-    return solution, policy, alignment_sha256
+    return solution, policy, _local_input_alignment_sha256(release_cache, solution_id)
 
 
 class _TransientBoundaryMaskCache(BoundaryMaskCache):
@@ -589,6 +602,7 @@ def _worker_build(
     output_root_text: str,
     cache_dir_text: str,
     release_cache_text: str,
+    goals_dir_text: str,
     species_csv_text: str,
     exception_path_text: str,
     event_queue: Any,
@@ -597,6 +611,7 @@ def _worker_build(
     output_root = Path(output_root_text)
     cache_dir = Path(cache_dir_text)
     release_cache = Path(release_cache_text)
+    goals_dir = Path(goals_dir_text)
     species_csv = Path(species_csv_text)
     exception_path = Path(exception_path_text)
     log_path = output_root / "logs" / f"worker-{worker_index}.log"
@@ -684,10 +699,10 @@ def _worker_build(
                     try:
                         solution, target_policy, alignment_inventory_sha256 = _target_policy(
                             solution_id,
-                            cache_dir,
+                            goals_dir,
+                            release_cache,
                             records,
                             available,
-                            national_only=national_only,
                         )
                         downloaded = cached_download(
                             _solution_url(entry), cache_dir, force=False
@@ -906,6 +921,8 @@ def _worker_validate(
     entries: list[dict[str, Any]],
     output_root_text: str,
     cache_dir_text: str,
+    release_cache_text: str,
+    goals_dir_text: str,
     species_csv_text: str,
     exception_path_text: str,
     event_queue: Any,
@@ -913,6 +930,8 @@ def _worker_validate(
 ) -> None:
     output_root = Path(output_root_text)
     cache_dir = Path(cache_dir_text)
+    release_cache = Path(release_cache_text)
+    goals_dir = Path(goals_dir_text)
     species_csv = Path(species_csv_text)
     exception_path = Path(exception_path_text)
     log_path = output_root / "logs" / f"validator-{worker_index}.log"
@@ -953,10 +972,10 @@ def _worker_validate(
                     try:
                         _, policy, alignment_inventory_sha256 = _target_policy(
                             solution_id,
-                            cache_dir,
+                            goals_dir,
+                            release_cache,
                             records,
                             available,
-                            national_only=_national_only(),
                         )
                         provenance = _compact_provenance(
                             catalog=catalog,
@@ -1298,6 +1317,7 @@ def _run_phase(
     output_root: Path,
     cache_dir: Path,
     release_cache: Path,
+    goals_dir: Path,
     species_csv: Path,
     exception_path: Path,
     report: dict[str, Any],
@@ -1311,29 +1331,18 @@ def _run_phase(
     slices = [entries[index::worker_count] for index in range(worker_count)]
     processes = []
     for worker_index, worker_entries in enumerate(slices):
-        common = (
+        args = (
             worker_index,
             worker_entries,
             str(output_root),
             str(cache_dir),
+            str(release_cache),
+            str(goals_dir),
+            str(species_csv),
+            str(exception_path),
+            event_queue,
+            stop_event,
         )
-        if target is _worker_build:
-            args = (
-                *common,
-                str(release_cache),
-                str(species_csv),
-                str(exception_path),
-                event_queue,
-                stop_event,
-            )
-        else:
-            args = (
-                *common,
-                str(species_csv),
-                str(exception_path),
-                event_queue,
-                stop_event,
-            )
         process = context.Process(target=target, args=args)
         process.start()
         processes.append(process)
@@ -1381,11 +1390,10 @@ def _write_release_inventory(
 
 def _preflight(
     entries: list[dict[str, Any]],
-    cache_dir: Path,
+    goals_dir: Path,
+    release_cache: Path,
     species_csv: Path,
     exception_path: Path,
-    *,
-    national_only: bool,
 ) -> dict[str, Any]:
     records, available, _, _ = _load_catalog_inputs(species_csv, exception_path)
     policies = {"scalar17": 0, "scalar30": 0, "perSpecies": 0, "dualReference": 0}
@@ -1393,10 +1401,10 @@ def _preflight(
         solution_id = entry["solutionId"]
         _, policy, _ = _target_policy(
             solution_id,
-            cache_dir,
+            goals_dir,
+            release_cache,
             records,
             available,
-            national_only=national_only,
         )
         if policy.kind == "per_species":
             policies["perSpecies"] += 1
@@ -1424,9 +1432,32 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--release-id", default=RELEASE_ID)
     parser.add_argument("--catalog-version", default=CATALOG_VERSION)
     parser.add_argument("--source-release-id", default=SOURCE_RELEASE_ID)
+    parser.add_argument(
+        "--parity-release-id",
+        default=None,
+        help=(
+            "Published release whose compact metrics validation compares "
+            "against (default: --source-release-id)."
+        ),
+    )
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--cache-dir", type=Path, required=True)
-    parser.add_argument("--release-cache", type=Path, required=True)
+    parser.add_argument(
+        "--release-cache",
+        type=Path,
+        required=True,
+        help="Step-1 main.py <output-dir>/cache (source of input-alignment provenance).",
+    )
+    parser.add_argument(
+        "--goals-dir",
+        type=Path,
+        required=True,
+        help=(
+            "conservation_goals.py --output-dir for THIS run; goals are read from "
+            "<goals-dir>/cache/<solution-id>.goals.json. Never fetched from a "
+            "published release."
+        ),
+    )
     parser.add_argument("--species-csv", type=Path, required=True)
     parser.add_argument("--species-exception", type=Path, required=True)
     parser.add_argument("--solution-catalog", type=Path, required=True)
@@ -1472,6 +1503,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main() -> int:
     global CATALOG_VERSION, PUBLIC_RELEASE_ROOT, RELEASE_ID, SOURCE_RELEASE_ID
+    global PARITY_RELEASE_ID, PARITY_RELEASE_ROOT
 
     args = _parse_args()
     RELEASE_ID = args.release_id
@@ -1484,6 +1516,12 @@ def main() -> int:
     os.environ["METRICS_SPECIES_GOALS_RELEASE_ID"] = RELEASE_ID
     os.environ["METRICS_SPECIES_GOALS_CATALOG_VERSION"] = CATALOG_VERSION
     os.environ["METRICS_SPECIES_GOALS_SOURCE_RELEASE_ID"] = SOURCE_RELEASE_ID
+    PARITY_RELEASE_ID = args.parity_release_id or SOURCE_RELEASE_ID
+    PARITY_RELEASE_ROOT = (
+        "https://aagibolq28slyfof.public.blob.vercel-storage.com/releases/"
+        + PARITY_RELEASE_ID
+    )
+    os.environ["METRICS_SPECIES_GOALS_PARITY_RELEASE_ID"] = PARITY_RELEASE_ID
     os.environ["METRICS_SPECIES_GOALS_NATIONAL_ONLY"] = (
         "1" if args.national_only else "0"
     )
@@ -1554,10 +1592,10 @@ def main() -> int:
     print("running preflight", flush=True)
     policies = _preflight(
         land_entries,
-        args.cache_dir,
+        args.goals_dir,
+        args.release_cache,
         args.species_csv,
         args.species_exception,
-        national_only=args.national_only,
     )
     print("preflight ok", policies, flush=True)
     report: dict[str, Any] = {
@@ -1649,6 +1687,7 @@ def main() -> int:
             output_root=args.output_root,
             cache_dir=args.cache_dir,
             release_cache=args.release_cache,
+            goals_dir=args.goals_dir,
             species_csv=args.species_csv,
             exception_path=args.species_exception,
             report=report,
@@ -1678,6 +1717,7 @@ def main() -> int:
         output_root=args.output_root,
         cache_dir=args.cache_dir,
         release_cache=args.release_cache,
+        goals_dir=args.goals_dir,
         species_csv=args.species_csv,
         exception_path=args.species_exception,
         report=report,

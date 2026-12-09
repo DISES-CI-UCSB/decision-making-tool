@@ -189,3 +189,84 @@ def test_warmup_recovers_when_the_manifest_appears_after_a_failed_start(tmp_path
     assert missing.message == "Artifact manifest is missing."
     assert recovered.available is True
     assert recovered.artifact_version == "tiny-area-fixture-v1"
+
+
+def test_registry_from_another_release_index_is_rebuilt(tmp_path: Path, monkeypatch) -> None:
+    """A persistent volume keeps last release's registry; a new image pointing at a new index refreshes it."""
+    _empty_artifact_env(tmp_path)
+    monkeypatch.setenv("DMT_CATALOG_RELEASE_INDEX_URL", "https://bucket.test/catalog-releases/3.8.0-stage-b/index.json")
+    catalog_path = tmp_path / "download-catalog.json"
+    catalog_path.write_text(
+        json.dumps({"releaseIndexUrl": "https://bucket.test/catalog-releases/3.7.1-test-site-stage-b/index.json"}),
+        encoding="utf-8",
+    )
+
+    catalog_task = planned_tasks(get_settings(), str(catalog_path))[0]
+
+    assert task_needed(catalog_task) is True
+    assert "3.7.1-test-site-stage-b" in catalog_task.stale_reason
+    assert runtime_bootstrap.initial_steps([catalog_task])[0].status == "pending"
+
+
+def test_registry_listing_the_configured_index_is_kept(tmp_path: Path, monkeypatch) -> None:
+    _empty_artifact_env(tmp_path)
+    configured = "https://bucket.test/catalog-releases/3.8.0-stage-b/index.json"
+    monkeypatch.setenv("DMT_CATALOG_RELEASE_INDEX_URL", configured)
+    catalog_path = tmp_path / "download-catalog.json"
+    catalog_path.write_text(
+        json.dumps({"releaseIndexUrls": ["https://blob.test/catalog-releases/3.7.1/index.json", configured]}),
+        encoding="utf-8",
+    )
+
+    assert task_needed(planned_tasks(get_settings(), str(catalog_path))[0]) is False
+
+
+def _write_kit(tmp_path: Path, sirap_id: str, release_id: str) -> None:
+    path = tmp_path / "sirap" / sirap_id / "manifest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"release_id": release_id}), encoding="utf-8")
+
+
+def test_sirap_kit_from_another_release_is_rebuilt(tmp_path: Path, monkeypatch) -> None:
+    _empty_artifact_env(tmp_path)
+    _write_kit(tmp_path, "eje-cafetero", "sirap-2026-09-02-v6")
+    _write_kit(tmp_path, "orinoquia", "sirap-2026-12-08-v8")
+    reads: list[str | None] = []
+
+    def fake_indexed(index_url: str | None) -> str:
+        reads.append(index_url)
+        return "sirap-2026-12-08-v8"
+
+    monkeypatch.setattr(runtime_bootstrap, "indexed_sirap_release_id", fake_indexed)
+
+    tasks = {task.name: task for task in planned_tasks(get_settings(), None)}
+
+    assert task_needed(tasks["sirap_eje-cafetero"]) is True
+    assert "sirap-2026-09-02-v6" in tasks["sirap_eje-cafetero"].stale_reason
+    assert task_needed(tasks["sirap_orinoquia"]) is False
+    assert len(reads) == 1
+
+
+def test_sirap_kits_are_kept_when_the_index_cannot_be_read(tmp_path: Path, monkeypatch) -> None:
+    _empty_artifact_env(tmp_path)
+    _write_kit(tmp_path, "eje-cafetero", "sirap-2026-09-02-v6")
+    monkeypatch.setattr(runtime_bootstrap, "indexed_sirap_release_id", lambda index_url: None)
+
+    tasks = {task.name: task for task in planned_tasks(get_settings(), None)}
+
+    assert task_needed(tasks["sirap_eje-cafetero"]) is False
+
+
+def test_placeholder_outputs_never_read_the_index(tmp_path: Path, monkeypatch) -> None:
+    _empty_artifact_env(tmp_path)
+    catalog_path = tmp_path / "download-catalog.json"
+    _write_all_outputs(tmp_path, catalog_path)
+    monkeypatch.setattr(
+        runtime_bootstrap,
+        "indexed_sirap_release_id",
+        lambda index_url: pytest.fail("kits without a release_id need no index"),
+    )
+
+    tasks = planned_tasks(get_settings(), str(catalog_path))
+
+    assert not any(task_needed(task) for task in tasks)

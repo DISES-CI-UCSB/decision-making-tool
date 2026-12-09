@@ -1,0 +1,19 @@
+{
+  "batches": [
+    {
+      "expectedSolutionCount": 172,
+      "id": "national",
+      "manifestUrl": "https://aagibolq28slyfof.public.blob.vercel-storage.com/releases/catalog-v3-8-0/manifest.json"
+    },
+    {
+      "expectedSolutionCount": 56,
+      "id": "sirap-2026-12-08-v8",
+      "manifestUrl": "https://aagibolq28slyfof.public.blob.vercel-storage.com/releases/sirap-2026-12-08-v8/manifest.json"
+    }
+  ],
+  "catalogVersion": "3.8.0",
+  "expectedSolutionCount": 228,
+  "format": "runtime-catalog-release-v1",
+  "generatedAt": "2026-12-09T06:19:40Z",
+  "releaseId": "catalog-v3-8-0"
+}

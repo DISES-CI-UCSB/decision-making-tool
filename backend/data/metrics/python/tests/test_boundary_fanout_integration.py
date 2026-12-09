@@ -16,7 +16,7 @@ from boundaries.boundary_topology import (
     prepare_sparse_boundary_weighted_channels,
 )
 from metric_definitions import computable_metrics
-from raster_metrics import RasterFingerprint, SolutionRaster
+from raster_metrics import RasterFingerprint, SolutionRaster, overlap_km2
 
 
 _PINNED_CACHE_DIR = (
@@ -183,6 +183,155 @@ def test_grouped_main_metrics_match_independent_overlapping_masks(monkeypatch, t
                     assert observed[key] == pytest.approx(expected[key], rel=1e-13, abs=1e-13)
                 else:
                     assert observed[key] == expected[key]
+
+
+def test_grouped_union_metrics_match_independent_overlapping_masks(monkeypatch, tmp_path):
+    """UCS-239 #78/#79/#80: grouped-fanout and scalar paths must agree.
+
+    resguardos and comunidades deliberately overlap at one cell, so a naive
+    sum (rather than a true geometric union) would produce a different
+    #79/#80 value than the scalar per-boundary computation below.
+    """
+    raster = _synthetic_raster()
+    boundary_masks = {
+        "first": np.array([[True, True, False], [True, False, False]]),
+        "second": np.array([[False, True, True], [False, True, False]]),
+        "empty": np.zeros((2, 3), dtype=bool),
+    }
+    features = [_feature(boundary_id) for boundary_id in boundary_masks]
+    index = build_boundary_topology_index(
+        "siraps",
+        features,
+        raster.fingerprint,
+        mode="overlap",
+        mask_provider=lambda feature: boundary_masks[feature.boundary_id],
+    )
+    definitions_by_id = {definition.metric_id: definition for definition in computable_metrics()}
+    definitions = tuple(
+        definitions_by_id[metric_id]
+        for metric_id in (
+            "community_council_territory_pct",
+            "indigenous_community_council_overlap_pct",
+            "indigenous_community_council_overlap_km2",
+        )
+    )
+    monkeypatch.setattr(pipeline, "computable_metrics", lambda: definitions)
+
+    # Deliberately overlapping at (0, 1) so a naive sum would double-count it.
+    layer_masks = {
+        "resguardos": np.array([[True, True, False], [False, False, False]], dtype=bool),
+        "comunidades": np.array([[False, True, True], [True, False, False]], dtype=bool),
+    }
+    layer_values: dict[str, np.ndarray] = {}
+    grouped = pipeline._build_grouped_boundary_primitives(
+        raster,
+        {"siraps": index},
+        definitions,
+        layer_masks,
+        layer_values,
+    )["siraps"]
+    solution = {"id": "synthetic", "domain": "land"}
+
+    for boundary_index, feature in enumerate(features):
+        scalar_raster = raster.with_boundary_mask(boundary_masks[feature.boundary_id])
+        scalar = pipeline._build_metrics(
+            scalar_raster,
+            solution,
+            _manifest(),
+            pipeline._LayerMaskCache(),
+            pipeline._LayerValueCache(),
+            tmp_path,
+            False,
+            subnational=True,
+            preloaded_layer_masks=layer_masks,
+            preloaded_layer_values=layer_values,
+        )
+        overrides = pipeline._grouped_metric_overrides(
+            definitions,
+            grouped,
+            boundary_index,
+            solution,
+            _manifest(),
+        )
+        actual = pipeline._build_metrics(
+            raster,
+            solution,
+            _manifest(),
+            pipeline._LayerMaskCache(),
+            pipeline._LayerValueCache(),
+            tmp_path,
+            False,
+            subnational=True,
+            preloaded_layer_masks=layer_masks,
+            preloaded_layer_values=layer_values,
+            grouped_metric_overrides=overrides,
+            scope_valid_cells=int(grouped.valid_cells[boundary_index]),
+        )
+
+        assert [metric["metricId"] for metric in actual] == [
+            metric["metricId"] for metric in scalar
+        ]
+        for observed, expected in zip(actual, scalar, strict=True):
+            assert observed.keys() == expected.keys()
+            for key in observed:
+                if key == "value" and isinstance(observed[key], float):
+                    assert observed[key] == pytest.approx(expected[key], rel=1e-13, abs=1e-13)
+                else:
+                    assert observed[key] == expected[key]
+
+    # Sanity: the combined (#80) value must reflect a true geometric union,
+    # not the sum of the two layers' individual overlaps (which would
+    # double-count the cell where resguardos and comunidades overlap).
+    scoped = raster.with_boundary_mask(boundary_masks["first"])
+    first_metrics = {
+        m["metricId"]: m
+        for m in pipeline._build_metrics(
+            scoped,
+            solution,
+            _manifest(),
+            pipeline._LayerMaskCache(),
+            pipeline._LayerValueCache(),
+            tmp_path,
+            False,
+            subnational=True,
+            preloaded_layer_masks=layer_masks,
+            preloaded_layer_values=layer_values,
+        )
+    }
+    union_km2 = first_metrics["indigenous_community_council_overlap_km2"]["value"]
+    resguardos_km2 = overlap_km2(
+        scoped.selected_mask, layer_masks["resguardos"], scoped.pixel_area_km2_per_row
+    )
+    comunidades_km2 = overlap_km2(
+        scoped.selected_mask, layer_masks["comunidades"], scoped.pixel_area_km2_per_row
+    )
+    assert union_km2 < resguardos_km2 + comunidades_km2
+
+
+def test_union_overlap_download_blocks_on_first_missing_layer(tmp_path):
+    """UCS-239: a missing sub-layer must block the metric, never undercount."""
+    definitions_by_id = {definition.metric_id: definition for definition in computable_metrics()}
+    pct_definition = definitions_by_id["indigenous_community_council_overlap_pct"]
+    km2_definition = definitions_by_id["indigenous_community_council_overlap_km2"]
+    raster = _synthetic_raster()
+    solution = {"id": "synthetic", "domain": "land"}
+    # _manifest() registers neither 'resguardos' nor 'comunidades', so the
+    # very first layer lookup fails with ManifestError.
+    manifest = _manifest()
+
+    for definition in (pct_definition, km2_definition):
+        metric, mask = pipeline._compute_union_overlap_download(
+            definition,
+            raster,
+            solution,
+            manifest,
+            pipeline._LayerMaskCache(),
+            tmp_path,
+            False,
+        )
+        assert metric["status"] == "blocked"
+        assert metric["value"] is None
+        assert mask is None
 
 
 @pytest.mark.skipif(

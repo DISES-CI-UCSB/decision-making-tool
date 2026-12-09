@@ -9,6 +9,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # GET /version reports it. Build with: GIT_SHA=$(git rev-parse HEAD) docker compose build
+        GIT_SHA: ${GIT_SHA:-unknown}
     environment:
       DMT_ARTIFACT_DIR: ${DMT_ARTIFACT_DIR:-/backend/runtime-artifacts}
       DMT_ARTIFACT_MANIFEST: ${DMT_ARTIFACT_MANIFEST:-/backend/runtime-artifacts/manifest.json}

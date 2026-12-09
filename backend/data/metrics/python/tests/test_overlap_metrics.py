@@ -13,9 +13,10 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
+import metric_definitions
 from calculator_registry import categorical_area_calculator, overlap_area_calculator
 from helpers import layer_mask
-from metric_definitions import computable_metrics
+from metric_definitions import MetricDefinition, computable_metrics, required_layer_ids
 from raster_metrics import overlap_km2, read_layer_values
 
 # Individual named calculators — one per module as representative smoke tests.
@@ -27,7 +28,10 @@ from calculators.ecosystem_coverage import (
     wetlands_km2,
 )
 from calculators.social_governance import (
+    community_council_territory_percent_of_selected,
     community_councils_km2,
+    indigenous_community_council_overlap_km2,
+    indigenous_community_council_overlap_percent_of_selected,
     indigenous_reservations_km2,
 )
 
@@ -245,3 +249,56 @@ class TestSocialGovernanceCalculators:
         mask = layer_mask(uniform_fixture, "empty_layer")
         assert indigenous_reservations_km2(uniform_raster, mask) == pytest.approx(0.0)
         assert community_councils_km2(uniform_raster, mask) == pytest.approx(0.0)
+
+    def test_community_council_territory_percent_of_selected(
+        self, uniform_raster, uniform_fixture
+    ):
+        mask = layer_mask(uniform_fixture, "top_half")
+        expected = (
+            uniform_fixture["layers"]["top_half"]["expected_overlap_km2"]
+            / uniform_raster.selected_area_km2
+            * 100.0
+        )
+        assert community_council_territory_percent_of_selected(
+            uniform_raster, mask
+        ) == pytest.approx(expected)
+
+    def test_indigenous_community_council_union_percent_and_area_agnostic_to_source(
+        self, uniform_raster, uniform_fixture
+    ):
+        """#79/#80 are agnostic to whether the mask passed in is pre-unioned."""
+        mask = layer_mask(uniform_fixture, "top_half")
+        expected_km2 = uniform_fixture["layers"]["top_half"]["expected_overlap_km2"]
+        assert indigenous_community_council_overlap_km2(
+            uniform_raster, mask
+        ) == pytest.approx(expected_km2)
+        assert indigenous_community_council_overlap_percent_of_selected(
+            uniform_raster, mask
+        ) == pytest.approx(expected_km2 / uniform_raster.selected_area_km2 * 100.0)
+
+
+class TestRequiredLayerIdsIncludesUnionMetrics:
+    """UCS-239: required_layer_ids() must flatten layer_ids, not just layer_id."""
+
+    def test_flattens_multi_layer_metrics(self, monkeypatch):
+        synthetic = (
+            MetricDefinition(
+                metric_id="union_only_metric",
+                metric_number=9999,
+                label_key="metrics.union_only_metric",
+                english_label="Union Only",
+                spanish_label="Solo unión",
+                unit="%",
+                format_hint="percent",
+                source_note="Test metric reachable only via layer_ids.",
+                kind="binary_overlap_percent_of_selected",
+                layer_ids=("layer_a", "layer_b"),
+            ),
+        )
+        monkeypatch.setattr(metric_definitions, "METRIC_CATALOG", synthetic)
+
+        assert required_layer_ids() == ("layer_a", "layer_b")
+
+    def test_real_catalog_includes_both_ucs_239_layers(self):
+        assert "resguardos" in required_layer_ids()
+        assert "comunidades" in required_layer_ids()

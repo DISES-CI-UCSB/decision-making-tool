@@ -121,6 +121,21 @@ class HydrationPackage:
             raise HydrationPackageError("hydrationPackage.sirap.releaseId is required.")
         return str(sirap["releaseId"])
 
+    def sirap_packet_manifest_url(self, sirap_id: str) -> str | None:
+        """Packet manifest of one region: sirap.packetManifests (published) or sirap.packetManifestPathnames (source)."""
+        sirap = self.document.get("sirap")
+        if not isinstance(sirap, Mapping):
+            return None
+        for field in ("packetManifests", "packetManifestPathnames"):
+            entries = sirap.get(field)
+            if isinstance(entries, Mapping) and entries.get(sirap_id):
+                return _url_for(
+                    entries[sirap_id],
+                    host=self.public_blob_host,
+                    label=f"hydrationPackage.sirap.{field}.{sirap_id}",
+                )
+        return None
+
     def species_bitset_index_url(self) -> str | None:
         index = self.document.get("speciesBitsetIndex")
         if index is None:

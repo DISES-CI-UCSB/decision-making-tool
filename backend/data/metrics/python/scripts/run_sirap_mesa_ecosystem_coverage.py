@@ -1,10 +1,13 @@
 """Resumable Mesa ecosystem-coverage compute + compact for SIRAP catalog solutions.
 
 Computes mesa-ecosystem-coverage-compact-v1 shards for every SIRAP solution in
-sirap-2026-09-09-v7-endemic, using the 417-row national Mesa feature list on
-each packet grid. Geography denominators are real boundary masks (or the full
-packet grid for the "national" level). solution_data_valid_mask is never used
-as a denominator.
+one SIRAP release (``--release-id``, default sirap-2026-09-09-v7-endemic), using
+the 417-row national Mesa feature list on each packet grid. The input-path flags
+(``--manifest-url``, ``--local-tif-dir``, ``--national-template``,
+``--packet-sources-root``, ``--mesa-catalog``, ``--boundary-cache-dir``) pin a
+rebuild to known inputs; their defaults keep the original local layout.
+Geography denominators are real boundary masks (or the full packet grid for
+the "national" level). solution_data_valid_mask is never used as a denominator.
 
 The "national" compact geography id stays "colombia" so the existing UI overlay
 can resolve it. That id is packet-wide (the regional SIRAP grid), not
@@ -62,11 +65,17 @@ from mesa_ecosystem_coverage import (  # noqa: E402
 from raster_metrics import RasterFingerprint, SolutionRaster, read_solution_raster  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
-RELEASE_ID = "sirap-2026-09-09-v7-endemic"
-MANIFEST_URL = (
-    "https://aagibolq28slyfof.public.blob.vercel-storage.com/"
-    f"releases/{RELEASE_ID}/manifest.json"
-)
+PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+DEFAULT_RELEASE_ID = "sirap-2026-09-09-v7-endemic"
+# Rebound by configure_inputs(); every status file and shard carries RELEASE_ID.
+RELEASE_ID = DEFAULT_RELEASE_ID
+
+
+def release_manifest_url(release_id: str) -> str:
+    return f"{PUBLIC_BLOB_HOST}/releases/{release_id}/manifest.json"
+
+
+MANIFEST_URL = release_manifest_url(DEFAULT_RELEASE_ID)
 DEFAULT_OUTPUT = REPO / "data/metrics/generated/local/sirap-mesa-ecosystem-coverage"
 STATUS_FORMAT = "sirap-mesa-ecosystem-coverage-status-v1"
 COMPACT_FORMAT = "mesa-ecosystem-coverage-compact-v1"
@@ -82,15 +91,23 @@ GEOGRAPHY_LEVELS = (
 )
 CALCULATOR_LEVELS = frozenset({"national", "departments", "siraps"})
 SHARED_NPZ_LEVELS = frozenset({"municipalities", "runaps", "omecs"})
-LOCAL_TIF_DIRS = {
+DEFAULT_LOCAL_TIF_DIRS = {
     "eje-cafetero": Path.home() / "Downloads/sirap/eje_cafetero",
     "orinoquia": Path.home() / "Downloads/sirap/orinoquia",
 }
+LOCAL_TIF_DIRS = dict(DEFAULT_LOCAL_TIF_DIRS)
 NATIONAL_TEMPLATE_CANDIDATES = (
     Path.home()
     / "Downloads/solutions-latest-sept3rd-2026"
     / "Eco17+Estr17+EspRep17+RUNAP_IHEH2022_summary.csv",
 )
+DEFAULT_PACKET_SOURCES_ROOT = REPO / "runtime-artifacts/sirap"
+DEFAULT_MESA_CATALOG = REPO / "data/metrics/cache/mesa-v3/parity-inputs/ecosistemas_IDs_IAVH_2024.csv"
+DEFAULT_BOUNDARY_CACHE_DIR = REPO / "data/metrics/cache/tier1"
+# Rebound by configure_inputs(); the defaults keep the original local layout.
+NATIONAL_TEMPLATE: Path | None = None
+PACKET_SOURCES_ROOT = DEFAULT_PACKET_SOURCES_ROOT
+MESA_CATALOG = DEFAULT_MESA_CATALOG
 EXPECTED_FEATURE_COUNT = 417
 OROBIOMA_ANDINO_CC = "Orobioma Andino Cordillera Central"
 PACKET_NATIONAL_NOTE = (
@@ -173,7 +190,37 @@ def compact_path(output_root: Path, solution_id: str, level: str) -> Path:
     return output_root / "publish" / solution_id / f"{level}.mesa-ecosystem-coverage.compact.json"
 
 
+def configure_inputs(
+    *,
+    release_id: str = DEFAULT_RELEASE_ID,
+    local_tif_dirs: dict[str, Path] | None = None,
+    national_template: Path | None = None,
+    packet_sources_root: Path = DEFAULT_PACKET_SOURCES_ROOT,
+    mesa_catalog: Path = DEFAULT_MESA_CATALOG,
+) -> None:
+    """Bind the release id and input paths this run reads and stamps."""
+
+    global RELEASE_ID, LOCAL_TIF_DIRS, NATIONAL_TEMPLATE, PACKET_SOURCES_ROOT, MESA_CATALOG
+    RELEASE_ID = release_id
+    LOCAL_TIF_DIRS = dict(
+        DEFAULT_LOCAL_TIF_DIRS if local_tif_dirs is None else local_tif_dirs
+    )
+    NATIONAL_TEMPLATE = national_template
+    PACKET_SOURCES_ROOT = packet_sources_root
+    MESA_CATALOG = mesa_catalog
+
+
 def find_national_template() -> tuple[Path, list[dict[str, str]]]:
+    if NATIONAL_TEMPLATE is not None:
+        if not NATIONAL_TEMPLATE.is_file():
+            raise SystemExit(f"Missing national template: {NATIONAL_TEMPLATE}")
+        rows = load_summary_ecosystems(NATIONAL_TEMPLATE)
+        if len(rows) != EXPECTED_FEATURE_COUNT:
+            raise SystemExit(
+                f"National template {NATIONAL_TEMPLATE} has {len(rows)} ecosystem rows, "
+                f"expected {EXPECTED_FEATURE_COUNT}."
+            )
+        return NATIONAL_TEMPLATE, rows
     downloads = Path.home() / "Downloads/solutions-latest-sept3rd-2026"
     cache_v3 = REPO / "data/metrics/cache/mesa-v3"
     candidates: list[Path] = list(NATIONAL_TEMPLATE_CANDIDATES)
@@ -216,7 +263,7 @@ def load_feature_template(output_root: Path) -> FeatureTemplate:
 
 
 def mesa_v3_catalog() -> Path:
-    path = REPO / "data/metrics/cache/mesa-v3/parity-inputs/ecosistemas_IDs_IAVH_2024.csv"
+    path = MESA_CATALOG
     if not path.exists():
         raise SystemExit(f"Missing mesa-v3 catalog: {path}")
     return path
@@ -224,8 +271,7 @@ def mesa_v3_catalog() -> Path:
 
 def packet_catalog(sirap_id: str) -> Path:
     packet = (
-        REPO
-        / "runtime-artifacts/sirap"
+        PACKET_SOURCES_ROOT
         / sirap_id
         / "sources/sirap-coverage/ecosistemas_IDs_IAVH_2024.csv"
     )
@@ -233,12 +279,7 @@ def packet_catalog(sirap_id: str) -> Path:
 
 
 def packet_ecosystem_raster(sirap_id: str) -> Path:
-    path = (
-        REPO
-        / "runtime-artifacts/sirap"
-        / sirap_id
-        / "sources/ecosistemas_IAVH_2024.tif"
-    )
+    path = PACKET_SOURCES_ROOT / sirap_id / "sources/ecosistemas_IAVH_2024.tif"
     if not path.exists():
         raise SystemExit(f"Missing packet ecosystem raster: {path}")
     return path
@@ -867,27 +908,80 @@ def ordered_packet_levels(smoke: bool) -> list[tuple[str, str]]:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--manifest-url", default=MANIFEST_URL)
+    parser.add_argument(
+        "--release-id",
+        default=DEFAULT_RELEASE_ID,
+        help="releaseId stamped into STATUS.json and every shard",
+    )
+    parser.add_argument(
+        "--manifest-url",
+        default=None,
+        help="SIRAP release manifest listing the 56 solutions "
+        "(default: the public manifest of --release-id)",
+    )
+    parser.add_argument(
+        "--local-tif-dir",
+        action="append",
+        dest="local_tif_dirs",
+        metavar="SIRAP_ID=DIR",
+        help="read solution rasters from DIR before downloading displayUrl; "
+        "replaces the ~/Downloads/sirap defaults when given",
+    )
+    parser.add_argument(
+        "--national-template",
+        type=Path,
+        default=None,
+        help="national *_summary.csv with the 417 Mesa ecosystem rows "
+        "(default: search ~/Downloads and data/metrics/cache/mesa-v3)",
+    )
+    parser.add_argument(
+        "--packet-sources-root",
+        type=Path,
+        default=DEFAULT_PACKET_SOURCES_ROOT,
+        help="root holding <sirapId>/sources/ecosistemas_IAVH_2024.tif",
+    )
+    parser.add_argument("--mesa-catalog", type=Path, default=DEFAULT_MESA_CATALOG)
+    parser.add_argument("--boundary-cache-dir", type=Path, default=DEFAULT_BOUNDARY_CACHE_DIR)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--solution-id", action="append", dest="solution_ids")
     parser.add_argument("--level", action="append", dest="levels", choices=GEOGRAPHY_LEVELS)
     return parser.parse_args(argv)
 
 
+def parse_local_tif_dirs(values: Sequence[str] | None) -> dict[str, Path] | None:
+    if not values:
+        return None
+    dirs: dict[str, Path] = {}
+    for value in values:
+        sirap_id, sep, directory = value.partition("=")
+        if not sep or not sirap_id or not directory:
+            raise SystemExit(f"--local-tif-dir must be SIRAP_ID=DIR, got {value!r}")
+        dirs[sirap_id] = Path(directory)
+    return dirs
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    configure_inputs(
+        release_id=args.release_id,
+        local_tif_dirs=parse_local_tif_dirs(args.local_tif_dirs),
+        national_template=args.national_template,
+        packet_sources_root=args.packet_sources_root,
+        mesa_catalog=args.mesa_catalog,
+    )
+    manifest_url = args.manifest_url or release_manifest_url(args.release_id)
     output_root = args.output_root if args.output_root.is_absolute() else REPO / args.output_root
     output_root.mkdir(parents=True, exist_ok=True)
     log_path = output_root / "compute.log"
     write_resume_txt(output_root)
-    log(f"output_root={output_root}", log_path)
+    log(f"output_root={output_root} release_id={RELEASE_ID}", log_path)
 
     template = load_feature_template(output_root)
     log(
         f"feature_template={template.path.name} features={len(template.feature_names)}",
         log_path,
     )
-    manifest = download_manifest(output_root, args.manifest_url)
+    manifest = download_manifest(output_root, manifest_url)
     solutions = load_solutions(manifest)
     status = load_or_init_status(output_root, solutions)
     log(f"status_entries={len(status['entries'])} counts={status_counts(status)}", log_path)
@@ -904,7 +998,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             continue
         by_packet.setdefault(spec.sirap_id, []).append(spec)
 
-    cache_dir = REPO / "data/metrics/cache/tier1"
+    cache_dir = (
+        args.boundary_cache_dir
+        if args.boundary_cache_dir.is_absolute()
+        else REPO / args.boundary_cache_dir
+    )
     boundaries_by_level, boundary_errors = load_all_boundaries(cache_dir)
     if boundary_errors:
         log(f"boundary load errors: {boundary_errors}", log_path)

@@ -42,6 +42,7 @@ from .models import (
     PolygonMetricsRequest,
     PolygonMetricsResponse,
     ReadinessResponse,
+    VersionResponse,
 )
 from .job_queue import DetailedSpeciesJobQueue, JobQueueFullError, JobSnapshot
 from .metric_adapters import (
@@ -62,6 +63,7 @@ from .security_log import (
 )
 from .solution_registry import SolutionRegistryError
 from .species_index import RuntimeSpeciesBitsetIndex
+from .version import version_info
 
 LOGGER = logging.getLogger(__name__)
 _DETAILED_SPECIES_QUEUE: DetailedSpeciesJobQueue | None = None
@@ -211,6 +213,12 @@ async def security_http_exception_handler(
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(status="ok")
+
+
+@app.get("/version", response_model=VersionResponse)
+def version() -> VersionResponse:
+    """The commit, build time, and catalog release this backend is running (no secrets)."""
+    return version_info(get_settings(), get_download_settings().catalog_path)
 
 
 @app.get("/ready", response_model=ReadinessResponse)

@@ -85,6 +85,9 @@ export const CUSTOM_AOI_FAST_METRIC_IDS: CustomPolygonMetricId[] = [
   'protected_area_runap_km2',
   'national_parks_pct',
   'indigenous_territory_pct',
+  'community_council_territory_pct',
+  'indigenous_community_council_overlap_pct',
+  'indigenous_community_council_overlap_km2',
 ];
 
 /** Whole-AOI mix. Known AOIs read these from compact JSON; custom AOIs request them live. */
@@ -351,6 +354,24 @@ export const CUSTOM_AOI_METRIC_DEFINITIONS: Partial<
     labelKey: 'metrics.tier1.indigenous_territory_pct',
     formatHint: 'percent',
   },
+  community_council_territory_pct: {
+    metricId: 'community_council_territory_pct',
+    unit: '%',
+    labelKey: 'metrics.tier1.community_council_territory_pct',
+    formatHint: 'percent',
+  },
+  indigenous_community_council_overlap_pct: {
+    metricId: 'indigenous_community_council_overlap_pct',
+    unit: '%',
+    labelKey: 'metrics.tier1.indigenous_community_council_overlap_pct',
+    formatHint: 'percent',
+  },
+  indigenous_community_council_overlap_km2: {
+    metricId: 'indigenous_community_council_overlap_km2',
+    unit: 'km²',
+    labelKey: 'metrics.tier1.indigenous_community_council_overlap_km2',
+    formatHint: 'number',
+  },
 };
 
 export const OVERVIEW_SECTION_LOOKUP: Record<string, { id: string; labelKey: string }> = {
@@ -461,6 +482,48 @@ export const OVERVIEW_METRIC_BLUEPRINTS: OverviewMetricBlueprint[] = [
     dummyValue: '2.8k km²',
     dummyAreaKm2: 2_800,
     dummyUnitKey: 'analysis.overview.metricUnits.communities',
+    planningDomains: ['land'],
+  },
+  {
+    id: 'metric-80-combined-territory-area',
+    section: 'gains',
+    labelKey: 'analysis.overview.metrics.combinedTerritoryArea',
+    descriptionKey: 'analysis.overview.metrics.combinedTerritoryAreaDesc',
+    iconClass: 'fas fa-layer-group',
+    realMetricId: 'indigenous_community_council_overlap_km2',
+    dummyValue: '49k km²',
+    dummyAreaKm2: 49_000,
+    dummyUnitKey: 'analysis.overview.metricUnits.selected',
+    planningDomains: ['land'],
+  },
+  {
+    id: 'metric-66-indigenous-overlap-pct',
+    section: 'gains',
+    labelKey: 'analysis.overview.metrics.indigenousOverlapPct',
+    descriptionKey: 'analysis.overview.metrics.indigenousOverlapPctDesc',
+    iconClass: 'fas fa-people-group',
+    realMetricId: 'indigenous_territory_pct',
+    dummyValue: '29%',
+    planningDomains: ['land'],
+  },
+  {
+    id: 'metric-78-community-council-overlap-pct',
+    section: 'gains',
+    labelKey: 'analysis.overview.metrics.communityCouncilOverlapPct',
+    descriptionKey: 'analysis.overview.metrics.communityCouncilOverlapPctDesc',
+    iconClass: 'fas fa-handshake',
+    realMetricId: 'community_council_territory_pct',
+    dummyValue: '2%',
+    planningDomains: ['land'],
+  },
+  {
+    id: 'metric-79-combined-territory-overlap-pct',
+    section: 'gains',
+    labelKey: 'analysis.overview.metrics.combinedTerritoryOverlapPct',
+    descriptionKey: 'analysis.overview.metrics.combinedTerritoryOverlapPctDesc',
+    iconClass: 'fas fa-layer-group',
+    realMetricId: 'indigenous_community_council_overlap_pct',
+    dummyValue: '16%',
     planningDomains: ['land'],
   },
   {
@@ -604,7 +667,7 @@ export const COMPARISON_METRIC_BLUEPRINTS: ComparisonMetricBlueprint[] = [
     section: 'protection',
     labelKey: 'analysis.comparison.metrics.indigenousOverlap',
     descriptionKey: 'analysis.comparison.metrics.indigenousOverlapDesc',
-    metricId: 'indigenous_territory_pct',
+    metricId: 'indigenous_community_council_overlap_pct',
     dummyBaseline: '10%',
     dummyCandidate: '12%',
     dummyDelta: '+2%',

@@ -50,9 +50,97 @@ def normalize_summary_class(class_name: str) -> str | None:
     return class_bucket(class_name)
 
 
+@dataclass(frozen=True)
+class SummaryCsvSpeciesCoverage:
+    """Which species the per-solution summary CSV counts for coverage breakdowns.
+
+    The summary CSV is the source of truth for the Species Coverage Breakdown
+    species count (metric #2): a species the Mesa species list carries but the
+    summary CSV omits must not be counted. A summary CSV row with ``met`` true
+    but zero held coverage is a contradictory "met-target-yet-0-km2-coverage"
+    state — an upstream data error, not real coverage — so it is tracked
+    separately and excluded by ``should_include``.
+    """
+
+    included_names: frozenset[str]
+    contradictory_names: frozenset[str]
+
+    def should_include(self, scientific_name: str) -> bool:
+        normalized = normalize_species_name(scientific_name)
+        return (
+            normalized in self.included_names
+            and normalized not in self.contradictory_names
+        )
+
+
+def load_summary_csv_species_membership(
+    summary_csv_path: Path,
+) -> SummaryCsvSpeciesCoverage:
+    """Read which species rows the summary CSV counts, flagging 0-km² contradictions.
+
+    Only rows mapping to a known taxonomic bucket are counted, matching the
+    bucket-gated counting already done on the species-record side (a species
+    without a mapped class never contributes to the breakdown either way).
+    """
+    if not summary_csv_path.exists():
+        raise FileNotFoundError(f"Summary CSV not found at {summary_csv_path}")
+
+    included: set[str] = set()
+    contradictory: set[str] = set()
+
+    with summary_csv_path.open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        for row in reader:
+            if (row.get("feature_type") or "").strip().lower() != "species":
+                continue
+            if normalize_summary_class(row.get("class") or "") is None:
+                continue
+            name = normalize_species_name(row.get("feature") or "")
+            if not name:
+                continue
+            included.add(name)
+            if is_met_with_zero_held(row):
+                contradictory.add(name)
+
+    return SummaryCsvSpeciesCoverage(
+        included_names=frozenset(included),
+        contradictory_names=frozenset(contradictory),
+    )
+
+
+def is_met_with_zero_held(row: dict[str, Any]) -> bool:
+    """A summary CSV row claiming its target was met while holding no coverage.
+
+    This is a science-team data error, not a real result: such a species is
+    left out of species counts entirely, neither met nor not met (UCS-205).
+    """
+    return _parse_bool(row.get("met")) and _held_is_zero(row)
+
+
+def _held_is_zero(row: dict[str, Any]) -> bool:
+    # absolute_held_km2 is the real area held; absolute_held is a Mesa
+    # planning-unit cell count, not an area, so it's not usable for a "0 km2"
+    # check. relative_held (a 0-1 fraction) is the fallback for formats that
+    # carry no km2 column at all.
+    held = _parse_optional_float(row.get("absolute_held_km2"))
+    if held is None:
+        held = _parse_optional_float(row.get("relative_held"))
+    return held is not None and held <= 0
+
+
+def _parse_optional_float(value: Any) -> float | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
 def species_lookup_by_name(records: list[SpeciesRecord]) -> dict[str, SpeciesRecord]:
     """Build a lookup keyed like summary CSV feature names."""
-    return {_normalize_species_name(record.scientific_name): record for record in records}
+    return {normalize_species_name(record.scientific_name): record for record in records}
 
 
 def compute_species_group_coverage_details(
@@ -77,7 +165,7 @@ def compute_species_group_coverage_details(
     with summary_csv_path.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
         for row in reader:
-            if (row.get("type") or "").strip().lower() != "species":
+            if (row.get("feature_type") or "").strip().lower() != "species":
                 continue
 
             group = normalize_summary_class(row.get("class") or "")
@@ -87,7 +175,7 @@ def compute_species_group_coverage_details(
 
             met = _parse_bool(row.get("met"))
             status = "unknown"
-            record = lookup.get(_normalize_species_name(row.get("feature") or ""))
+            record = lookup.get(normalize_species_name(row.get("feature") or ""))
             if record is None:
                 unmatched_species_count += 1
             else:
@@ -134,6 +222,6 @@ def _normalize_iucn_status(value: str) -> str:
     return "unknown"
 
 
-def _normalize_species_name(value: str) -> str:
+def normalize_species_name(value: str) -> str:
     normalized = value.replace("_", " ").strip().lower()
     return re.sub(r"\s+", " ", normalized)

@@ -74,3 +74,80 @@ def test_release_index_url_comes_from_the_environment_first(monkeypatch) -> None
     monkeypatch.setenv("DMT_CATALOG_RELEASE_INDEX_URL", "https://storage.test/stage-a/catalog-release-index.json")
 
     assert default_release_index_url() == "https://storage.test/stage-a/catalog-release-index.json"
+
+
+def test_repeated_release_index_urls_build_one_registry_for_both_releases(tmp_path: Path, monkeypatch) -> None:
+    """The live site's older release keeps its downloads while a newer release is added."""
+    import scripts.build_download_catalog as builder
+
+    old_regional = "releases/sirap-v7/eje-cafetero/solution.tif"
+    new_regional = "releases/sirap-v8/eje-cafetero/solution.tif"
+    documents = {
+        "https://host.test/old/index.json": {
+            "batches": [
+                {"id": "national", "manifestUrl": "https://host.test/shared/national.json"},
+                {"id": "sirap-v7", "manifestUrl": "https://host.test/old/sirap.json"},
+            ]
+        },
+        "https://host.test/new/index.json": {
+            "batches": [
+                {"id": "national", "manifestUrl": "https://host.test/shared/national.json"},
+                {"id": "sirap-v8", "manifestUrl": "https://host.test/new/sirap.json"},
+            ]
+        },
+        "https://host.test/shared/national.json": {"layers": [{"blobPath": NATIONAL_LAYER}], "solutions": []},
+        "https://host.test/old/sirap.json": {
+            "solutions": [{"scope": "sirap", "sirapId": "eje-cafetero", "blobPath": old_regional}]
+        },
+        "https://host.test/new/sirap.json": {
+            "solutions": [{"scope": "sirap", "sirapId": "eje-cafetero", "blobPath": new_regional}]
+        },
+    }
+    fetched: list[str] = []
+
+    def fake_fetch(url: str) -> dict[str, object]:
+        fetched.append(url)
+        return documents[url]
+
+    monkeypatch.setattr(builder, "fetch_json", fake_fetch)
+    output = tmp_path / "download-catalog.json"
+
+    exit_code = main(
+        [
+            "--release-index-url",
+            "https://host.test/old/index.json",
+            "--release-index-url",
+            "https://host.test/new/index.json",
+            "--output",
+            str(output),
+        ]
+    )
+
+    assert exit_code == 0
+    catalog = FileObjectCatalog(output)
+    assert catalog.lookup(NATIONAL_LAYER).sirap_id is None
+    assert catalog.lookup(old_regional).sirap_id == "eje-cafetero"
+    assert catalog.lookup(new_regional).sirap_id == "eje-cafetero"
+    document = json.loads(output.read_text(encoding="utf-8"))
+    assert document["releaseIndexUrls"] == ["https://host.test/old/index.json", "https://host.test/new/index.json"]
+    assert document["releaseIndexUrl"] == "https://host.test/old/index.json"
+    # A manifest listed by both indexes is read once.
+    assert fetched.count("https://host.test/shared/national.json") == 1
+    assert len(document["sources"]) == 3
+
+
+def test_single_release_index_url_still_works(tmp_path: Path, monkeypatch) -> None:
+    import scripts.build_download_catalog as builder
+
+    documents = {
+        "https://host.test/index.json": {"batches": [{"id": "national", "manifestUrl": "https://host.test/n.json"}]},
+        "https://host.test/n.json": {"layers": [{"blobPath": NATIONAL_LAYER}], "solutions": []},
+    }
+    monkeypatch.setattr(builder, "fetch_json", lambda url: documents[url])
+    monkeypatch.setenv("DMT_CATALOG_RELEASE_INDEX_URL", "https://host.test/index.json")
+    output = tmp_path / "download-catalog.json"
+
+    assert main(["--output", str(output)]) == 0
+    document = json.loads(output.read_text(encoding="utf-8"))
+    assert document["releaseIndexUrl"] == "https://host.test/index.json"
+    assert document["releaseIndexUrls"] == ["https://host.test/index.json"]

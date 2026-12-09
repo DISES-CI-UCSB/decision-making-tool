@@ -27,6 +27,30 @@ class SpeciesTargetPolicyError(ValueError):
     """Raised when species targets cannot be bound without guessing."""
 
 
+def coverage_target_met(
+    *,
+    selected: float,
+    total: float,
+    target_pct: float | None,
+    tolerance: float = 0.0,
+) -> bool:
+    """Return whether ``selected / total`` reaches ``target_pct`` percent.
+
+    ``tolerance`` is in the same units as ``selected`` and ``total``. A value
+    that sits at most that far below the target line still counts as met, so a
+    species at exactly the target is not lost to floating-point or rounding
+    error: 44.37 of 261.0 km² is exactly 17 %, but ``261.0 * 0.17`` is
+    44.370000000000005. Callers pass the 1e-6 km² rounding step of the
+    species-goals columns. With ``tolerance`` 0 this is the exact ratio test.
+    """
+
+    if target_pct is None or total <= 0:
+        return False
+    if (selected / total) * 100.0 >= target_pct:
+        return True
+    return tolerance > 0 and selected >= total * (target_pct / 100.0) - tolerance
+
+
 def normalize_species_feature_id(value: str) -> str:
     """Match manifest feature IDs using the generator's exact normalization."""
 

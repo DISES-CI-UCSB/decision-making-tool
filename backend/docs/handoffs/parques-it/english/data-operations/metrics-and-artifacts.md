@@ -81,8 +81,11 @@ Cache flags are not interchangeable:
 | Neither                                            | Resuming an interrupted run with unchanged inputs and contracts                     | Existing valid output may be reused                               |
 | `--national-only`                                  | Deliberate national-only diagnostic                                                 | Not acceptable for an AOI production release                      |
 | `--skip-species` / `--skip-species-boundary-level` | Deliberate diagnostic or documented partial product                                 | Skipped species values are not a complete production release      |
+| `--species-calculator geotiff`                     | Scientific comparison against the legacy exact-overlap calculator only (see UCS-411) | Not a production mode; never a substitute for the sparse default  |
 
 Always pass the intended `--manifest-url` for staging or production. Do not let an implicit default select the release input accidentally.
+
+**Species calculator default:** `main.py` defaults to `--species-calculator sparse`, which leaves the ten species summaries `derivation_needed` and never reads a species GeoTIFF or makes a species-raster network request. Run `reconcile_species_summaries.py` afterward (new step 3; see [backend/README.md](../../../../../README.md#production-sequence)) to derive those summaries from Calculator A's sparse-matrix output before publishing. Both the sparse calculator and `reconcile_species_summaries.py` require the pinned species metadata snapshot (`build_pinned_species_metadata.py`) in addition to sparse matrices — production preflight fails early, naming what's missing, if either input is absent. `--species-calculator geotiff` restores the old per-species-raster path for deliberate comparison; it is deprecated and must never be the production default.
 
 ### 2. Validate contracts before computation
 
