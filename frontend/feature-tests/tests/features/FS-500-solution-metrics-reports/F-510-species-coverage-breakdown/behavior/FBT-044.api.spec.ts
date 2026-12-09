@@ -1,6 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import { mapWithConcurrency } from '../../../../support/downloads/bounded-concurrency.ts';
+import { requestSignedUrl } from '../../../../support/downloads/service-client.ts';
 import { serviceConfig } from '../../../../support/downloads/service-config.ts';
+import {
+  createTestAccountFactory,
+  type TestAccount,
+  type TestAccountFactory,
+} from '../../../../support/downloads/test-accounts.ts';
 import { narrateCatalogTest } from '../../../../support/reporting/test-narration.ts';
 import { resolveTestTarget } from '../../../../support/targets/test-target-profile.ts';
 
@@ -14,6 +20,8 @@ type JsonObject = { [key: string]: JsonValue };
 
 interface SolutionRecord {
   id: string;
+  /** The SIRAP region of a regional solution; empty for a national one. */
+  sirapId: string;
   metadataUrl: string | null;
   compactUrl: string | null;
   goalsUrl: string | null;
@@ -50,6 +58,45 @@ interface SolutionReading {
 /** Thrown for 429, 5xx, or no reply: the data could not be read, which is not a failure of the behavior. */
 class UnavailableError extends Error {}
 
+/** Addresses in the Private Layer Bucket, which the app reads only through signed links (PrivateLayerFileService). */
+const privateBucketPrefix = `https://storage.googleapis.com/${serviceConfig.bucket}/`;
+const isPrivateAddress = (url: string) => url.startsWith(privateBucketPrefix);
+
+/** The object key the signing service expects, decoded the way the app's objectKeyFromBucketUrl decodes it. */
+function privateObjectKey(url: string): string {
+  return url.slice(privateBucketPrefix.length).split(/[?#]/, 1)[0].split('/').map(decodeURIComponent).join('/');
+}
+
+/** Turns a published address into one an anonymous fetch can read. Never logs or returns a signed link in a message. */
+type ReadableAddress = (url: string) => Promise<string>;
+
+/**
+ * Swaps a Private Layer Bucket address for a signed link from the backend's Blob URL Signing Service, as the app does
+ * for a signed-in user granted the file's region. Public addresses pass through unchanged.
+ */
+function signedLinkReader(request: APIRequestContext, account: () => Promise<TestAccount>): ReadableAddress {
+  return async (url) => {
+    if (!isPrivateAddress(url)) return url;
+    const objectKey = privateObjectKey(url);
+    let reply: Awaited<ReturnType<typeof requestSignedUrl>>;
+    try {
+      reply = await requestSignedUrl(request, objectKey, (await account()).idToken);
+    } catch (error) {
+      throw new UnavailableError(`no signed link for ${objectKey} (${(error as Error).message.split('\n')[0]})`);
+    }
+    if (reply.status === 429 || reply.status >= 500) {
+      throw new UnavailableError(`the signing service returned ${reply.status} for ${objectKey}`);
+    }
+    const link = reply.body?.url;
+    if (reply.status !== 200 || typeof link !== 'string') {
+      throw new Error(
+        `the signing service refused ${objectKey}: ${reply.status} ${reply.body?.detail?.status ?? 'no reason'}`,
+      );
+    }
+    return link;
+  };
+}
+
 /** Mirrors backend species_taxonomy.class_bucket: batching suffixes like `_1` are not taxonomy. */
 const CLASS_TO_GROUP: Record<string, string> = {
   mammalia: 'mammals',
@@ -71,26 +118,32 @@ const isObject = (value: unknown): value is JsonObject =>
 const httpUrl = (value: unknown): string | null =>
   typeof value === 'string' && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
 
-async function fetchText(url: string): Promise<string> {
+/** First line of an error, with any address removed so a signed link never reaches a report. */
+const errorLine = (error: unknown) => (error as Error).message.split('\n')[0].replace(/https:\/\/\S+/g, '[link]');
+
+/** Reads a published file. Messages name the published address, never the signed link it was read through. */
+async function fetchText(url: string, readable: ReadableAddress = async (address) => address): Promise<string> {
+  const address = await readable(url);
+  const via = address === url ? '' : ' through a signed link';
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(requestTimeoutMs) });
+    response = await fetch(address, { signal: AbortSignal.timeout(requestTimeoutMs) });
   } catch (error) {
-    throw new UnavailableError(`no reply from ${url} (${(error as Error).message.split('\n')[0]})`);
+    throw new UnavailableError(`no reply from ${url}${via} (${errorLine(error)})`);
   }
   if (response.status === 429 || response.status >= 500) {
-    throw new UnavailableError(`${url} returned ${response.status}`);
+    throw new UnavailableError(`${url}${via} returned ${response.status}`);
   }
-  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  if (!response.ok) throw new Error(`${url}${via} returned ${response.status}`);
   try {
     return await response.text();
   } catch (error) {
-    throw new UnavailableError(`reading ${url} stopped (${(error as Error).message.split('\n')[0]})`);
+    throw new UnavailableError(`reading ${url}${via} stopped (${errorLine(error)})`);
   }
 }
 
-async function fetchJsonObject(url: string): Promise<JsonObject> {
-  const document = JSON.parse(await fetchText(url)) as JsonValue;
+async function fetchJsonObject(url: string, readable?: ReadableAddress): Promise<JsonObject> {
+  const document = JSON.parse(await fetchText(url, readable)) as JsonValue;
   if (!isObject(document)) throw new Error(`${url} is not a JSON object`);
   return document;
 }
@@ -231,14 +284,14 @@ function goalsFileTotals(goals: JsonObject): Array<[string, number]> {
   return totals;
 }
 
-async function readSolution(solution: SolutionRecord): Promise<SolutionReading> {
+async function readSolution(solution: SolutionRecord, readable: ReadableAddress): Promise<SolutionReading> {
   const { id } = solution;
   const unreadable = (detail: string): SolutionReading => ({ id, unreadable: { verdict: 'failed', detail } });
   try {
     if (!solution.compactUrl || !solution.goalsUrl) {
       return unreadable('the manifest lists no compact metrics file or no goals file');
     }
-    const goals = await fetchJsonObject(solution.goalsUrl);
+    const goals = await fetchJsonObject(solution.goalsUrl, readable);
     const source = isObject(goals.source) ? goals.source : {};
     /** National goals files carry the path of the CSV on the machine that built them, so the manifest address wins. */
     const summaryCsvUrl =
@@ -248,14 +301,17 @@ async function readSolution(solution: SolutionRecord): Promise<SolutionReading> 
     if (!summaryCsvUrl) {
       return unreadable('no summary CSV address in the manifest metadataUrl or goals source.summaryCsvUrl');
     }
-    const [csvText, compact] = await Promise.all([fetchText(summaryCsvUrl), fetchJsonObject(solution.compactUrl)]);
+    const [csvText, compact] = await Promise.all([
+      fetchText(summaryCsvUrl, readable),
+      fetchJsonObject(solution.compactUrl, readable),
+    ]);
     const reported = [...metricsFileTotals(compact), ...goalsFileTotals(goals)];
     if (reported.length === 0) {
       return unreadable('neither the metrics file nor the goals file reports a species total');
     }
     return { id, summaryCsvUrl, species: readSummarySpecies(csvText), reported };
   } catch (error) {
-    const detail = (error as Error).message.split('\n')[0];
+    const detail = errorLine(error);
     return { id, unreadable: { verdict: error instanceof UnavailableError ? 'inconclusive' : 'failed', detail } };
   }
 }
@@ -299,9 +355,27 @@ function evaluate(reading: SolutionReading, universe: Record<string, number>): S
 test.describe('FBT-044', () => {
   let solutions: SolutionRecord[] = [];
   let manifestUrls: string[] = [];
+  let factory: TestAccountFactory | undefined;
+  let regionalReader: Promise<TestAccount> | undefined;
+  /** Regions whose land solutions name a Private Layer Bucket file; the reading account is granted exactly these. */
+  let privateRegions: string[] = [];
+
+  /** One throwaway regional user, created only when a file is private, as the app needs one to read such files. */
+  const regionalAccount = (): Promise<TestAccount> => {
+    regionalReader ??= (async () => {
+      factory = createTestAccountFactory();
+      return factory.create({
+        status: 'active',
+        role: 'sirap-user',
+        allowedSirapIds: privateRegions,
+        authenticator: true,
+      });
+    })();
+    return regionalReader;
+  };
 
   test.beforeAll(async () => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     try {
       const index = await fetchJsonObject(target.catalogReleaseIndexUrl);
       const batches = Array.isArray(index.batches) ? index.batches : [];
@@ -315,6 +389,7 @@ test.describe('FBT-044', () => {
           const urls = isObject(record.precomputedMetricUrls) ? record.precomputedMetricUrls : {};
           solutions.push({
             id: String(record.id),
+            sirapId: typeof record.sirapId === 'string' ? record.sirapId.trim() : '',
             metadataUrl: httpUrl(record.metadataUrl),
             compactUrl: httpUrl(urls.compactCache) ?? httpUrl(urls.compact),
             goalsUrl: httpUrl(urls.goals),
@@ -327,25 +402,48 @@ test.describe('FBT-044', () => {
       }
       throw error;
     }
+    privateRegions = [
+      ...new Set(
+        solutions
+          .filter(({ sirapId, metadataUrl, compactUrl, goalsUrl }) =>
+            sirapId && [metadataUrl, compactUrl, goalsUrl].some((url) => url !== null && isPrivateAddress(url)),
+          )
+          .map(({ sirapId }) => sirapId),
+      ),
+    ].sort();
+    if (privateRegions.length > 0) await regionalAccount();
+  });
+
+  test.afterAll(async () => {
+    test.setTimeout(60_000);
+    await factory?.cleanUp();
   });
 
   test(
     "A solution's Species Coverage Breakdown never reports more species than the solution's summary CSV lists.",
-    async () => {
+    async ({ request }) => {
       test.setTimeout(300_000);
       await narrateCatalogTest('FBT-044');
+      const readable = signedLinkReader(request, regionalAccount);
 
       await test.step(`The Runtime Catalog at ${target.catalogReleaseIndexUrl} lists land solutions`, async () => {
         test.info().annotations.push({
           type: 'Solutions checked',
-          description: `${solutions.length} land solutions from ${manifestUrls.length} manifests.`,
+          description:
+            `${solutions.length} land solutions from ${manifestUrls.length} manifests; ` +
+            (privateRegions.length > 0
+              ? `files of ${privateRegions.join(', ')} are in the Private Layer Bucket and are read through ` +
+                'signed links issued to a throwaway user granted those regions.'
+              : 'every file is public.'),
         });
         expect(solutions.length, 'land solutions listed in the published manifests').toBeGreaterThan(0);
       });
 
       let readings: SolutionReading[] = [];
       await test.step('Each solution’s metrics file, goals file, and summary CSV are read', async () => {
-        readings = await mapWithConcurrency(solutions, serviceConfig.bulkCheckConcurrency, readSolution);
+        readings = await mapWithConcurrency(solutions, serviceConfig.bulkCheckConcurrency, (solution) =>
+          readSolution(solution, readable),
+        );
       });
       const universe = speciesUniverse(readings);
       const outcomes = readings.map((reading) => evaluate(reading, universe));
@@ -384,6 +482,7 @@ test.describe('FBT-044', () => {
           {
             target: target.name,
             manifests: manifestUrls,
+            privateRegionsReadThroughSignedLinks: privateRegions,
             checked: outcomes.length,
             speciesUniverse: universe,
             failed,
