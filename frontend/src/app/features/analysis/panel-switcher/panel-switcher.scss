@@ -2720,13 +2720,25 @@
 }
 
 .aoi-mec-modal-table-wrapper th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   background: #fff;
   font-size: 9px;
   text-transform: uppercase;
   color: #64748b;
+}
+
+// Only column headings pin to the top. Row names are `th` too: pinned vertically, they leave
+// their own rows while the list scrolls, most visibly inside the translated virtual viewport.
+// The head pins as one block so a second heading row cannot slide over the first and leave
+// the rowspan category heading hanging over a row name.
+.aoi-mec-modal-table-wrapper thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.aoi-mec-modal-table-wrapper thead th {
+  position: sticky;
+  z-index: 2;
 }
 
 .aoi-mec-coverage-bar {

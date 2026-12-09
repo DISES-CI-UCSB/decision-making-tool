@@ -6947,7 +6947,7 @@
                 @for (heading of expandedMecColumnHeadings; track heading.id) {
                   <th
                     [id]="'aoi-mec-modal-heading-' + heading.id"
-                    class="aoi-mec-modal-data-heading top-[31px]"
+                    class="aoi-mec-modal-data-heading"
                     scope="col"
                   >
                     <app-table-header-tooltip
@@ -6991,6 +6991,7 @@
                   [attr.colspan]="isExpandedMecState() ? 7 : 3"
                 >
                   <cdk-virtual-scroll-viewport
+                    #mecModalViewport
                     id="aoi-mec-modal-virtual-viewport"
                     class="block h-[48vh] max-h-120 min-h-40 w-full overflow-x-hidden! overflow-y-auto"
                     [itemSize]="mecModalVirtualRowSize"
