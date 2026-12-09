@@ -60,7 +60,7 @@ def calculate_custom_polygon_metrics(
             artifact.raster_layers,
             artifact.species_matrices,
             artifact.species_index,
-            artifact.species_pool_sizes,
+            artifact.species_universe,
             metric_ids,
             aoi_mask=polygon_mask,
             selected_raster=selected_in_aoi,

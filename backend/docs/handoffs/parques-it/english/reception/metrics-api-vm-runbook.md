@@ -111,6 +111,8 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
    docker compose -f backend/docker-compose.yml run --rm backend hydrate
    ```
 
+   Since UCS-410 every runtime artifact carries the species list its custom-area species numbers count: the science team's summary-CSV species minus the 6 with no modelled range, 8,123 for catalog 3.8.0, pinned in `backend/layer-manifest/release-contract.json`. An artifact hydrated before that, or from another pinned list, still loads, but its species richness, threatened, endemic, and % of National Species Total come back unavailable (`species_universe_unavailable`). Rerun this step after updating to such an image. `/ready` shows the list under `artifact_state.metadata.species_universe`.
+
 8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today catalog 3.8.0: the national `catalog-v3-8-0` and SIRAP `sirap-2026-12-08-v8` manifests) into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at. Without `--release-index-url`, the index comes from `DMT_CATALOG_RELEASE_INDEX_URL`, which the image sets to the GTIC 3.8.0 index on the public bucket (`catalog-releases/3.8.0-stage-b/`).
 
    ```bash
@@ -207,7 +209,7 @@ The full Metrics API list is in [installation-configuration.md](./installation-c
 
 ## Kubernetes and other container platforms
 
-On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 and 8, the image prepares itself. With `DMT_AUTO_HYDRATE=true` (the image default), every start checks for four outputs and builds the missing ones, in this order, in a background thread. An existing registry or SIRAP kit from another catalog release (not the one `DMT_CATALOG_RELEASE_INDEX_URL` names) is rebuilt too, and keeps serving until the new one is written:
+On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 and 8, the image prepares itself. With `DMT_AUTO_HYDRATE=true` (the image default), every start checks for four outputs and builds the missing ones, in this order, in a background thread. An existing registry or SIRAP kit from another catalog release (not the one `DMT_CATALOG_RELEASE_INDEX_URL` names) is rebuilt too, and so is a national artifact or SIRAP kit that records no counted species list, or another one than the image pins (see step 7). Each keeps serving until the new one is written, and a rebuilt national artifact is loaded without a restart:
 
 1. `download_catalog`: the Signable File Registry, `download-catalog.json` (seconds).
 2. `national_artifact`: the national runtime artifact, `manifest.json`. Most of the time goes into building a 2.4 GB species bitset on one CPU core.

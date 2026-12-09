@@ -33,6 +33,12 @@ from .solution_registry import (
     SolutionRegistryError,
     build_solution_registry,
 )
+from .counted_species import (
+    CountedSpeciesUniverse,
+    SpeciesUniverseUnavailable,
+    load_counted_species,
+    pins_mismatch_reason,
+)
 from .species_index import (
     RuntimeSpeciesBitsetIndex,
     RuntimeSpeciesIndex,
@@ -116,6 +122,8 @@ class RuntimeArtifact:
     species_matrices: dict[str, RuntimeSpeciesMatrix] = field(default_factory=dict)
     species_index: RuntimeSpeciesIndex | RuntimeSpeciesBitsetIndex | None = None
     species_pool_sizes: dict[str, Any] = field(default_factory=dict)
+    # The species custom-AOI species metrics count; None makes them unavailable.
+    species_universe: CountedSpeciesUniverse | None = None
     ecosystem_inventory: RuntimeEcosystemInventory | None = None
     mesa_coverage: RuntimeMesaCoverage | None = None
     sirap_coverage: RuntimeSirapCoverage | None = None
@@ -481,6 +489,40 @@ def _load_species_bitset(
         )
     except SpeciesIndexLoadError as exc:
         raise ArtifactValidationError(str(exc)) from exc
+
+
+def _load_species_universe(
+    manifest_path: Path,
+    manifest: dict[str, Any],
+) -> tuple[CountedSpeciesUniverse | None, dict[str, Any]]:
+    """The artifact's counted species list, or None with the reason species metrics are unavailable.
+
+    A missing, altered, or stale list does not fail the artifact: every other metric still works,
+    and the species metrics fail closed instead of counting the catalog species pool.
+    """
+    raw = manifest.get("species_universe")
+    if raw is None:
+        return None, {"status": "unavailable", "reason": "species_universe_not_packaged"}
+    if not isinstance(raw, dict) or not isinstance(raw.get("path"), str) or not raw["path"]:
+        return None, {"status": "unavailable", "reason": "species_universe_entry_invalid"}
+    stale = pins_mismatch_reason(raw)
+    if stale is not None:
+        return None, {"status": "unavailable", "reason": "species_universe_stale", "detail": stale}
+    path = _relative_artifact_path(manifest_path, raw["path"])
+    checksum = raw.get("checksum")
+    if not path.is_file():
+        return None, {"status": "unavailable", "reason": "species_universe_file_missing"}
+    if (
+        not isinstance(checksum, dict)
+        or checksum.get("algorithm") != "sha256"
+        or _sha256(path) != checksum.get("value")
+    ):
+        return None, {"status": "unavailable", "reason": "species_universe_checksum_mismatch"}
+    try:
+        universe = load_counted_species(path, raw)
+    except SpeciesUniverseUnavailable as exc:
+        return None, {"status": "unavailable", "reason": "species_universe_invalid", "detail": str(exc)}
+    return universe, universe.metadata()
 
 
 def _load_ecosystem_inventory(
@@ -959,11 +1001,25 @@ def _load_raster_artifact(
         if isinstance(manifest.get("species_pool_sizes"), dict)
         else {}
     )
+    species_universe, species_universe_metadata = _load_species_universe(manifest_path, manifest)
+    if species_universe is None:
+        LOGGER.warning(
+            "Custom AOI species metrics are unavailable: no counted species universe",
+            extra={"species_universe": species_universe_metadata},
+        )
     species_index: RuntimeSpeciesIndex | RuntimeSpeciesBitsetIndex | None = None
     species_index_metadata: dict[str, Any] = {"status": "not_configured"}
     species_index = _load_species_bitset(manifest_path, manifest)
     if species_index is not None:
         species_index_metadata = species_index.metadata()
+        if species_universe is not None:
+            # Counted species the bitset can find. Fewer than species_count means some summary-CSV
+            # species have no range in this artifact, so no AOI can reach 100% of #28.
+            species_universe_metadata["indexed_species_count"] = sum(
+                1
+                for entry in species_index.metadata_document.species
+                if species_universe.counts(entry.scientific_name)
+            )
     elif species_matrices:
         try:
             species_index = load_runtime_species_index(species_matrices)
@@ -1020,6 +1076,7 @@ def _load_raster_artifact(
         "species_matrix_groups": sorted(species_matrices.keys()),
         "species_index": species_index_metadata,
         "species_pool_sizes": species_pool_sizes,
+        "species_universe": species_universe_metadata,
         "ecosystem_inventory": ecosystem_inventory_metadata,
         "mesa_coverage": mesa_coverage_metadata,
         "sirap_coverage": sirap_coverage_metadata,
@@ -1033,6 +1090,7 @@ def _load_raster_artifact(
         species_matrices=species_matrices,
         species_index=species_index,
         species_pool_sizes=species_pool_sizes,
+        species_universe=species_universe,
         ecosystem_inventory=ecosystem_inventory,
         mesa_coverage=mesa_coverage,
         sirap_coverage=sirap_coverage,
@@ -1200,6 +1258,43 @@ def get_runtime_artifact_for_solution(
                 extra={"sirap_id": sirap_id, "solution_id": solution_id},
             )
     return get_runtime_artifact(settings)
+
+
+def reload_runtime_artifact(settings: Settings) -> ArtifactState:
+    """Serve a national artifact that was rebuilt in place, without a restart.
+
+    warmup_artifacts keeps a loaded artifact until restart, so first-boot bootstrap calls this
+    after rebuilding a stale one. The new artifact loads outside the lock, so requests keep using
+    the old one meanwhile. The old one is not closed: a request may still be reading it, and it is
+    released when that ends. If the new one does not load, the old one keeps serving.
+    """
+    global _RUNTIME_ARTIFACT, _RUNTIME_SETTINGS_KEY, _RUNTIME_STATE, _RUNTIME_MANIFEST_MTIME_NS
+
+    with _RUNTIME_LOCK:
+        loaded = _RUNTIME_STATE is not None and _RUNTIME_STATE.available
+    if not loaded:
+        return warmup_artifacts(settings)
+
+    manifest_mtime_ns = _manifest_mtime_ns(settings.artifact_manifest_path)
+    try:
+        artifact, state = load_runtime_artifact(settings)
+    except ArtifactValidationError as exc:
+        LOGGER.warning(
+            "Rebuilt runtime artifact did not load; the previous one keeps serving",
+            extra={"reason": str(exc)},
+        )
+        return warmup_artifacts(settings)
+
+    with _RUNTIME_LOCK:
+        _RUNTIME_ARTIFACT = artifact
+        _RUNTIME_STATE = state
+        _RUNTIME_SETTINGS_KEY = _settings_key(settings)
+        _RUNTIME_MANIFEST_MTIME_NS = manifest_mtime_ns
+    LOGGER.info(
+        "Reloaded the rebuilt runtime artifact",
+        extra={"artifact_version": state.artifact_version},
+    )
+    return state
 
 
 def reset_runtime_artifact_cache() -> None:

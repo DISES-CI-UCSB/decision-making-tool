@@ -868,9 +868,20 @@ def test_land_solution_build_produces_a_loadable_artifact(
             "Fixture mammals",
         ) == pytest.approx(0.5)
         assert artifact.solution_registry is not None
+        # UCS-410: custom-AOI species numbers count the 8,123 summary-CSV species.
+        assert state.metadata["species_universe"]["status"] == "ready"
+        assert artifact.species_universe is not None
+        assert artifact.species_universe.species_count == 8123
     finally:
         artifact.close()
 
+    assert manifest["species_universe"]["species_count"] == 8123
+    assert manifest["species_pool_sizes"]["total_non_fish"] == 8123
+    assert {
+        "path": manifest["species_universe"]["path"],
+        "size_bytes": manifest["species_universe"]["size_bytes"],
+        "checksum": manifest["species_universe"]["checksum"],
+    } in manifest["files"]
     assert manifest["reference_grid"]["name"] == "land-solution"
     assert manifest["reference_grid"]["crs"] == "EPSG:9377"
     assert manifest["reference_grid"]["pin"]["valid_cell_count"] == MEC_VALID_CELLS

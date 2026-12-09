@@ -234,6 +234,17 @@ def load_pinned_zero_range_species() -> frozenset[str]:
     """
     path, expected_sha256 = _pin("speciesZeroRange")
     _universe_path, universe_sha256 = _pin("speciesUniverse")
+    return load_zero_range_species(path, expected_sha256, universe_sha256)
+
+
+def load_zero_range_species(
+    path: Path, expected_sha256: str, universe_sha256: str
+) -> frozenset[str]:
+    """Normalized names in a zero-range list, checked against its pins.
+
+    Fails closed when the file is missing, altered, or built from a universe
+    other than ``universe_sha256``.
+    """
     try:
         payload = path.read_bytes()
     except OSError as exc:

@@ -383,6 +383,10 @@ def test_builds_regional_manifest_with_expected_shape(
     )
     assert manifest["species_matrices"][0]["group"] == "plants"
     assert set(manifest["species_bitset"]) == {"data", "metadata"}
+    # UCS-410: SIRAP #28 divides by Colombia's 8,123 counted species, not the packet's pool.
+    assert manifest["species_universe"]["species_count"] == 8123
+    assert manifest["species_pool_sizes"]["total_non_fish"] == 8123
+    assert (artifact_dir / manifest["species_universe"]["path"]).is_file()
     assert manifest["checksum"]["algorithm"] == "sha256"
     assert len(manifest["files"]) >= 8
 

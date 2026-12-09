@@ -23,6 +23,7 @@ from app.artifacts import (
 )
 from app.config import Settings
 from app.main import app
+from app.counted_species import CountedSpeciesUniverse, SpeciesUniversePins
 from app.polygon_metrics import calculate_custom_polygon_metrics
 from app.species_index import (
     SpeciesIndexLoadError,
@@ -31,6 +32,7 @@ from app.species_index import (
 )
 from sparse.format import SparseMetadata, SpeciesMatrixEntry, encode_species_matrix
 from sparse.species_bitset import build_species_bitset
+from summary_species_coverage import normalize_species_name
 
 
 FIXTURE_GRID_CRS = "EPSG:3857"
@@ -162,6 +164,30 @@ def write_species_matrix(
     return path
 
 
+# Every species in the fixture bundles. species_pool_sizes.total_non_fish (6) above is the
+# catalog-pool count and must not be #28's denominator; the counted universe (10) is.
+FIXTURE_SPECIES_NAMES = (
+    "Present mammal",
+    "Absent mammal",
+    "Present bird",
+    "Absent amphibian",
+    "Present reptile",
+    "Absent plant",
+    "Threatened present",
+    "Threatened absent",
+    "Endemic present",
+    "Endemic absent",
+)
+FIXTURE_UNIVERSE_PINS = SpeciesUniversePins(universe_sha256="u" * 64, zero_range_sha256="z" * 64)
+
+
+def counted_universe(*names: str) -> CountedSpeciesUniverse:
+    return CountedSpeciesUniverse(
+        names=frozenset(normalize_species_name(name) for name in names),
+        pins=FIXTURE_UNIVERSE_PINS,
+    )
+
+
 def raster_artifact_with_species(tmp_path: Path) -> RuntimeArtifact:
     return _raster_artifact_with_species(tmp_path, warm_index=True)
 
@@ -256,6 +282,7 @@ def _raster_artifact_with_species(tmp_path: Path, *, warm_index: bool) -> Runtim
             },
         },
         species_index=load_runtime_species_index(species_matrices) if warm_index else None,
+        species_universe=counted_universe(*FIXTURE_SPECIES_NAMES),
     )
 
 
@@ -672,7 +699,8 @@ def test_raster_custom_polygon_uses_species_matrix_bundles(tmp_path: Path) -> No
     assert metrics["species_richness_plants"] == 0
     assert metrics["threatened_species_count"] == 1
     assert metrics["endemic_species_count"] == 1
-    assert metrics["species_pct_of_national"] == pytest.approx(50.0)
+    # 3 present class species of the 10 counted species, not of total_non_fish (6).
+    assert metrics["species_pct_of_national"] == pytest.approx(30.0)
     assert metadata["metric_coverage"]["species_matrix_groups_used"] == [
         "amphibians",
         "birds",
@@ -809,7 +837,7 @@ def test_warmed_species_index_does_not_reopen_gzip_bundles(
     def fail_gzip_open(*args, **kwargs):  # noqa: ANN002, ANN003
         raise AssertionError("species metric request should use the warmed index")
 
-    monkeypatch.setattr("app.metric_adapters.gzip.open", fail_gzip_open)
+    monkeypatch.setattr("app.species_index.gzip.open", fail_gzip_open)
 
     metrics, _ = calculate_custom_polygon_metrics(
         artifact,
@@ -818,7 +846,7 @@ def test_warmed_species_index_does_not_reopen_gzip_bundles(
     )
 
     assert metrics["species_richness_mammals"] == 1
-    assert metrics["species_pct_of_national"] == pytest.approx(50.0)
+    assert metrics["species_pct_of_national"] == pytest.approx(30.0)
 
 
 def test_warmed_species_index_close_removes_owned_cache_dir(tmp_path: Path) -> None:

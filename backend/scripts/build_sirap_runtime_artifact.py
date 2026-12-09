@@ -59,8 +59,8 @@ from scripts.build_runtime_artifact import (  # noqa: E402
     copy_source,
     download_source,
     file_entry,
-    load_species_pool_sizes,
     metric_ids_for_layer,
+    package_counted_species,
     safe_filename,
     write_json,
 )
@@ -462,7 +462,8 @@ def main() -> None:
         kit_id=sirap_id,
         force=args.force,
     )
-    species_pool_sizes = resolve_species_pool_sizes(sample_packet["regionalInputPacket"])
+    # SIRAP #28 divides by Colombia's counted species too, not the packet's nationalDenominator.
+    species_universe, species_pool_sizes = package_counted_species(artifact_dir, file_entries)
     species_matrices: list[dict[str, Any]] | dict[str, Any] = species_entries
     if not species_entries:
         species_matrices = build_species_matrix_stub(sample_packet["regionalInputPacket"])
@@ -530,7 +531,8 @@ def main() -> None:
         "ecosystem_inventory": ecosystem_inventory,
         "species_matrices": species_matrices,
         **({"species_bitset": species_bitset} if species_bitset is not None else {}),
-        **({"species_pool_sizes": species_pool_sizes} if species_pool_sizes is not None else {}),
+        "species_universe": species_universe,
+        "species_pool_sizes": species_pool_sizes,
         "mec_national_denominator": mec_national_denominator,
         "sirap_coverage": sirap_coverage,
         "solution_rasters": solution_rasters,
@@ -780,31 +782,6 @@ def package_aligned_layer(
         reference_fingerprint=reference_fingerprint,
     )
     return DownloadedSource(target, sha256_file(target), target.stat().st_size), True
-
-
-def resolve_species_pool_sizes(packet: dict[str, Any]) -> dict[str, Any] | None:
-    species = packet.get("species")
-    if isinstance(species, dict):
-        denominator = species.get("nationalDenominator")
-        if isinstance(denominator, dict):
-            total_non_fish = denominator.get("nonFishCount")
-            if isinstance(total_non_fish, (int, float)) and total_non_fish > 0:
-                pool_sizes: dict[str, Any] = {"total_non_fish": int(total_non_fish)}
-                by_bucket = denominator.get("byBucket")
-                if isinstance(by_bucket, dict) and by_bucket:
-                    pool_sizes["by_bucket"] = {
-                        str(key): int(value)
-                        for key, value in by_bucket.items()
-                        if isinstance(value, (int, float))
-                    }
-                threatened_total = denominator.get("threatenedTotal")
-                if isinstance(threatened_total, (int, float)) and threatened_total > 0:
-                    pool_sizes["threatened_total"] = int(threatened_total)
-                return pool_sizes
-    try:
-        return load_species_pool_sizes()
-    except (OSError, ValueError, KeyError):
-        return None
 
 
 def align_raster_to_reference_grid(
