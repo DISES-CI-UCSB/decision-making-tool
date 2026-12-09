@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -19,6 +20,10 @@ PUBLIC_BLOB_HOST = builder.PUBLIC_BLOB_HOST
 RELEASE_ID = "sirap-test-release"
 SIRAP_ID = "eje-cafetero"
 GRID = Affine(300.0, 0.0, 1000.0, 0.0, -300.0, 2000.0)
+# The packet's national species lookup: regional matrices carry no IUCN status.
+SPECIES_LOOKUP_URL = f"{PUBLIC_BLOB_HOST}/inputs/features/species/biomod_spp_ranges_updatedIUCN.csv"
+SPECIES_LOOKUP_CSV = b"scientific_name,class,iucn_status,range_km2\nAlouatta palliata,Mammalia,VU,1.0\n"
+SPECIES_LOOKUP_SHA256 = hashlib.sha256(SPECIES_LOOKUP_CSV).hexdigest()
 
 
 def write_raster(path: Path, data: np.ndarray, *, crs: str, transform: Affine) -> Path:
@@ -131,6 +136,12 @@ def _packet_for(
         },
         "species": {
             "universePolicy": "regional-matrices-national-metadata",
+            "metadataLookup": {
+                "url": SPECIES_LOOKUP_URL,
+                "sha256": SPECIES_LOOKUP_SHA256,
+                "schema": "biomod-species-taxonomy-iucn-v1",
+            },
+            "joinPolicy": "normalized-formatting-only-fail-closed-v1",
             "matrices": [
                 {
                     "taxonomicClass": "Magnoliopsida",
@@ -167,6 +178,8 @@ def publish_fixture_sources(tmp_path: Path) -> dict[str, Path]:
         )
     species_source = tmp_path / "published" / f"{SIRAP_ID}_plants.smsp.gz"
     species_source.write_bytes(b"fixture species matrix")
+    species_lookup = tmp_path / "published" / "biomod_spp_ranges_updatedIUCN.csv"
+    species_lookup.write_bytes(SPECIES_LOOKUP_CSV)
     crosswalk = tmp_path / "published" / "crosswalk.csv"
     crosswalk.write_text(
         "rasterValue,tipoEcosistema,biomeFamily,broadBiomeContext,"
@@ -242,6 +255,7 @@ def publish_fixture_sources(tmp_path: Path) -> dict[str, Path]:
         f"{PUBLIC_BLOB_HOST}/solutions/{SIRAP_ID}-001.tif": solution,
         f"{PUBLIC_BLOB_HOST}/inputs/features/ecosystems/{SIRAP_ID}_mec.tif": ecosystem,
         f"{PUBLIC_BLOB_HOST}/inputs/features/species/{SIRAP_ID}_plants.smsp.gz": species_source,
+        SPECIES_LOOKUP_URL: species_lookup,
         builder.published_source_summary_url(
             builder.SirapReleaseManifest(
                 url="https://example.invalid/manifest.json",
@@ -387,6 +401,12 @@ def test_builds_regional_manifest_with_expected_shape(
     assert manifest["species_universe"]["species_count"] == 8123
     assert manifest["species_pool_sizes"]["total_non_fish"] == 8123
     assert (artifact_dir / manifest["species_universe"]["path"]).is_file()
+    # The threatened count (#26) joins IUCN status from the packet's national lookup.
+    lookup = manifest["species_metadata_lookup"]
+    assert lookup["source_url"] == SPECIES_LOOKUP_URL
+    assert lookup["checksum"] == {"algorithm": "sha256", "value": SPECIES_LOOKUP_SHA256}
+    assert (artifact_dir / lookup["path"]).read_bytes() == SPECIES_LOOKUP_CSV
+    assert any(entry["path"] == lookup["path"] for entry in manifest["files"])
     assert manifest["checksum"]["algorithm"] == "sha256"
     assert len(manifest["files"]) >= 8
 
@@ -468,6 +488,42 @@ def test_rejects_ecosystem_checksum_mismatch(
 
     with pytest.raises(SystemExit, match="checksum does not match"):
         builder.main()
+
+
+@pytest.mark.parametrize(
+    ("binding", "message"),
+    [
+        (None, "metadataLookup needs url and sha256"),
+        ({"url": SPECIES_LOOKUP_URL, "sha256": "0" * 64}, "lookup checksum does not match"),
+    ],
+)
+def test_species_metadata_lookup_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    binding: dict | None,
+    message: str,
+) -> None:
+    # Without IUCN status a kit cannot count threatened species, so the build stops.
+    lookup = tmp_path / "published" / "lookup.csv"
+    lookup.parent.mkdir(parents=True)
+    lookup.write_bytes(SPECIES_LOOKUP_CSV)
+
+    def fake_download(url: str, target: Path, *, force: bool) -> DownloadedSource:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(lookup.read_bytes())
+        return DownloadedSource(target, sha256_file(target), target.stat().st_size)
+
+    monkeypatch.setattr(builder, "download_source", fake_download)
+    species = {"matrices": []} if binding is None else {"matrices": [], "metadataLookup": binding}
+
+    with pytest.raises(SystemExit, match=message):
+        builder.build_species_metadata_lookup_bundle(
+            {"species": species},
+            tmp_path / "artifact" / "sources",
+            tmp_path / "artifact",
+            [],
+            force=False,
+        )
 
 
 def test_release_id_comes_from_the_catalog_release_index(

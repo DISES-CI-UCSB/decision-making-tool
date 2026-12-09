@@ -462,6 +462,18 @@ def main() -> None:
         kit_id=sirap_id,
         force=args.force,
     )
+    # Regional matrices carry no IUCN status; #26 (threatened) joins it from this lookup.
+    species_metadata_lookup = (
+        build_species_metadata_lookup_bundle(
+            sample_packet["regionalInputPacket"],
+            sources_dir,
+            artifact_dir,
+            file_entries,
+            force=args.force,
+        )
+        if species_entries
+        else None
+    )
     # SIRAP #28 divides by Colombia's counted species too, not the packet's nationalDenominator.
     species_universe, species_pool_sizes = package_counted_species(artifact_dir, file_entries)
     species_matrices: list[dict[str, Any]] | dict[str, Any] = species_entries
@@ -531,6 +543,11 @@ def main() -> None:
         "ecosystem_inventory": ecosystem_inventory,
         "species_matrices": species_matrices,
         **({"species_bitset": species_bitset} if species_bitset is not None else {}),
+        **(
+            {"species_metadata_lookup": species_metadata_lookup}
+            if species_metadata_lookup is not None
+            else {}
+        ),
         "species_universe": species_universe,
         "species_pool_sizes": species_pool_sizes,
         "mec_national_denominator": mec_national_denominator,
@@ -1146,6 +1163,47 @@ def build_species_matrix_bundle(
             }
         )
     return entries
+
+
+def build_species_metadata_lookup_bundle(
+    packet: dict[str, Any],
+    sources_dir: Path,
+    artifact_dir: Path,
+    file_entries: list[dict[str, Any]],
+    *,
+    force: bool,
+) -> dict[str, Any]:
+    """Package the packet's national species lookup, the IUCN source of SIRAP threatened counts.
+
+    Regional SMSP matrices list species names and classes only (packet universePolicy
+    regional-matrices-national-metadata). The published SIRAP metrics join IUCN status from
+    species.metadataLookup; the runtime does the same, so the kit carries that file.
+    """
+    species = packet.get("species")
+    binding = species.get("metadataLookup") if isinstance(species, dict) else None
+    source_url = str(binding.get("url") or "").strip() if isinstance(binding, dict) else ""
+    expected_sha256 = str(binding.get("sha256") or "").strip() if isinstance(binding, dict) else ""
+    if not source_url or not expected_sha256:
+        raise SystemExit(
+            "Regional packet species.metadataLookup needs url and sha256: without IUCN "
+            "status the kit cannot count threatened species."
+        )
+    source = download_source(
+        source_url,
+        sources_dir / "species-metadata" / "species-lookup.csv",
+        force=force,
+    )
+    if source.sha256 != expected_sha256:
+        raise SystemExit("Species metadata lookup checksum does not match its packet binding.")
+    file_entries.append(file_entry(source.path, artifact_dir, source.sha256, source.bytes))
+    return {
+        "path": str(source.path.relative_to(artifact_dir)),
+        "source_url": source_url,
+        "schema": str(binding.get("schema") or ""),
+        "join_policy": str(species.get("joinPolicy") or ""),
+        "checksum": {"algorithm": "sha256", "value": source.sha256},
+        "size_bytes": source.bytes,
+    }
 
 
 def build_species_bitset_bundle(

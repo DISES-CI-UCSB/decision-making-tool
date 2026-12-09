@@ -89,8 +89,15 @@ def write_species_artifact(
     sirap_id: str | None = None,
     with_universe: bool = True,
     with_bitset: bool = False,
+    regional_matrices: bool = False,
+    with_iucn_lookup: bool = False,
 ) -> Path:
-    """A raster artifact on disk whose species_pool_sizes still says 8,300, as a pre-fix build did."""
+    """A raster artifact on disk whose species_pool_sizes still says 8,300, as a pre-fix build did.
+
+    ``regional_matrices`` writes what a real SIRAP kit holds: the five class matrices with
+    names and classes only (no IUCN status, no threatened or endemic matrix) and their bitset.
+    ``with_iucn_lookup`` packages the packet's national species lookup next to them.
+    """
     artifact_dir.mkdir(parents=True, exist_ok=True)
     reference = write_tif(
         artifact_dir / "reference.tif",
@@ -105,6 +112,10 @@ def write_species_artifact(
     files: list[dict] = []
     species_matrices = []
     for group, entries in FIXTURE_MATRICES.items():
+        if regional_matrices:
+            if group not in CLASS_GROUPS:
+                continue
+            entries = [(name, "", csv_class, cells) for name, _iucn, csv_class, cells in entries]
         path = write_species_matrix(artifact_dir / f"species_{group}.smtx.gz", entries)
         species_matrices.append(
             {
@@ -135,7 +146,20 @@ def write_species_artifact(
         "species_matrices": species_matrices,
         "species_pool_sizes": {"total_non_fish": CATALOG_POOL_TOTAL},
     }
-    if with_bitset:
+    if with_iucn_lookup:
+        lookup = artifact_dir / "species-lookup.csv"
+        rows = ["scientific_name,class,iucn_status,range_km2"]
+        rows += [
+            f"{name},{csv_class},{iucn},1.0"
+            for group in CLASS_GROUPS
+            for name, iucn, csv_class, _cells in FIXTURE_MATRICES[group]
+        ]
+        lookup.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        manifest["species_metadata_lookup"] = {
+            "path": lookup.name,
+            "checksum": {"algorithm": "sha256", "value": sha256_file(lookup)},
+        }
+    if with_bitset or regional_matrices:
         # The production query path: one cell-major bitset of the five class groups.
         data_path = artifact_dir / "species.cells.bits"
         metadata_path = artifact_dir / "species.cells.json"
@@ -258,6 +282,69 @@ def test_sirap_custom_aoi_divides_by_colombias_8123(tmp_path: Path, client: Test
     assert metrics["species_pct_of_national"] == pytest.approx(4 / COUNTED_TOTAL * 100)
 
 
+def test_sirap_kit_counts_threatened_species_from_the_packet_iucn_lookup(
+    tmp_path: Path, client: TestClient
+) -> None:
+    # Real regional matrices carry no IUCN status and the packet binds no threatened matrix,
+    # so #26 was 0 for every SIRAP custom AOI. The status comes from the packaged lookup.
+    write_species_artifact(
+        tmp_path / "sirap" / "eje-cafetero",
+        sirap_id="eje-cafetero",
+        regional_matrices=True,
+        with_iucn_lookup=True,
+    )
+
+    payload = _post_species_metrics(client, solution_id="eje-cafetero-001")
+
+    metrics = payload["metrics"]
+    # Alouatta palliata (VU) counts; Mammalia catalogi (EN) is outside the universe.
+    assert metrics["threatened_species_count"] == 1
+    for group in CLASS_GROUPS:
+        richness = f"species_richness_{group}"
+        assert metrics[richness] == EXPECTED_COUNTS[richness], richness
+    assert metrics["species_pct_of_national"] == pytest.approx(4 / COUNTED_TOTAL * 100)
+    assert payload["metadata"]["metric_coverage"]["unavailable"] == []
+
+
+def test_sirap_kit_without_iucn_status_reports_threatened_unavailable_not_zero(
+    tmp_path: Path, client: TestClient
+) -> None:
+    write_species_artifact(
+        tmp_path / "sirap" / "eje-cafetero", sirap_id="eje-cafetero", regional_matrices=True
+    )
+
+    payload = _post_species_metrics(client, solution_id="eje-cafetero-001")
+
+    assert payload["metrics"]["threatened_species_count"] is None
+    assert payload["metrics"]["species_richness_mammals"] == EXPECTED_COUNTS["species_richness_mammals"]
+    unavailable = {
+        entry["metric_id"]: entry["reason"]
+        for entry in payload["metadata"]["metric_coverage"]["unavailable"]
+    }
+    assert set(unavailable) == {"threatened_species_count"}
+
+
+def test_sirap_kit_species_carry_the_lookup_iucn_status(tmp_path: Path, client: TestClient) -> None:
+    # Species lists (area profile, detailed coverage) read the same index entries.
+    write_species_artifact(
+        tmp_path / "sirap" / "eje-cafetero",
+        sirap_id="eje-cafetero",
+        regional_matrices=True,
+        with_iucn_lookup=True,
+    )
+
+    artifact = artifacts_module.get_runtime_artifact_for_solution(get_settings(), "eje-cafetero-001")
+
+    statuses = {
+        entry.scientific_name: entry.iucn_status
+        for entry in artifact.species_index.metadata_document.species
+    }
+    assert statuses["Alouatta palliata"] == "VU"
+    assert statuses["Mammalia catalogi"] == "EN"
+    assert statuses["Aburria aburri"] == "LC"
+    assert artifact.species_index.entry_count("threatened") == 2
+
+
 @pytest.mark.parametrize("sirap_id", [None, "eje-cafetero"])
 def test_artifact_without_the_universe_fails_closed_instead_of_using_8300(
     tmp_path: Path, client: TestClient, sirap_id: str | None
@@ -357,6 +444,26 @@ def test_bootstrap_rebuilds_artifacts_built_from_another_universe(
     assert tasks["sirap_eje-cafetero"].stale_reason.startswith("kit was built from species universe")
 
 
+@pytest.mark.parametrize("with_iucn_lookup", [False, True])
+def test_bootstrap_rebuilds_a_sirap_kit_without_the_iucn_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_iucn_lookup: bool
+) -> None:
+    _use_artifacts(tmp_path)
+    write_species_artifact(
+        tmp_path / "sirap" / "eje-cafetero",
+        sirap_id="eje-cafetero",
+        regional_matrices=True,
+        with_iucn_lookup=with_iucn_lookup,
+    )
+    monkeypatch.setattr(runtime_bootstrap, "indexed_sirap_release_id", lambda url: "sirap-2026-12-08-v8")
+
+    task = {task.name: task for task in planned_tasks(get_settings(), None)}["sirap_eje-cafetero"]
+
+    assert task_needed(task) is not with_iucn_lookup
+    if not with_iucn_lookup:
+        assert "records no species metadata lookup" in task.stale_reason
+
+
 def test_rebuilt_national_artifact_is_served_without_a_restart(tmp_path: Path) -> None:
     _use_artifacts(tmp_path)
     settings = get_settings()
@@ -398,3 +505,23 @@ def test_bootstrap_reloads_the_national_artifact_only_after_rebuilding_it(
 
     assert calls == (["reload"] if reloaded else ["warmup"])
     runtime_bootstrap._publish(BootstrapStatus(status="disabled"), status_path=None)
+
+
+def test_iucn_lookup_joins_formatting_variants_and_fails_closed_on_ambiguity(tmp_path: Path) -> None:
+    from app.species_index import SpeciesIndexLoadError, load_species_iucn_lookup
+
+    lookup = tmp_path / "lookup.csv"
+    lookup.write_text(
+        "scientific_name,class,iucn_status\n"
+        "Alouatta_palliata,Mammalia,VU\n"
+        "Piscis fixturus,Actinopteri,EN\n",
+        encoding="utf-8",
+    )
+    assert load_species_iucn_lookup(lookup) == {"alouatta palliata": "VU"}
+
+    lookup.write_text(
+        "scientific_name,class,iucn_status\nAlouatta palliata,Mammalia,VU\nalouatta  palliata,Mammalia,LC\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SpeciesIndexLoadError, match="ambiguous"):
+        load_species_iucn_lookup(lookup)

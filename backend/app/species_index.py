@@ -7,11 +7,12 @@ import os
 import shutil
 import struct
 import sys
+import csv
 import tempfile
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 import numpy as np
 
@@ -46,7 +47,15 @@ from sparse.species_bitset import (  # noqa: E402
     SpeciesBitsetMetadata,
     load_species_bitset_metadata,
 )
-from species_data import DEFAULT_ENDEMIC_CSV, load_endemic_flags  # noqa: E402
+from species_data import (  # noqa: E402
+    DEFAULT_ENDEMIC_CSV,
+    EXCLUDED_CLASSES,
+    THREATENED_IUCN_STATUSES,
+    load_endemic_flags,
+)
+from summary_species_coverage import (  # noqa: E402
+    normalize_species_name as normalize_csv_species_name,
+)
 
 
 class SpeciesIndexLoadError(ValueError):
@@ -555,18 +564,82 @@ def load_runtime_species_index(matrices: dict[str, Any]) -> RuntimeSpeciesIndex:
         raise
 
 
+def load_species_iucn_lookup(csv_path: Path) -> dict[str, str]:
+    """IUCN status by normalized scientific name from a national species lookup CSV.
+
+    The lookup is the SIRAP packet's ``species.metadataLookup``
+    (``biomod_spp_ranges_updatedIUCN.csv``): regional SMSP matrices carry names
+    and classes only, and the published SIRAP metrics take IUCN status from this
+    file (packet universePolicy ``regional-matrices-national-metadata``). Names are
+    joined after formatting-only normalization, like the published pipeline; a name
+    that normalizes to two rows with different statuses fails closed.
+    """
+    statuses: dict[str, str] = {}
+    try:
+        with csv_path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            if not reader.fieldnames or not {"scientific_name", "iucn_status"}.issubset(
+                reader.fieldnames
+            ):
+                raise SpeciesIndexLoadError(
+                    "species_iucn_lookup_invalid:missing scientific_name/iucn_status columns"
+                )
+            for row in reader:
+                if (row.get("class") or "").strip() in EXCLUDED_CLASSES:
+                    continue
+                name = normalize_csv_species_name(row.get("scientific_name") or "")
+                if not name:
+                    continue
+                status = (row.get("iucn_status") or "").strip()
+                if statuses.get(name, status) != status:
+                    raise SpeciesIndexLoadError(f"species_iucn_lookup_ambiguous:{name}")
+                statuses[name] = status
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        raise SpeciesIndexLoadError(f"species_iucn_lookup_unreadable:{exc}") from exc
+    if not statuses:
+        raise SpeciesIndexLoadError("species_iucn_lookup_invalid:no species rows")
+    return statuses
+
+
+def _with_lookup_iucn_statuses(
+    metadata: SpeciesBitsetMetadata,
+    iucn_by_name: Mapping[str, str],
+) -> SpeciesBitsetMetadata:
+    """Fill each species' missing IUCN status from the lookup; statuses the matrices carry win."""
+    species = tuple(
+        entry
+        if entry.iucn_status
+        else replace(
+            entry,
+            iucn_status=iucn_by_name.get(normalize_csv_species_name(entry.scientific_name), ""),
+        )
+        for entry in metadata.species
+    )
+    return replace(metadata, species=species)
+
+
 def load_runtime_species_bitset_index(
     data_path: Path,
     metadata_path: Path,
     *,
     endemic_csv_path: Path | None = None,
+    iucn_by_name: Mapping[str, str] | None = None,
 ) -> RuntimeSpeciesBitsetIndex:
+    """Load a cell-major species bitset and its query groups.
+
+    The ``threatened`` group (CR/EN/VU) needs each species' IUCN status. National
+    matrices carry it; regional SIRAP matrices do not, so a SIRAP kit passes its
+    packaged national lookup as ``iucn_by_name``. When no species has any status,
+    the group is left out, so #26 reports unavailable instead of 0 threatened species.
+    """
     try:
         metadata = load_species_bitset_metadata(metadata_path)
         if data_path.stat().st_size != metadata.expected_data_bytes:
             raise SpeciesIndexLoadError(
                 "species_bitset_data_size_mismatch"
             )
+        if iucn_by_name is not None:
+            metadata = _with_lookup_iucn_statuses(metadata, iucn_by_name)
         bits = np.memmap(
             data_path,
             dtype=np.uint8,
@@ -574,13 +647,15 @@ def load_runtime_species_bitset_index(
             shape=(metadata.cell_count, metadata.bytes_per_cell),
         )
         endemic_names = _endemic_scientific_names(endemic_csv_path)
-        groups: dict[str, list[int]] = {"threatened": []}
+        groups: dict[str, list[int]] = {}
+        if any(entry.iucn_status for entry in metadata.species):
+            groups["threatened"] = []
         if endemic_names is not None:
             groups["endemic"] = []
         for index, entry in enumerate(metadata.species):
             groups.setdefault(entry.group, []).append(index)
-            if entry.iucn_status.upper() in {"CR", "EN", "VU"}:
-                groups.setdefault("threatened", []).append(index)
+            if entry.iucn_status.upper() in THREATENED_IUCN_STATUSES:
+                groups["threatened"].append(index)
             if endemic_names is not None and entry.scientific_name in endemic_names:
                 groups["endemic"].append(index)
         return RuntimeSpeciesBitsetIndex(

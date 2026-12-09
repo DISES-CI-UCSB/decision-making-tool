@@ -45,6 +45,7 @@ from .species_index import (
     SpeciesIndexLoadError,
     load_runtime_species_bitset_index,
     load_runtime_species_index,
+    load_species_iucn_lookup,
 )
 from .ecosystem_inventory import (
     EcosystemInventoryError,
@@ -486,9 +487,34 @@ def _load_species_bitset(
         return load_runtime_species_bitset_index(
             resolved["data"],
             resolved["metadata"],
+            iucn_by_name=_load_species_iucn_lookup(manifest_path, manifest),
         )
     except SpeciesIndexLoadError as exc:
         raise ArtifactValidationError(str(exc)) from exc
+
+
+def _load_species_iucn_lookup(
+    manifest_path: Path,
+    manifest: dict[str, Any],
+) -> dict[str, str] | None:
+    """IUCN status by species name from a SIRAP kit's packaged national lookup, or None.
+
+    Regional SIRAP matrices carry no IUCN status, so the threatened species count (#26)
+    needs this file. National artifacts read the status from their matrices and have none.
+    """
+    raw = manifest.get("species_metadata_lookup")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("path"), str) or not raw["path"]:
+        raise ArtifactValidationError("species_metadata_lookup.path is required.")
+    path = _relative_artifact_path(manifest_path, raw["path"])
+    if not path.is_file():
+        raise ArtifactValidationError("Species metadata lookup is missing.")
+    checksum = raw.get("checksum")
+    if not isinstance(checksum, dict) or checksum.get("algorithm") != "sha256":
+        raise ArtifactValidationError("species_metadata_lookup.checksum must be a sha256 checksum.")
+    _verify_checksum(path, checksum, "Species metadata lookup")
+    return load_species_iucn_lookup(path)
 
 
 def _load_species_universe(
