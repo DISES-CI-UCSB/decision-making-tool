@@ -111,13 +111,25 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
    docker compose -f backend/docker-compose.yml run --rm backend hydrate
    ```
 
-8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today the national 3.7.1 and SIRAP v7-endemic manifests) from public Vercel Blob into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at.
+8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today catalog 3.8.0: the national `catalog-v3-8-0` and SIRAP `sirap-2026-12-08-v8` manifests) into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at. Without `--release-index-url`, the index comes from `DMT_CATALOG_RELEASE_INDEX_URL`, which the image sets to the GTIC 3.8.0 index on the public bucket (`catalog-releases/3.8.0-stage-b/`).
 
    ```bash
    docker compose -f backend/docker-compose.yml run --rm backend python -m scripts.build_download_catalog
    ```
 
-   Expect a last line like `wrote /backend/runtime-artifacts/download-catalog.json: objects=4054 eje-cafetero=804 national=2926 orinoquia=324` (counts measured 11 November 2026). Any `conflicting=` count means a key is tagged with two regions; those keys are always refused. Report it to Spatial Lab.
+   Expect a last line like `wrote /backend/runtime-artifacts/download-catalog.json: objects=4054 eje-cafetero=804 national=2926 orinoquia=324` (counts measured for 3.8.0 on 9 December 2026). Any `conflicting=` count means a key is tagged with two regions; those keys are always refused. Report it to Spatial Lab.
+
+   **While two web apps use one API on different catalog releases**, for example during a switch from 3.7.1 to 3.8.0, build the registry from both indexes, or the web app still on the older release cannot download its regional files. Repeat `--release-index-url`:
+
+   ```bash
+   docker compose -f backend/docker-compose.yml run --rm backend python -m scripts.build_download_catalog \
+     --release-index-url https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.7.1/catalog-release-index.json \
+     --release-index-url https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.8.0/catalog-release-index.json
+   ```
+
+   For 3.7.1 plus 3.8.0, expect `objects=7709`. Rebuild with only the new index once every web app loads it.
+
+   Step 7 builds the regional custom-area kits from the SIRAP release the same index names (its `sirap-...` batch, today `sirap-2026-12-08-v8`) and rewrites them on every run. After a catalog release changes that batch, rerun step 7; a kit from another release downloads every source again by itself.
 
    If Spatial Lab sends a registry file instead, copy it to `backend/runtime-artifacts/download-catalog.json`. The service reloads the registry when the file changes; no restart is needed.
 
@@ -186,7 +198,7 @@ Names only. Set them in `backend/.env` on the VM. Container paths are the defaul
 | `DMT_SOLUTION_CACHE_DIR`, `DMT_CUSTOM_POLYGON_JOB_DB` | Keep the example values | Yes |
 | `MANIFEST_BLOB_URL`, `DMT_MANIFEST_URL` | Hydrate recipe manifest. Keep the example values unless Spatial Lab names a new catalog. | Yes |
 | `DMT_AUTO_HYDRATE` | `true` builds missing runtime artifacts and the Signable File Registry in the background on start. The image defaults to `true`; `docker-compose.yml` defaults to `false` because steps 7 and 8 do it by hand. See [Kubernetes and other container platforms](#kubernetes-and-other-container-platforms). | No |
-| `DMT_CATALOG_RELEASE_INDEX_URL` | Runtime Catalog Release Index the registry is built from. The image defaults to the GTIC test site's stage-A index on the public GCS bucket. | No |
+| `DMT_CATALOG_RELEASE_INDEX_URL` | Runtime Catalog Release Index the registry is built from; its `sirap-...` batch also picks the SIRAP release for regional custom areas. The image defaults to the GTIC 3.8.0 index on the public GCS bucket (`catalog-releases/3.8.0-stage-b/`). | No |
 | `DMT_MESA_COVERAGE_REQUIRED`, `DMT_EXPECTED_COVERAGE_RELEASE_ID`, `DMT_EXPECTED_COVERAGE_CONTRACT_SHA256` | Keep the example values | No |
 | `DMT_MAX_POLYGON_VERTICES`, `DMT_MAX_POLYGON_AREA_KM2`, `DMT_RATE_LIMIT_PER_MINUTE` | Keep the example values | No |
 | `DMT_OPS_TOKEN` | Optional internal probe token. Leave empty unless Spatial Lab asks. | No |
@@ -195,7 +207,7 @@ The full Metrics API list is in [installation-configuration.md](./installation-c
 
 ## Kubernetes and other container platforms
 
-On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 and 8, the image prepares itself. With `DMT_AUTO_HYDRATE=true` (the image default), every start checks for four outputs and builds only the missing ones, in this order, in a background thread:
+On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 and 8, the image prepares itself. With `DMT_AUTO_HYDRATE=true` (the image default), every start checks for four outputs and builds the missing ones, in this order, in a background thread. An existing registry or SIRAP kit from another catalog release (not the one `DMT_CATALOG_RELEASE_INDEX_URL` names) is rebuilt too, and keeps serving until the new one is written:
 
 1. `download_catalog`: the Signable File Registry, `download-catalog.json` (seconds).
 2. `national_artifact`: the national runtime artifact, `manifest.json`. Most of the time goes into building a 2.4 GB species bitset on one CPU core.
