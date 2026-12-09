@@ -29,7 +29,11 @@ target that already exists is accepted only when its MD5 matches.
 
 Every referenced JSON file is downloaded once and scanned; results and the
 files that need rewriting are cached in --work-dir, so a real run after a dry
-run does not download them again.
+run does not download them again. A release graph can hold 80+ GB of metrics
+JSON. --local-copies names the publish records the release was uploaded from
+({"objects": [{"key", "local"}]}); a local file is read instead of downloaded
+only when its MD5 equals the bucket object's, so the bytes scanned are the
+bucket's.
 
 Requires google-cloud-storage (not in backend/.venv):
     python3 -m venv /tmp/gcsvenv && /tmp/gcsvenv/bin/pip install google-cloud-storage
@@ -143,9 +147,17 @@ class Bucket:
 class DocumentStore:
     """Downloads and scans source JSON files; caches results and rewrite candidates in work_dir."""
 
-    def __init__(self, bucket: Bucket, listing: dict[str, int], work_dir: Path):
+    def __init__(
+        self,
+        bucket: Bucket,
+        listing: dict[str, int],
+        work_dir: Path,
+        local_copies: dict[str, Path] | None = None,
+    ):
         self.bucket = bucket
         self.listing = listing
+        self.local_copies = local_copies or {}
+        self.local_bytes = 0
         self.docs_dir = work_dir / "docs"
         self.docs_dir.mkdir(parents=True, exist_ok=True)
         self.scan_path = work_dir / "scan.json"
@@ -168,9 +180,14 @@ class DocumentStore:
             needs_text = cached.has_vercel_refs or cached.json_children
             if not needs_text or self.cached_text_path(key).exists():
                 return cached
-        raw = blob.download_as_bytes(if_generation_match=blob.generation, timeout=600)
-        with self.lock:
-            self.downloaded_bytes += len(raw)
+        raw = self.local_bytes_matching(key, blob.md5_hash)
+        if raw is None:
+            raw = blob.download_as_bytes(if_generation_match=blob.generation, timeout=600)
+            with self.lock:
+                self.downloaded_bytes += len(raw)
+        else:
+            with self.lock:
+                self.local_bytes += len(raw)
         has_vercel_refs = any(marker in raw for marker in VERCEL_MARKERS)
         children: list[str] = []
         if has_vercel_refs or PUBLIC_BASE.encode() in raw:
@@ -187,6 +204,14 @@ class DocumentStore:
         with self.lock:
             self.scans[key] = document
         return document
+
+    def local_bytes_matching(self, key: str, bucket_md5: str | None) -> bytes | None:
+        """The local copy of key when its MD5 equals the bucket object's, else None."""
+        path = self.local_copies.get(key)
+        if path is None or bucket_md5 is None or not path.is_file():
+            return None
+        raw = path.read_bytes()
+        return raw if base64.b64encode(hashlib.md5(raw).digest()).decode() == bucket_md5 else None
 
     def text(self, key: str) -> str:
         return gzip.decompress(self.cached_text_path(key).read_bytes()).decode("utf-8")
@@ -360,6 +385,18 @@ def upload(bucket: Bucket, target: str, data: bytes) -> str:
     raise AssertionError("unreachable")
 
 
+def load_local_copies(records: list[Path], root: Path) -> dict[str, Path]:
+    """Object key -> local file, from publish records {"objects": [{"key": ..., "local": ...}]}."""
+    copies: dict[str, Path] = {}
+    for record in records:
+        for entry in json.loads(record.read_text(encoding="utf-8")).get("objects") or []:
+            key, local = entry.get("key"), entry.get("local")
+            if isinstance(key, str) and isinstance(local, str) and key.endswith(".json"):
+                local_path = Path(local.replace("\\", "/"))
+                copies[key] = local_path if local_path.is_absolute() else root / local_path
+    return copies
+
+
 def list_public_bucket(bucket: Bucket) -> dict[str, int]:
     return {blob.name: blob.size for blob in bucket.get().client.list_blobs(PUBLIC_BUCKET)}
 
@@ -401,6 +438,19 @@ def main() -> int:
         action="store_true",
         help="Rewrite only the release graph, for a release that leaves the hydrate recipe unchanged.",
     )
+    parser.add_argument(
+        "--local-copies",
+        type=Path,
+        action="append",
+        default=[],
+        help="Publish record ({\"objects\": [{\"key\", \"local\"}]}) whose local files may stand in for downloads.",
+    )
+    parser.add_argument(
+        "--local-root",
+        type=Path,
+        default=Path(__file__).resolve().parents[1],
+        help="Folder that relative 'local' paths start from. Default: backend/.",
+    )
     parser.add_argument("--work-dir", type=Path, default=Path("/tmp/dmt-stage-b"))
     parser.add_argument("--dry-run", action="store_true", help="Scan, rewrite, and verify without uploading.")
     parser.add_argument(
@@ -426,7 +476,10 @@ def main() -> int:
     prefixes = directory_prefixes(listing)
     print(f"  {len(listing)} objects")
 
-    store = DocumentStore(bucket, listing, args.work_dir)
+    local_copies = load_local_copies(args.local_copies, args.local_root)
+    if local_copies:
+        print(f"  {len(local_copies)} local copies named by the publish records")
+    store = DocumentStore(bucket, listing, args.work_dir, local_copies)
     roots = [index_key] + ([runtime_manifest_key] if runtime_manifest_key else [])
     print(f"Scanning the release graph from {', '.join(roots)}...", flush=True)
     documents = crawl(store, roots)
@@ -481,6 +534,7 @@ def main() -> int:
         "vercelAddressesMoved": total["vercel addresses moved"],
         "jsonReferencesRepointed": total["json references repointed"],
         "gigabytesDownloadedThisRun": round(store.downloaded_bytes / 1e9, 2),
+        "gigabytesReadFromMatchingLocalCopies": round(store.local_bytes / 1e9, 2),
         "targetsAlreadyInBucket": len([target for target in new_targets if target in listing]),
         "releaseGraphProblems": len(release_problems),
         "releaseGraphMissingObjects": len(distinct_release_missing),
