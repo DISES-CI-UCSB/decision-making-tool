@@ -137,6 +137,13 @@
       "lifecycleChange": null
     },
     {
+      "id": "F-610",
+      "featureSetId": "FS-600",
+      "name": "Ecosystem coverage explorer",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
       "id": "F-620",
       "featureSetId": "FS-600",
       "name": "Area species inventory",
@@ -825,6 +832,25 @@
       "durationBudgetMs": 30000,
       "fast": false,
       "sourceFile": "tests/features/FS-100-sign-in-and-authenticator-protection/F-150-scanner-removal-notice/behavior/FBT-017.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-048",
+      "name": "Scrolling a long ecosystem list keeps every visible row labelled with its own name.",
+      "methodology": "Draws a large area on the map, opens its list of more than 30 ecosystem classes, and scrolls with the mouse wheel. What it checks: after every scroll, at least three rows are clear of the headings, and each shows its own name, uncovered. The column and group headings stay at the top. Real: this checkout's app, the public data files and the Metrics API. Test-only: the app runs locally, so the test lets it read the public files, which the bucket would otherwise block. Not checked: smaller gaps once three rows are showing, sideways scrolling, short lists, other browsers or the numbers shown.",
+      "category": "feature-behavior",
+      "owner": "F-610",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-228",
+      "rootCauseAnalysis": "Symptom: while scrolling, ecosystem names vanished or sat beside the wrong rows, and parts of the list went blank. Causes: a style meant to pin the column headings also pinned every row name, and let the second heading row slide over the first. Separately, the list measured its height before its window was showing, so it drew too few rows. Triage clue: if names drift, check which header cells are pinned. If the list goes blank, check the height it measured.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 60000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-600-analysis-panels/F-610-ecosystem-coverage-explorer/behavior/FBT-048.live-local.spec.ts"
     },
     {
       "id": "FBT-049",

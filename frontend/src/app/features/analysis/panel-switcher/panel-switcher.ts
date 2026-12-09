@@ -617,6 +617,7 @@ export class PanelSwitcherComponent {
   private readonly goalsModalSpeciesViewport = viewChild<CdkVirtualScrollViewport>(
     'goalsModalSpeciesViewport',
   );
+  private readonly mecModalViewport = viewChild<CdkVirtualScrollViewport>('mecModalViewport');
   protected readonly customAoiSpeciesInventoryRequested = signal(false);
   protected readonly customAoiAreaProfileEnabled = FEATURE_FLAGS.customAoiAreaProfile;
   private readonly aoiSpeciesColorSlotByPalette: Record<ChartPaletteId, Record<string, number>> = {
@@ -1665,6 +1666,18 @@ export class PanelSwitcherComponent {
         inventory.open();
         this.customAoiSpeciesInventoryRequested.set(false);
       }
+    });
+
+    // The MEC list can be created before its dialog is shown. It then records a height of 0, draws too few
+    // rows and leaves blank space while scrolling, so it re-measures whenever its real size changes.
+    effect((onCleanup) => {
+      const viewport = this.mecModalViewport();
+      if (!viewport || typeof ResizeObserver === 'undefined') {
+        return;
+      }
+      const observer = new ResizeObserver(() => viewport.checkViewportSize());
+      observer.observe(viewport.elementRef.nativeElement);
+      onCleanup(() => observer.disconnect());
     });
 
     this.destroyRef.onDestroy(() => {
