@@ -52,6 +52,7 @@ import {
 } from '@features/map/services/map-basemap.service';
 import { SolutionLayerService } from '@features/map/services/solution-layer.service';
 import { polygonToCustomAoiGeometry } from '@features/map/utils/custom-aoi-geometry';
+import { buildVectorPolygonRenderer } from '@features/map/utils/vector-polygon-renderer';
 import { MasterLegendComponent } from '@features/map/components/master-legend/master-legend';
 import { TranslatePipe } from '@ngx-translate/core';
 
@@ -951,148 +952,15 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     borderStyle: VectorOverlayBorderStyle;
     borderWidth: number;
   }): Record<string, unknown> {
-    const [r, g, b] = this.hexToRgb(input.fillColor);
-    const [borderR, borderG, borderB] = this.hexToRgb(input.borderColor);
-    const fillStyle = this.toArcGisVectorFillStyle(input.fillStyle);
-    const fillAlpha = this.toArcGisVectorFillAlpha(input.fillStyle, input.fillDensity);
-    const outlineStyle = this.toArcGisVectorOutlineStyle(input.borderStyle);
-    const outline = {
-      color: [borderR, borderG, borderB, OPAQUE_SYMBOL_ALPHA],
-      style: outlineStyle,
-      width: input.borderStyle === 'none' ? 0 : input.borderWidth,
-    };
-
-    if (input.fillStyle !== 'solid') {
-      const patternSize = this.toArcGisFillPatternSize(input.fillDensity);
-
-      return {
-        type: 'simple',
-        symbol: {
-          type: 'picture-fill',
-          url: this.buildArcGisFillPatternUrl({
-            fillStyle: input.fillStyle,
-            r,
-            g,
-            b,
-            alpha: fillAlpha,
-            patternSize,
-          }),
-          width: patternSize,
-          height: patternSize,
-          outline,
-        },
-      };
-    }
-
-    return {
-      type: 'simple',
-      symbol: {
-        type: 'simple-fill',
-        style: fillStyle,
-        color: [r, g, b, fillAlpha],
-        outline,
-      },
-    };
-  }
-
-  private toArcGisVectorFillStyle(
-    fillStyle: VectorOverlayFillStyle,
-  ): 'solid' | 'backward-diagonal' | 'diagonal-cross' {
-    if (fillStyle === 'hatch') {
-      return 'backward-diagonal';
-    }
-    if (fillStyle === 'mesh') {
-      return 'diagonal-cross';
-    }
-    return 'solid';
-  }
-
-  private toArcGisFillPatternSize(fillDensity: number): number {
-    const clampedDensity = Math.max(1, Math.min(5, Math.round(fillDensity)));
-    return 18 - clampedDensity * 2;
-  }
-
-  private buildArcGisFillPatternUrl(input: {
-    fillStyle: Exclude<VectorOverlayFillStyle, 'solid'>;
-    r: number;
-    g: number;
-    b: number;
-    alpha: number;
-    patternSize: number;
-  }): string {
-    const opacity = input.alpha.toFixed(2);
-    if (input.fillStyle === 'dots') {
-      return `data:image/svg+xml,${encodeURIComponent(this.buildArcGisDotFillPatternSvg(input, opacity))}`;
-    }
-
-    const fillStyle = input.fillStyle === 'hatch' ? 'hatch' : 'mesh';
-    const svg = this.buildArcGisLineFillPatternSvg({ ...input, fillStyle }, opacity);
-    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-  }
-
-  private buildArcGisDotFillPatternSvg(
-    input: {
-      r: number;
-      g: number;
-      b: number;
-      patternSize: number;
-    },
-    opacity: string,
-  ): string {
-    const dotRadius = 1.25;
-    const firstDot = 2;
-    const secondDot = input.patternSize / 2 + 2;
-    return `
-      <svg xmlns="http://www.w3.org/2000/svg" width="${input.patternSize}" height="${input.patternSize}" viewBox="0 0 ${input.patternSize} ${input.patternSize}">
-        <circle cx="${firstDot}" cy="${firstDot}" r="${dotRadius}" fill="rgb(${input.r}, ${input.g}, ${input.b})" fill-opacity="${opacity}"/>
-        <circle cx="${secondDot}" cy="${secondDot}" r="${dotRadius}" fill="rgb(${input.r}, ${input.g}, ${input.b})" fill-opacity="${opacity}"/>
-      </svg>
-    `;
-  }
-
-  private buildArcGisLineFillPatternSvg(
-    input: {
-      fillStyle: 'hatch' | 'mesh';
-      r: number;
-      g: number;
-      b: number;
-      patternSize: number;
-    },
-    opacity: string,
-  ): string {
-    const line = `stroke="rgb(${input.r}, ${input.g}, ${input.b})" stroke-opacity="${opacity}" stroke-width="${input.fillStyle === 'hatch' ? 2 : 1.5}"`;
-    const hatchLine = `<line x1="0" y1="0" x2="${input.patternSize}" y2="${input.patternSize}" ${line}/>`;
-    const meshLine = `<line x1="0" y1="${input.patternSize}" x2="${input.patternSize}" y2="0" ${line}/>`;
-    return `
-      <svg xmlns="http://www.w3.org/2000/svg" width="${input.patternSize}" height="${input.patternSize}" viewBox="0 0 ${input.patternSize} ${input.patternSize}">
-        ${hatchLine}
-        ${input.fillStyle === 'mesh' ? meshLine : ''}
-      </svg>
-    `;
-  }
-
-  private toArcGisVectorFillAlpha(fillStyle: VectorOverlayFillStyle, fillDensity: number): number {
-    if (fillStyle === 'solid') {
-      return OPAQUE_SYMBOL_ALPHA;
-    }
-    // Pattern opacity reinforces the density change from the SVG tile spacing.
-    const clampedDensity = Math.max(1, Math.min(5, Math.round(fillDensity)));
-    return 0.35 + clampedDensity * 0.13;
-  }
-
-  private toArcGisVectorOutlineStyle(
-    borderStyle: VectorOverlayBorderStyle,
-  ): 'none' | 'solid' | 'long-dash' | 'dot' {
-    if (borderStyle === 'none') {
-      return 'none';
-    }
-    if (borderStyle === 'dashed') {
-      return 'long-dash';
-    }
-    if (borderStyle === 'dotted') {
-      return 'dot';
-    }
-    return 'solid';
+    return buildVectorPolygonRenderer({
+      fillRgb: this.hexToRgb(input.fillColor),
+      fillStyle: input.fillStyle,
+      fillDensity: input.fillDensity,
+      borderRgb: this.hexToRgb(input.borderColor),
+      borderStyle: input.borderStyle,
+      borderWidth: input.borderWidth,
+      solidFillAlpha: OPAQUE_SYMBOL_ALPHA,
+    });
   }
 
   private hexToRgb(hex: string): [number, number, number] {
