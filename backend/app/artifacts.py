@@ -1297,6 +1297,15 @@ def reload_runtime_artifact(settings: Settings) -> ArtifactState:
     return state
 
 
+def loaded_runtime_artifact_version() -> str | None:
+    """artifact_version of the national artifact being served, without loading one."""
+    with _RUNTIME_LOCK:
+        state = _RUNTIME_STATE
+    if state is None or not state.available:
+        return None
+    return state.artifact_version
+
+
 def reset_runtime_artifact_cache() -> None:
     global _RUNTIME_ARTIFACT, _RUNTIME_SETTINGS_KEY, _RUNTIME_STATE, _RUNTIME_MANIFEST_MTIME_NS
     global _SIRAP_RUNTIME_ARTIFACTS, _SIRAP_RUNTIME_SETTINGS_KEY

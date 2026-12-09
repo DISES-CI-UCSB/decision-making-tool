@@ -107,9 +107,11 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
 7. **Build the image and hydrate the runtime artifacts.** The first hydrate takes about 15 to 25 minutes. On Kubernetes, skip steps 7 and 8; the container does them on first boot. See [Kubernetes and other container platforms](#kubernetes-and-other-container-platforms).
 
    ```bash
-   docker compose -f backend/docker-compose.yml build
+   GIT_SHA=$(git rev-parse HEAD) docker compose -f backend/docker-compose.yml build
    docker compose -f backend/docker-compose.yml run --rm backend hydrate
    ```
+
+   `GIT_SHA` is the commit `GET /version` reports; without it the API reports `unknown`.
 
    Since UCS-410 every runtime artifact carries the species list its custom-area species numbers count: the science team's summary-CSV species minus the 6 with no modelled range, 8,123 for catalog 3.8.0, pinned in `backend/layer-manifest/release-contract.json`. An artifact hydrated before that, or from another pinned list, still loads, but its species richness, threatened, endemic, and % of National Species Total come back unavailable (`species_universe_unavailable`). Rerun this step after updating to such an image. `/ready` shows the list under `artifact_state.metadata.species_universe`.
 
@@ -146,6 +148,7 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
     ```bash
     curl -fsS http://127.0.0.1:8000/health
     curl -fsS http://127.0.0.1:8000/ready
+    curl -fsS http://127.0.0.1:8000/version
     docker inspect --format '{{.State.Health.Status}}' "$(docker compose -f backend/docker-compose.yml ps -q backend)"
     curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/downloads/signed-url \
       -H 'content-type: application/json' \
@@ -156,6 +159,7 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
     | --- | --- | --- |
     | `/health` | HTTP 200 | `docker compose -f backend/docker-compose.yml logs --tail=100 backend` |
     | `/ready` | HTTP 200 | HTTP 503 means hydrate did not finish. Rerun step 7. |
+    | `/version` | `git_sha` is the commit you built, `national_artifact_version` is set, and each `sirap_kits` entry names the SIRAP release of step 8 | `unknown` means the image was built without `GIT_SHA` (step 7). |
     | Container health | `healthy` (may read `starting` for the first 15 seconds) | Same logs command |
     | Signed-url with no sign-in | `401` | `503` means a key file or the catalog is missing or unreadable. Recheck steps 5, 6, and 8. |
 
@@ -218,6 +222,8 @@ On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 
 Measured on 26 November 2026 in Docker Desktop (12 CPUs, 8 GB): `/ready` returned 200 after 12 minutes, every step finished after 30 minutes, and the folder held 5.5 GB.
 
 The API answers from the first second. `/health` returns 200 the whole time. `/ready` returns 503 until the national artifact loads, then 200 without a restart.
+
+**Which build is running.** `GET /version` answers without logs: the image's commit (`git_sha`, from the `GIT_SHA` build arg that `backend/cloudbuild.yaml` sets to `$COMMIT_SHA`) and build time, the configured `DMT_CATALOG_RELEASE_INDEX_URL`, the release indexes the registry was built from, the national artifact's `artifact_version`, and each SIRAP kit's `release_id`. It holds no secrets.
 
 **Reading progress without logs.** `GET /ready` carries a `bootstrap` object, also saved as `/backend/runtime-artifacts/bootstrap-status.json`:
 

@@ -54,6 +54,7 @@ Docker Compose runs one Uvicorn worker (`python:3.11-slim` image). Compose expos
 | Check or action | What it means |
 | --- | --- |
 | `GET /health` | Process liveness. HTTP 200 means the process is up. |
+| `GET /version` | What is deployed: image commit (`git_sha`) and build time, configured catalog release index, the registry's release indexes, the national artifact's `artifact_version`, and each SIRAP kit's `release_id`. No secrets. |
 | `GET /ready` | Readiness. HTTP 503 when required **national** runtime artifacts are missing or invalid, or when the detailed-species worker is down. Missing SIRAP (Sistema Regional de Áreas Protegidas) regional artifacts are listed in the payload and currently do **not** fail `/ready`. |
 | Hydrate | `docker compose run --rm --build backend hydrate` (from the repo root or `backend/docker-compose.yml`). Downloads public Blob rasters into the mounted artifact volume. Then recreate the service with artifact loading required and re-check `/ready`. |
 | TLS via Caddy | Certificate issuance and renewal for `api.decision-making-support-tool.xyz`. Owner of Caddy and OS patching is **TBD** with PNNC. |

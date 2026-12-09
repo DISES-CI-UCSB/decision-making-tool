@@ -124,14 +124,21 @@ def configured_release_index_url() -> str | None:
         return None
 
 
+def recorded_release_index_urls(document: dict | None) -> list[str]:
+    """The catalog release indexes a registry was built from (both registry formats)."""
+    if document is None:
+        return []
+    recorded = document.get("releaseIndexUrls")
+    if isinstance(recorded, list) and recorded:
+        return [url for url in recorded if isinstance(url, str)]
+    single = document.get("releaseIndexUrl")
+    return [single] if isinstance(single, str) else []
+
+
 def registry_stale_reason(catalog_path: Path, index_url: str | None) -> str | None:
     """Why an existing registry belongs to another release, or None. A registry that records no index is kept."""
     document = _read_json_object(catalog_path) if index_url else None
-    if document is None:
-        return None
-    recorded = document.get("releaseIndexUrls")
-    if not isinstance(recorded, list) or not recorded:
-        recorded = [document["releaseIndexUrl"]] if isinstance(document.get("releaseIndexUrl"), str) else []
+    recorded = recorded_release_index_urls(document)
     if not recorded or index_url in recorded:
         return None
     return safe_status_line(f"registry was built from {recorded[0]}; the configured index is {index_url}")

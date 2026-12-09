@@ -36,6 +36,12 @@ RUN chmod +x /backend/docker/entrypoint.sh \
     && mkdir -p /backend/runtime-artifacts /backend/runtime-cache \
     && chown -R appuser:appuser /backend /metrics_pipeline /data
 
+# GET /version reports these. Last, so a new commit does not invalidate the layers above.
+# cloudbuild.yaml passes $COMMIT_SHA; on the VM, GIT_SHA=$(git rev-parse HEAD) docker compose build.
+ARG GIT_SHA=unknown
+ENV DMT_GIT_SHA=${GIT_SHA}
+RUN date -u +%Y-%m-%dT%H:%M:%SZ > /backend/.build-time
+
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
