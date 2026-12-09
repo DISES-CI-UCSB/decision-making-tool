@@ -247,6 +247,7 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
   private customAoiSketchViewModel: InstanceType<typeof SketchViewModel> | null = null;
   private customAoiSketchCreateHandle: { remove: () => void } | null = null;
   private mapClickHandle: { remove: () => void } | null = null;
+  private hasVectorOverlayPopup = false;
   private readonly vectorOverlayLayers = new Map<string, InstanceType<typeof GeoJSONLayer>>();
   private readonly vectorOverlayLoadStatusHandles = new Map<string, { remove: () => void }>();
   private readonly vectorOverlayLayerViewHandles = new Map<string, { remove: () => void }>();
@@ -1370,10 +1371,12 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
       return;
     }
     this.mapClickHandle?.remove();
-    // Use immediate-click so vector-overlay hits can suppress downstream click
-    // handlers (notably AdminBoundaryService) for the same pointer event.
+    // immediate-click fires before click, so the boundary click handler can wait
+    // for this result and act only when no vector overlay was under the pointer.
+    let overlayHit = Promise.resolve(false);
+    this.adminBoundaries.setClickClaim(() => overlayHit);
     this.mapClickHandle = this.view.on('immediate-click', (event) => {
-      void this.handleVectorOverlayMapClick(event);
+      overlayHit = this.handleVectorOverlayMapClick(event);
     });
   }
 
@@ -1381,18 +1384,12 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     x: number;
     y: number;
     mapPoint?: Point | null;
-    stopPropagation: () => void;
-  }): Promise<void> {
-    const configs = this.visibleInteractiveVectorOverlays();
-    if (configs.length === 0) {
-      return;
-    }
-    // Claim the click synchronously. stopPropagation() on immediate-click only
-    // suppresses the subsequent click event if called before we yield to the
-    // microtask queue; otherwise AdminBoundaryService's click handler races in
-    // and clears/overwrites our AOI before the async hitTest resolves.
-    event.stopPropagation();
-    for (const config of configs) {
+  }): Promise<boolean> {
+    const overlays = this.visibleInteractiveVectorOverlays();
+    // The layer drawn on top gets the click: a boundary above these overlays keeps it.
+    const boundaryOnTop =
+      overlays.length > 0 && (await this.adminBoundaries.isBoundaryOnTopAt(event.x, event.y));
+    for (const config of boundaryOnTop ? [] : overlays) {
       const didHit = await this.showVectorOverlayPopupIfHit(
         config,
         event.mapPoint ?? null,
@@ -1400,9 +1397,15 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
         event.y,
       );
       if (didHit) {
-        return;
+        return true;
       }
     }
+    // The click left the previous overlay area, so its popup no longer applies.
+    if (this.hasVectorOverlayPopup) {
+      this.hasVectorOverlayPopup = false;
+      this.view?.closePopup();
+    }
+    return false;
   }
 
   /**
@@ -1493,6 +1496,7 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
           title: aoiName,
           content: detailLines || config.fallbackName,
         });
+        this.hasVectorOverlayPopup = true;
       } catch (popupError) {
         console.warn(
           `[MapView][${this.debugMarker}] ${config.aoiType} popup open failed:`,

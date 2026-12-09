@@ -16,6 +16,10 @@
     {
       "id": "FS-400",
       "name": "Deployment migration"
+    },
+    {
+      "id": "FS-500",
+      "name": "Map layers and area of interest"
     }
   ],
   "features": [
@@ -107,6 +111,13 @@
       "id": "F-420",
       "featureSetId": "FS-400",
       "name": "Sign-in uses the target's own Firebase project",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
+      "id": "F-520",
+      "featureSetId": "FS-500",
+      "name": "Choosing an area of interest",
       "lifecycle": "active",
       "lifecycleChange": null
     }
@@ -880,6 +891,44 @@
       "durationBudgetMs": 300000,
       "fast": false,
       "sourceFile": "tests/features/FS-400-deployment-migration/F-410-files-and-the-metrics-api-come-from-the-targets-own-hosts/behavior/FBT-034.api.spec.ts"
+    },
+    {
+      "id": "FBT-046",
+      "name": "Clicking a department outside every conservation area selects it, even while a conservation layer is displayed.",
+      "methodology": "Shows Departments and National Natural Parks, then clicks once in Meta, away from any park. What it checks: Meta opens as the area of interest, and no park does. Real: this branch's app, signed out, with the real map and public files. Test-only: the test lets the local app read those files, and asks the map where to click and what is drawn there. Not checked: places where a park and a department overlap, selecting a park, other boundaries, or deployed sites.",
+      "category": "feature-behavior",
+      "owner": "F-520",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-225",
+      "rootCauseAnalysis": "Symptom: with a conservation layer shown, clicking a department did nothing, although hovering still highlighted it. Cause: the map kept every click for the conservation layer before checking whether the click was on it, so boundaries never received it. If it returns: look for a boundary that highlights on hover but will not select while National Natural Parks, RUNAP or OMECs is shown.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 60000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-500-map-layers-and-area-of-interest/F-520-choosing-an-area-of-interest/behavior/FBT-046.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-047",
+      "name": "Clicking where a boundary and conservation area overlap selects whichever layer is higher in the list.",
+      "methodology": "Displays National Natural Parks and Departments in one order, clicks inside Chiribiquete park, then repeats in the other order. What it checks: the layer higher in the Displayed layers list is the one selected, first the park, then the department (Caquetá). Real: this branch's app, signed out, with the real map and public files. Test-only: the test lets the local app read those files, and asks the map where to click and what is drawn there. Not checked: dragging layers to reorder, other conservation layers or boundaries, small windows, or deployed sites.",
+      "category": "feature-behavior",
+      "owner": "F-520",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 75000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-500-map-layers-and-area-of-interest/F-520-choosing-an-area-of-interest/behavior/FBT-047.live-local.spec.ts"
     }
   ]
 }

@@ -370,6 +370,7 @@ export class AdminBoundaryService {
   private activeSirapBoundaryLayer: GeoJSONLayer | null = null;
   private activeSirapBoundaryConfig: ActiveSirapBoundaryConfig | null = null;
   private supplementalHoverLayers: Layer[] = [];
+  private clickClaim: (() => Promise<boolean>) | null = null;
   private aoiHoverLayer: GraphicsLayer | null = null;
   private aoiHighlightLayer: GraphicsLayer | null = null;
   private viewClickHandle: { remove: () => void } | null = null;
@@ -472,7 +473,7 @@ export class AdminBoundaryService {
       });
     }
     this.viewClickHandle = view.on('click', (event) => {
-      void this.handleMapClick(view, event.mapPoint, event.x, event.y);
+      void this.handleViewClick(view, event.mapPoint, event.x, event.y);
     });
     this.viewPointerMoveHandle = view.on('pointer-move', (event) => {
       this.enqueuePointerMove(view, event.x, event.y);
@@ -530,6 +531,50 @@ export class AdminBoundaryService {
    */
   setSupplementalHoverLayers(layers: Layer[]): void {
     this.supplementalHoverLayers = [...layers];
+  }
+
+  /**
+   * Lets selectable layers managed elsewhere take a click before the boundaries
+   * do. The claim resolves true when such a layer selected something.
+   */
+  setClickClaim(claim: () => Promise<boolean>): void {
+    this.clickClaim = claim;
+  }
+
+  /**
+   * True when the topmost selectable layer at this screen point is a boundary,
+   * not a selectable layer managed elsewhere (RUNAP, OMEC, National Parks).
+   * Hover uses the same stacking, so a click selects what hover highlighted.
+   */
+  async isBoundaryOnTopAt(screenX: number, screenY: number): Promise<boolean> {
+    const view = this.view;
+    const boundaryLayers = this.getInteractiveBoundaryLayers();
+    if (!view || boundaryLayers.length === 0) {
+      return false;
+    }
+
+    let topLayer: unknown;
+    const recent = this.lastHoverHit;
+    if (recent && Math.hypot(recent.screenX - screenX, recent.screenY - screenY) <= 4) {
+      topLayer = recent.graphic.layer;
+    } else {
+      try {
+        const interactiveLayers = [
+          ...boundaryLayers,
+          ...this.supplementalHoverLayers.filter((layer) => layer.visible),
+        ];
+        const { results } = await view.hitTest(
+          { x: screenX, y: screenY },
+          { include: interactiveLayers },
+        );
+        const top = results.find((result) => result.type === 'graphic');
+        topLayer = top?.type === 'graphic' ? top.graphic.layer : null;
+      } catch (error: unknown) {
+        console.warn('[AdminBoundaryService] top-layer hit test failed:', error);
+        return false;
+      }
+    }
+    return !!topLayer && boundaryLayers.includes(topLayer as FeatureLayer | GeoJSONLayer);
   }
 
   /** Reuses the latest pointer hit so clicks do not repeat an expensive hit test. */
@@ -821,6 +866,18 @@ export class AdminBoundaryService {
       this.map.remove(layer);
     }
     layer.destroy();
+  }
+
+  private async handleViewClick(
+    view: InstanceType<typeof ArcGISMapView>,
+    mapPoint: InstanceType<typeof Point>,
+    screenX: number,
+    screenY: number,
+  ): Promise<void> {
+    if (this.clickClaim && (await this.clickClaim())) {
+      return;
+    }
+    await this.handleMapClick(view, mapPoint, screenX, screenY);
   }
 
   private async handleMapClick(
