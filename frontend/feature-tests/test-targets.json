@@ -3,7 +3,7 @@
   "defaultProfile": "vercel-staging",
   "profiles": {
     "vercel-staging": {
-      "description": "The Vercel staging site and the Metrics API on the VM. These are the values the tests used before profiles existed.",
+      "description": "The Vercel staging site and the Metrics API on the VM. These are the values the tests used before profiles existed. catalogReleaseIndexUrl deliberately stays on catalog 3.7.1: the live Vercel site deploys from main, which still loads 3.7.1. Switch it to catalog-releases/3.8.0/catalog-release-index.json (and the SST-003 expectation) when main moves to catalog 3.8.0.",
       "siteUrl": "https://decision-making-tool-tau.vercel.app",
       "apiUrl": "https://api.decision-making-support-tool.xyz",
       "publicBucket": "pnn-priorizando-la-naturaleza-public",
@@ -57,7 +57,7 @@
       "apiUrl": "https://test-priorizandolanaturaleza-api.parquesnacionales.gov.co",
       "publicBucket": "pnn-priorizando-la-naturaleza-public",
       "privateBucket": "pnn-priorizando-la-naturaleza",
-      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1-test-site-stage-b/catalog-release-index.json",
+      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-stage-b/catalog-release-index.json",
       "currentFirebase": {
         "projectId": "dises-decision-making-tool",
         "authDomain": "dises-decision-making-tool.firebaseapp.com",
@@ -110,7 +110,7 @@
       "apiUrl": "https://api.decision-making-support-tool.xyz",
       "publicBucket": "pnn-priorizando-la-naturaleza-public",
       "privateBucket": "pnn-priorizando-la-naturaleza",
-      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1/catalog-release-index.json",
+      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0/catalog-release-index.json",
       "currentFirebase": {
         "projectId": "dises-decision-making-tool",
         "authDomain": "dises-decision-making-tool.firebaseapp.com",

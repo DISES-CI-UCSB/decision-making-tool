@@ -57,7 +57,10 @@ export const serviceConfig = {
    * Object keys that the deployed download catalog must contain (national, Orinoquia, Eje Cafetero)
    * and one real bucket object that the catalog must leave out (DMT_TEST_*_OBJECT). Verified 2026-10-16 against
    * bucket pnn-priorizando-la-naturaleza and the VM catalog built from the national 3.7.1 and
-   * sirap-2026-09-09-v7-endemic manifests.
+   * sirap-2026-09-09-v7-endemic manifests. Catalog 3.8.0 (national catalog-v3-8-0, regional
+   * sirap-2026-12-08-v8) did not change these: the three listed keys come from the layer manifest
+   * (manifest/manifest.json), which 3.8.0 left alone, and the unlisted object stays the 3.7.1 release
+   * manifest, which no download catalog lists.
    */
   objects: target.testObjects,
 } as const;
