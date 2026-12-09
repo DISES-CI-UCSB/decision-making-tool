@@ -131,6 +131,7 @@ import {
   EXCLUDED_SPECIES_CLASSES,
   EXCLUDED_SPECIES_TAXON_IDS,
   EXISTING_PROTECTED_COLOR,
+  isConservationAreaReferenceRowId,
   KNOWN_CONTINUOUS_RENDER_RANGES_BY_LAYER_ID,
   LEGEND_BOUNDARY_STYLES,
   MANAGEMENT_OVERLAY_DEFAULT_APPEARANCE,
@@ -2045,7 +2046,7 @@ export class MapLayersPanelComponent implements OnDestroy {
 
     this.closeSelectedLayerAppearancePopover(rowId);
 
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRow(rowId)) {
       this.toggleOverlaySelected(rowId);
       return;
     }
@@ -2313,7 +2314,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   protected toggleSelectedLayerVisibility(rowId: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRow(rowId)) {
       this.toggleOverlayVisibility(rowId);
       return;
     }
@@ -2341,7 +2342,7 @@ export class MapLayersPanelComponent implements OnDestroy {
       return;
     }
 
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRow(rowId)) {
       this.toggleOverlayExpanded(rowId);
       return;
     }
@@ -2389,7 +2390,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   protected updateSelectedLayerOpacity(rowId: string, opacityText: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRow(rowId)) {
       this.updateOverlayOpacity(rowId, opacityText);
       return;
     }
@@ -2491,7 +2492,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   protected updateSelectedLayerColor(rowId: string, color: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRow(rowId)) {
       this.updateOverlayColor(rowId, color);
       return;
     }
@@ -3230,6 +3231,11 @@ export class MapLayersPanelComponent implements OnDestroy {
     return Math.max(min, Math.min(max, Math.round(parsed)));
   }
 
+  // Membership, not the ID prefix: conservation-designation rows sit in overlays but keep `layer-` IDs.
+  private isOverlayRow(rowId: string): boolean {
+    return this.overlays().some((row) => row.id === rowId);
+  }
+
   private findLayerControlRowById(rowId: string): LayerControlRow | null {
     const overlay = this.overlays().find((row) => row.id === rowId);
     if (overlay) {
@@ -3285,7 +3291,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   private scheduleSelectedLayerAppearanceSync(rowId: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRow(rowId)) {
       this.scheduleColorSync(rowId);
       return;
     }
@@ -3591,7 +3597,10 @@ export class MapLayersPanelComponent implements OnDestroy {
       return true;
     }
     if (row.mapSync?.type === 'manifest-raster') {
-      return VECTOR_OVERLAY_LAYER_IDS.has(row.mapSync.layerId);
+      return (
+        VECTOR_OVERLAY_LAYER_IDS.has(row.mapSync.layerId) ||
+        isConservationAreaReferenceRowId(row.mapSync.layerId)
+      );
     }
     return !row.mapSync && !row.mapUnavailable && row.hasColorControl;
   }

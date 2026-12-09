@@ -12,6 +12,7 @@ import type ArcGISMap from '@arcgis/core/Map';
 import type ImageryTileLayer from '@arcgis/core/layers/ImageryTileLayer';
 import type { RuntimeLayerManifestRenderingConfig } from '@core/models/layer-manifest.model';
 import { PrivateLayerFileService } from '@core/services/private-layer-file.service';
+import { buildVectorPolygonRenderer } from '@features/map/utils/vector-polygon-renderer';
 
 /**
  * The OMEC and RUNAP overlays are special-cased: instead of rendering their
@@ -110,23 +111,23 @@ export function isCogRasterRenderingSupported(
 
 export function buildManifestGeoJsonRenderer(state: {
   color: string;
+  fillStyle?: VectorOverlayFillStyle;
+  fillDensity?: number;
   borderColor?: string;
+  borderStyle?: VectorOverlayBorderStyle;
   borderWidth?: number;
 }): Record<string, unknown> {
   const color = hexToRgb(state.color) ?? [71, 85, 105];
   const borderColor = hexToRgb(state.borderColor ?? state.color) ?? color;
-  return {
-    type: 'simple',
-    symbol: {
-      type: 'simple-fill',
-      style: 'solid',
-      color: [...color, GEOJSON_FILL_ALPHA],
-      outline: {
-        color: [...borderColor, 1],
-        width: state.borderWidth ?? 1,
-      },
-    },
-  };
+  return buildVectorPolygonRenderer({
+    fillRgb: color,
+    fillStyle: state.fillStyle ?? 'solid',
+    fillDensity: state.fillDensity ?? 3,
+    borderRgb: borderColor,
+    borderStyle: state.borderStyle ?? 'solid',
+    borderWidth: state.borderWidth ?? 1,
+    solidFillAlpha: GEOJSON_FILL_ALPHA,
+  });
 }
 
 /**

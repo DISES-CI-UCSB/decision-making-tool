@@ -130,6 +130,13 @@
       "lifecycleChange": null
     },
     {
+      "id": "F-510",
+      "featureSetId": "FS-500",
+      "name": "Displayed layer controls",
+      "lifecycle": "active",
+      "lifecycleChange": null
+    },
+    {
       "id": "F-530",
       "featureSetId": "FS-500",
       "name": "Map layer explanations",
@@ -1086,6 +1093,44 @@
       "durationBudgetMs": 15000,
       "fast": false,
       "sourceFile": "tests/features/FS-700-project-information/F-710-about-page-acknowledgements/behavior/FBT-055.deterministic.spec.ts"
+    },
+    {
+      "id": "FBT-044",
+      "name": "Changing the color, opacity or visibility of a conservation-designation layer changes how it looks on the map.",
+      "methodology": "A signed-out visitor opens this branch's app, loads the default scenario, and hides the scenario colors. What it checks: for Ramsar Wetlands, Biosphere Reserves and Law 2 Forest Reserves, a picked magenta shows on the map and in the legend, lower opacity looks fainter, and the eye hides and restores the layer. The map is judged from screenshots. Real: the app, the map, and the published layer files. Test-only: permission headers that let a local page read the public files. Not checked: the deployed site, signed-in users, Spanish, the Marine view, other layers, or keeping a color after switching language.",
+      "category": "feature-behavior",
+      "owner": "F-510",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-253",
+      "rootCauseAnalysis": "Symptom: the eye, opacity and color controls did nothing on these three layers, with no error. Cause: the panel decided which list a layer belonged to by the start of its internal ID. These three layers had moved to the Conservation Areas list but kept their old IDs. Triage: if a layer's controls stop working after it moves to another section, check how the panel picks its list.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 75000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-500-map-layers-and-area-of-interest/F-510-displayed-layer-controls/behavior/FBT-044.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-045",
+      "name": "Clicking X on a conservation-designation layer removes it from the list and the map.",
+      "methodology": "A signed-out visitor opens this branch's app, loads the default scenario, and hides the scenario colors. What it checks: for Ramsar Wetlands, Biosphere Reserves and Law 2 Forest Reserves, X removes the row and the legend entry, the Display button resets, other rows stay, and screenshots show the map as it was before. Real: the app, the map, and the published layer files. Test-only: permission headers that let a local page read the public files. Not checked: the deployed site, signed-in users, Spanish, the Marine view, or removing other layers.",
+      "category": "feature-behavior",
+      "owner": "F-510",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-236",
+      "rootCauseAnalysis": "Symptom: clicking X on these layers, such as Humedales RAMSAR, did nothing, with no error. Cause: the panel decided which list a layer belonged to by the start of its internal ID. These three layers had moved to the Conservation Areas list but kept their old IDs. Triage: if a layer's controls stop working after it moves to another section, check how the panel picks its list.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 60000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-500-map-layers-and-area-of-interest/F-510-displayed-layer-controls/behavior/FBT-045.live-local.spec.ts"
     }
   ]
 }

@@ -211,4 +211,19 @@ describe('manifest GeoJSON rendering', () => {
       },
     });
   });
+
+  it('applies the fill pattern and border style chosen in the sidebar', () => {
+    const renderer = buildManifestGeoJsonRenderer({
+      color: '#c026d3',
+      fillStyle: 'hatch',
+      fillDensity: 4,
+      borderColor: '#86198f',
+      borderStyle: 'dashed',
+      borderWidth: 3,
+    }) as { symbol: { type: string; width: number; outline: Record<string, unknown> } };
+
+    expect(renderer.symbol.type).toBe('picture-fill');
+    expect(renderer.symbol.width).toBe(10);
+    expect(renderer.symbol.outline).toEqual({ color: [134, 25, 143, 1], width: 3, style: 'long-dash' });
+  });
 });
