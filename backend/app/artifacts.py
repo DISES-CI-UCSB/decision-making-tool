@@ -1221,6 +1221,17 @@ def reset_runtime_artifact_cache() -> None:
         _SIRAP_RUNTIME_SETTINGS_KEY = None
 
 
+def forget_sirap_runtime_artifacts() -> None:
+    """Drops cached SIRAP kits so the next request reloads them from disk.
+
+    They are not closed here: a request may still be reading one, and it is released when that ends.
+    """
+    global _SIRAP_RUNTIME_ARTIFACTS
+
+    with _SIRAP_RUNTIME_LOCK:
+        _SIRAP_RUNTIME_ARTIFACTS = {}
+
+
 def _configured_sirap_ids() -> tuple[str, ...]:
     return tuple(dict.fromkeys(sirap_id for _, sirap_id in SIRAP_SOLUTION_ID_PREFIXES))
 
