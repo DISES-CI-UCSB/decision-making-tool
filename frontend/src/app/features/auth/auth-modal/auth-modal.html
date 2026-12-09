@@ -17,7 +17,7 @@
       id="auth-modal-close-button"
       type="button"
       class="absolute top-3 right-3 z-10 inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-60"
-      aria-label="Close sign-in dialog"
+      [attr.aria-label]="'auth.modal.close' | translate"
       [disabled]="isSubmitting()"
       (click)="requestClose()"
     >
@@ -42,7 +42,7 @@
               </svg>
             </div>
             <h2 id="auth-modal-title" class="text-lg font-semibold text-slate-900">
-              Sign in with Google
+              {{ 'auth.modal.entry.title' | translate }}
             </h2>
           </header>
 
@@ -51,11 +51,10 @@
             class="mb-5 rounded-lg border border-slate-300 bg-white px-4 py-3 text-left text-sm leading-relaxed text-slate-800"
           >
             <p id="auth-modal-entry-req-google">
-              A Google account is required. Email and password sign-in is not available.
+              {{ 'auth.modal.entry.requirementGoogle' | translate }}
             </p>
             <p id="auth-modal-entry-req-authenticator" class="mt-2">
-              Google sign-in creates your account. Then set up an authenticator app. SMS is not
-              used, and an administrator does not have to approve the account.
+              {{ 'auth.modal.entry.requirementAuthenticator' | translate }}
             </p>
           </aside>
 
@@ -86,7 +85,7 @@
                   d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58A9 9 0 0 0 9 0 9 9 0 0 0 .9 4.95l3.07 2.33C4.68 5.16 6.66 3.58 9 3.58Z"
                 />
               </svg>
-              <span class="flex-1">Continue with Google</span>
+              <span class="flex-1">{{ 'auth.modal.entry.continueWithGoogle' | translate }}</span>
               @if (isSubmitting()) {
                 <span
                   id="auth-modal-entry-google-spinner"
@@ -121,7 +120,12 @@
               class="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
               role="alert"
             >
-              {{ loginError() }}
+              {{ loginError()! | translate }}
+              @if (loginSupportCode()) {
+                <span id="auth-modal-entry-error-code" class="mt-1 block font-mono text-rose-800">
+                  {{ 'auth.modal.supportCode' | translate: { code: loginSupportCode() } }}
+                </span>
+              }
             </p>
           }
 
@@ -129,7 +133,7 @@
             id="auth-modal-entry-legal"
             class="mt-6 text-center text-[11px] leading-relaxed text-slate-400"
           >
-            Sessions last 7 days. We don&rsquo;t track you when you&rsquo;re not signed in.
+            {{ 'auth.modal.entry.sessionNotice' | translate }}
           </p>
         </section>
       }
@@ -144,19 +148,16 @@
               id="auth-modal-scanner-removal-notice-title"
               class="text-lg font-semibold text-slate-900"
             >
-              Your authenticator was removed
+              {{ 'auth.modal.scannerNotice.title' | translate }}
             </h2>
           </header>
 
           <div class="mb-5 space-y-2 text-sm leading-relaxed text-slate-700">
             <p>
-              You set up an authenticator for this account, but it has since been removed. Your
-              organization&rsquo;s email security most likely removed it.
+              {{ 'auth.modal.scannerNotice.removed' | translate }}
             </p>
             <p>
-              After setup, you get an email with a link to undo the change. Some email security
-              tools open every link in an email to check it, and opening that link removes the
-              authenticator. You did nothing wrong.
+              {{ 'auth.modal.scannerNotice.explanation' | translate }}
             </p>
           </div>
 
@@ -168,19 +169,18 @@
               id="auth-modal-scanner-removal-notice-steps-title"
               class="mb-2 font-semibold text-slate-900"
             >
-              What to do now
+              {{ 'auth.modal.scannerNotice.stepsTitle' | translate }}
             </h3>
             <ul class="list-disc space-y-2 pl-5">
               <li>
-                Set up your authenticator again now. You don&rsquo;t need to wait for the email or
-                open it.
+                {{ 'auth.modal.scannerNotice.stepSetUpAgain' | translate }}
               </li>
               <li>
-                Ask your IT team to exclude links to
+                {{ 'auth.modal.scannerNotice.stepExcludeBeforeDomain' | translate }}
                 <span class="font-mono text-xs break-all">{{ accountEmailLinkDomain }}</span>
-                from email link scanning. Until they do, this can happen again.
+                {{ 'auth.modal.scannerNotice.stepExcludeAfterDomain' | translate }}
               </li>
-              <li>If your authenticator keeps disappearing, contact the DISES administrator.</li>
+              <li>{{ 'auth.modal.scannerNotice.stepContactAdmin' | translate }}</li>
             </ul>
           </aside>
 
@@ -191,7 +191,7 @@
             [disabled]="isSubmitting()"
             (click)="setUpAgainAfterScannerNotice()"
           >
-            Set up authenticator again
+            {{ 'auth.modal.scannerNotice.setUpAgain' | translate }}
           </button>
           <button
             type="button"
@@ -199,7 +199,7 @@
             [disabled]="isSubmitting()"
             (click)="cancelMfa()"
           >
-            Cancel
+            {{ 'auth.modal.cancel' | translate }}
           </button>
         </section>
       }
@@ -211,17 +211,16 @@
         <section id="auth-modal-mfa-enroll" class="p-7">
           <header id="auth-modal-mfa-enroll-header" class="mb-5 pr-12">
             <h2 id="auth-modal-mfa-enroll-title" class="text-lg font-semibold text-slate-900">
-              Set up authenticator
+              {{ 'auth.modal.enroll.title' | translate }}
             </h2>
             <p id="auth-modal-mfa-enroll-sub" class="mt-1 text-sm text-slate-500">
-              Scan this QR code with an authenticator app, then enter the 6-digit code.
+              {{ 'auth.modal.enroll.instructions' | translate }}
             </p>
             <p id="auth-modal-mfa-enroll-apps" class="mt-1 text-xs text-slate-500">
-              Works with Duo Mobile, Google Authenticator, Authy, 1Password, or Microsoft
-              Authenticator.
+              {{ 'auth.modal.enroll.supportedApps' | translate }}
             </p>
             <p id="auth-modal-mfa-enroll-duo-hint" class="mt-1 text-xs text-slate-500">
-              Duo Mobile lists this as a Third Party account named
+              {{ 'auth.modal.enroll.duoHintBeforeIssuer' | translate }}
               <span id="auth-modal-mfa-enroll-issuer" class="font-semibold text-slate-700">{{
                 totpIssuer
               }}</span
@@ -237,7 +236,7 @@
               <img
                 id="auth-modal-mfa-enroll-qr"
                 [src]="qrSrc"
-                alt="Authenticator QR code"
+                [alt]="'auth.modal.enroll.qrAlt' | translate"
                 class="h-full w-full object-contain"
               />
             } @else {
@@ -253,7 +252,7 @@
             id="auth-modal-mfa-enroll-secret-label"
             class="mb-1.5 text-xs font-semibold text-slate-700"
           >
-            Can&rsquo;t scan? Enter this key instead
+            {{ 'auth.modal.enroll.cantScan' | translate }}
           </p>
           <p
             id="auth-modal-mfa-enroll-secret-value"
@@ -271,7 +270,7 @@
               for="auth-modal-mfa-enroll-code-input"
               class="mb-1.5 block text-xs font-semibold text-slate-700"
             >
-              Authentication code
+              {{ 'auth.modal.codeLabel' | translate }}
             </label>
             <input
               id="auth-modal-mfa-enroll-code-input"
@@ -298,10 +297,10 @@
                 class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
                 role="alert"
               >
-                <p id="auth-modal-mfa-enroll-error-message">{{ totpError() }}</p>
+                <p id="auth-modal-mfa-enroll-error-message">{{ totpError()! | translate }}</p>
                 @if (enrollmentSupportCode()) {
                   <p id="auth-modal-mfa-enroll-error-code" class="mt-1 font-mono text-rose-800">
-                    Support code: {{ enrollmentSupportCode() }}
+                    {{ 'auth.modal.supportCode' | translate: { code: enrollmentSupportCode() } }}
                   </p>
                 }
               </div>
@@ -312,7 +311,7 @@
                 id="auth-modal-mfa-enroll-replace-warning"
                 class="mb-3 text-xs leading-5 text-slate-600"
               >
-                {{ enrollmentReplaceWarning }}
+                {{ enrollmentReplaceWarningKey | translate }}
               </p>
             }
 
@@ -324,7 +323,7 @@
                 [disabled]="isSubmitting()"
                 (click)="returnToGoogleSignIn()"
               >
-                Sign in with Google again
+                {{ 'auth.modal.signInAgain' | translate }}
               </button>
             } @else {
               <button
@@ -340,12 +339,12 @@
                     aria-hidden="true"
                   ></span>
                   @if (mfaEnrollment()) {
-                    Verifying&hellip;
+                    {{ 'auth.modal.verifying' | translate }}
                   } @else {
-                    Setting up&hellip;
+                    {{ 'auth.modal.enroll.settingUp' | translate }}
                   }
                 } @else {
-                  Verify and continue
+                  {{ 'auth.modal.enroll.verifyAndContinue' | translate }}
                 }
               </button>
               @if (totpErrorKind() === 'recover') {
@@ -356,7 +355,7 @@
                   [disabled]="isSubmitting()"
                   (click)="replaceUnconfirmedAuthenticator()"
                 >
-                  Create a new QR code
+                  {{ 'auth.modal.enroll.newQrCode' | translate }}
                 </button>
               }
             }
@@ -368,7 +367,7 @@
               [disabled]="isSubmitting()"
               (click)="cancelMfa()"
             >
-              Cancel
+              {{ 'auth.modal.cancel' | translate }}
             </button>
           </form>
         </section>
@@ -381,24 +380,24 @@
         <section id="auth-modal-mfa-challenge" class="p-7">
           <header id="auth-modal-mfa-challenge-header" class="mb-5 pr-12">
             <h2 id="auth-modal-mfa-challenge-title" class="text-lg font-semibold text-slate-900">
-              Enter authenticator code
+              {{ 'auth.modal.challenge.title' | translate }}
             </h2>
             <p id="auth-modal-mfa-challenge-sub" class="mt-1 text-sm text-slate-500">
-              Open your authenticator app and enter the 6-digit code.
+              {{ 'auth.modal.challenge.instructions' | translate }}
             </p>
             <p id="auth-modal-mfa-challenge-apps" class="mt-1 text-xs text-slate-500">
-              In Duo Mobile this is a Third Party account named
+              {{ 'auth.modal.challenge.duoHintBeforeIssuer' | translate }}
               <span id="auth-modal-mfa-challenge-issuer" class="font-semibold text-slate-700">{{
                 totpIssuer
               }}</span
-              >. Use that entry &mdash; not a text message.
+              >{{ 'auth.modal.challenge.duoHintAfterIssuer' | translate }}
             </p>
             <p id="auth-modal-mfa-challenge-lost" class="mt-2 text-xs text-slate-500">
-              Lost your authenticator?
+              {{ 'auth.modal.challenge.lost' | translate }}
               <span id="auth-modal-mfa-challenge-admin-help" class="font-semibold text-slate-700">
-                Contact your administrator
+                {{ 'auth.modal.challenge.contactAdmin' | translate }}
               </span>
-              to reset MFA, then scan a new Eco Plan Tool QR.
+              {{ 'auth.modal.challenge.resetNext' | translate }}
             </p>
           </header>
 
@@ -411,7 +410,7 @@
               for="auth-modal-mfa-challenge-code-input"
               class="mb-1.5 block text-xs font-semibold text-slate-700"
             >
-              Authentication code
+              {{ 'auth.modal.codeLabel' | translate }}
             </label>
             <input
               id="auth-modal-mfa-challenge-code-input"
@@ -438,7 +437,7 @@
                 class="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
                 role="alert"
               >
-                {{ totpError() }}
+                {{ totpError()! | translate }}
               </p>
             }
 
@@ -450,7 +449,7 @@
                 [disabled]="isSubmitting()"
                 (click)="returnToGoogleSignIn()"
               >
-                Sign in with Google again
+                {{ 'auth.modal.signInAgain' | translate }}
               </button>
             } @else {
               <button
@@ -465,9 +464,9 @@
                     class="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
                     aria-hidden="true"
                   ></span>
-                  Verifying&hellip;
+                  {{ 'auth.modal.verifying' | translate }}
                 } @else {
-                  Verify
+                  {{ 'auth.modal.challenge.verify' | translate }}
                 }
               </button>
             }
@@ -479,7 +478,7 @@
               [disabled]="isSubmitting()"
               (click)="cancelMfa()"
             >
-              Cancel
+              {{ 'auth.modal.cancel' | translate }}
             </button>
           </form>
         </section>

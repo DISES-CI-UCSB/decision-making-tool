@@ -116,6 +116,30 @@ export const TOTP_ALREADY_ENROLLED_CODE = 'totp/already-enrolled';
 export const TOTP_ALREADY_ENROLLED_MESSAGE =
   'This account already has an authenticator app. Continue signing in.';
 
+const TOTP_MESSAGE_KEYS = new Map<string, string>(
+  [
+    [TOTP_RETRY_MESSAGE, 'retry'],
+    [TOTP_FORMAT_MESSAGE, 'format'],
+    [TOTP_NO_HINT_MESSAGE, 'noAuthenticator'],
+    [TOTP_RESTART_MESSAGE, 'restart'],
+    [TOTP_USER_TOKEN_EXPIRED_MESSAGE, 'userTokenExpired'],
+    [TOTP_ENROLLMENT_UNCONFIRMED_MESSAGE, 'unconfirmed'],
+    [TOTP_ENROLLMENT_REPLACE_WARNING, 'replaceWarning'],
+    [TOTP_ENROLLMENT_REPLACE_REQUIRED_MESSAGE, 'replaceRequired'],
+    [TOTP_RECENT_LOGIN_MESSAGE, 'recentLogin'],
+    [TOTP_RECENT_LOGIN_FAILED_MESSAGE, 'recentLoginFailed'],
+    [TOTP_ALREADY_ENROLLED_MESSAGE, 'alreadyEnrolled'],
+  ].map(([message, name]) => [message, `auth.modal.totpErrors.${name}`]),
+);
+
+/**
+ * Translation key for one of the messages above. The English constants stay the
+ * `Error.message`; the dialog shows only the translated key.
+ */
+export function totpMessageKey(message: string): string {
+  return TOTP_MESSAGE_KEYS.get(message) ?? 'auth.modal.totpErrors.restart';
+}
+
 export type TotpErrorKind = 'retry' | 'restart' | 'recover';
 
 export class TotpMfaError extends Error {
