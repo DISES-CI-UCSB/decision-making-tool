@@ -9,6 +9,10 @@ A file used only by one region's layers or solutions that those rules miss is ad
 region. The build fails when such a file carries a national or other-region tag, so a wrong tag
 can never open a regional file to every user.
 
+Repeat --release-index-url to build one registry from several releases. While two web apps load
+different catalog releases from the same Metrics API (for example the live site on 3.7.1 and a new
+deploy on 3.8.0), the registry must hold the files of both, or the older site's downloads are refused.
+
 This script only reads manifests and writes a local file. On the Metrics API VM:
     docker compose -f backend/docker-compose.yml run --rm --no-deps backend \
         python -m scripts.build_download_catalog
@@ -73,9 +77,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--release-index-url",
+        action="append",
+        default=[],
         help=(
-            f"Catalog release index to read. Defaults to ${RELEASE_INDEX_URL_ENV}, "
-            "else the one the production web app loads."
+            f"Catalog release index to read. Repeat to merge several releases into one registry. "
+            f"Defaults to ${RELEASE_INDEX_URL_ENV}, else the one the production web app loads."
         ),
     )
     parser.add_argument(
@@ -111,16 +117,24 @@ def read_manifest(source: str) -> dict[str, Any]:
     return document
 
 
-def load_manifests(args: argparse.Namespace) -> tuple[str | None, list[tuple[str, dict[str, Any]]]]:
-    if args.manifest:
-        return None, [(source, read_manifest(source)) for source in args.manifest]
-    index_url = args.release_index_url or default_release_index_url()
+def manifest_urls_of_index(index_url: str) -> list[str]:
     index = fetch_json(index_url)
     batches = index.get("batches")
     urls = [batch["manifestUrl"] for batch in batches or [] if isinstance(batch, dict) and batch.get("manifestUrl")]
     if not urls:
         raise SystemExit(f"{index_url} lists no manifests.")
-    return index_url, [(url, fetch_json(url)) for url in urls]
+    return urls
+
+
+def load_manifests(args: argparse.Namespace) -> tuple[list[str], list[tuple[str, dict[str, Any]]]]:
+    """Returns the release indexes read (none for --manifest) and every manifest they list, each once."""
+    if args.manifest:
+        return [], [(source, read_manifest(source)) for source in args.manifest]
+    index_urls = list(dict.fromkeys(args.release_index_url)) or [default_release_index_url()]
+    manifest_urls: list[str] = []
+    for index_url in index_urls:
+        manifest_urls.extend(manifest_urls_of_index(index_url))
+    return index_urls, [(url, fetch_json(url)) for url in dict.fromkeys(manifest_urls)]
 
 
 def build_object_map(manifests: list[dict[str, Any]]) -> dict[str, str | None]:
@@ -196,7 +210,7 @@ def write_catalog(document: dict[str, Any], output: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     output = args.output or default_output_path()
-    index_url, named_manifests = load_manifests(args)
+    index_urls, named_manifests = load_manifests(args)
     manifests = [document for _, document in named_manifests]
     objects = build_object_map(manifests)
     if not objects:
@@ -232,7 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     document = {
         "format": CATALOG_FORMAT,
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "releaseIndexUrl": index_url,
+        # The first index, kept for readers of the single-release format; releaseIndexUrls lists them all.
+        "releaseIndexUrl": index_urls[0] if index_urls else None,
+        "releaseIndexUrls": index_urls,
         "sources": [name for name, _ in named_manifests],
         # A conflicting key is left out, so the service refuses it instead of treating it as national.
         "objects": {key: {"sirap_id": tag} for key, tag in sorted(objects.items()) if tag != CONFLICTING_SIRAP},
