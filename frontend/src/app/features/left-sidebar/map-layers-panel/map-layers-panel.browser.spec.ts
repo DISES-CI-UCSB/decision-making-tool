@@ -269,6 +269,34 @@ describeInBrowser('MapLayersPanel Add responsiveness in Chromium', () => {
     });
   });
 
+  it('removes Humedales RAMSAR from Selected Layers with its X button (UCS-236)', async () => {
+    const fixture = TestBed.createComponent(MapLayersPanelComponent);
+    const component = fixture.componentInstance as unknown as {
+      manifestSidebarLayerGroups: { set: (groups: ManifestSidebarLayerGroup[]) => void };
+      reconcileManifestRows: (groups: ManifestSidebarLayerGroup[]) => void;
+      toggleOverlaySelected: (rowId: string) => void;
+      overlays: () => { id: string; selected: boolean }[];
+    };
+    const manifestGroups = [ramsarManifestGroup()];
+    component.manifestSidebarLayerGroups.set(manifestGroups);
+    component.reconcileManifestRows(manifestGroups);
+    fixture.detectChanges();
+
+    component.toggleOverlaySelected('layer-ramsar');
+    fixture.detectChanges();
+    const removeSelector = '#map-layers-selected-layer-row-remove-button-layer-ramsar';
+    const removeButton = fixture.nativeElement.querySelector(removeSelector) as HTMLButtonElement;
+    expect(removeButton).not.toBeNull();
+
+    removeButton.click();
+    fixture.detectChanges();
+    await waitForPostPaintTask();
+    fixture.detectChanges();
+
+    expect(component.overlays().find((row) => row.id === 'layer-ramsar')?.selected).toBe(false);
+    expect(fixture.nativeElement.querySelector(removeSelector)).toBeNull();
+  });
+
   it('replaces boundary opacity with a working outline-width slider', async () => {
     const fixture = TestBed.createComponent(MapLayersPanelComponent);
     fixture.detectChanges();
@@ -493,6 +521,29 @@ function catalogSolution(domain: 'land' | 'marine'): CatalogSolution {
     nSelected: 1,
     totalCost: 1,
     pctTargetsMet: 100,
+  };
+}
+
+function ramsarManifestGroup(): ManifestSidebarLayerGroup {
+  const [omecs] = omecManifestGroup().rows;
+  return {
+    sidebarCategoryId: 'ecosystems',
+    title: 'Ecosystems',
+    spanishLabel: 'Ecosistemas',
+    englishLabel: 'Ecosystems',
+    rows: [
+      {
+        ...omecs,
+        id: 'ramsar',
+        name: 'Humedales RAMSAR',
+        spanishLabel: 'Humedales RAMSAR',
+        englishLabel: 'Ramsar wetlands',
+        sidebarCategoryId: 'ecosystems',
+        dataRole: 'reference_layer',
+        displayUrl: '/inputs/reference/ramsar/ramsar.geojson',
+        rendering: { valueType: 'binary', renderMode: 'mask', selectedColor: '#0284c7' },
+      },
+    ],
   };
 }
 

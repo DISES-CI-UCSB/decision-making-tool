@@ -2045,7 +2045,7 @@ export class MapLayersPanelComponent implements OnDestroy {
 
     this.closeSelectedLayerAppearancePopover(rowId);
 
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRowId(rowId)) {
       this.toggleOverlaySelected(rowId);
       return;
     }
@@ -2313,7 +2313,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   protected toggleSelectedLayerVisibility(rowId: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRowId(rowId)) {
       this.toggleOverlayVisibility(rowId);
       return;
     }
@@ -2341,7 +2341,7 @@ export class MapLayersPanelComponent implements OnDestroy {
       return;
     }
 
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRowId(rowId)) {
       this.toggleOverlayExpanded(rowId);
       return;
     }
@@ -2389,7 +2389,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   protected updateSelectedLayerOpacity(rowId: string, opacityText: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRowId(rowId)) {
       this.updateOverlayOpacity(rowId, opacityText);
       return;
     }
@@ -2491,7 +2491,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   protected updateSelectedLayerColor(rowId: string, color: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRowId(rowId)) {
       this.updateOverlayColor(rowId, color);
       return;
     }
@@ -3285,7 +3285,7 @@ export class MapLayersPanelComponent implements OnDestroy {
   }
 
   private scheduleSelectedLayerAppearanceSync(rowId: string): void {
-    if (rowId.startsWith('overlay-')) {
+    if (this.isOverlayRowId(rowId)) {
       this.scheduleColorSync(rowId);
       return;
     }
@@ -3594,6 +3594,15 @@ export class MapLayersPanelComponent implements OnDestroy {
       return VECTOR_OVERLAY_LAYER_IDS.has(row.mapSync.layerId);
     }
     return !row.mapSync && !row.mapUnavailable && row.hasColorControl;
+  }
+
+  /**
+   * True for any row that lives in the overlays list. Most overlay ids start with `overlay-`,
+   * but Conservation Areas reference rows (e.g. `layer-ramsar`) are overlays with a `layer-` id,
+   * so a prefix check alone silently skips them (UCS-236).
+   */
+  private isOverlayRowId(rowId: string): boolean {
+    return rowId.startsWith('overlay-') || this.overlays().some((row) => row.id === rowId);
   }
 
   private findGroupIdByRowId(rowId: string): string | undefined {
