@@ -1,4 +1,18 @@
-"""Build regional SIRAP custom-AOI runtime artifacts for the VM backend."""
+"""Build regional SIRAP custom-AOI runtime artifacts for the VM backend.
+
+Which SIRAP release to package, unless --release-id names one:
+1. the regional batch ("sirap-..." id) of the catalog release index the web app loads
+   (--catalog-release-index-url, else $DMT_CATALOG_RELEASE_INDEX_URL, else the frontend constants);
+2. else hydrationPackage.sirap.releaseId of the hydrate recipe manifest ($MANIFEST_BLOB_URL).
+So a new catalog release reaches regional custom AOIs without a code change.
+
+Regional release files (solution rasters, source summaries, coverage) are private on the GCS
+buckets and public only on Vercel Blob, so the release manifest is read from Vercel Blob.
+
+Packet manifests (regional input bindings) are read from the release's own packet-manifests/
+folder when it has one. A release that reuses earlier inputs has none; then the hydrate recipe's
+hydrationPackage.sirap.packetManifests entry is used, which on the GTIC image is a public-bucket copy.
+"""
 
 from __future__ import annotations
 
@@ -52,7 +66,7 @@ from scripts.build_runtime_artifact import (  # noqa: E402
 )
 
 PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
-DEFAULT_RELEASE_ID = "sirap-2026-09-02-v6"
+SIRAP_BATCH_ID_PREFIX = "sirap-"
 DEFAULT_ARTIFACT_DIR = BACKEND_ROOT / "runtime-artifacts" / "sirap"
 SUPPORTED_SIRAP_IDS = {
     "eje-cafetero": 40,
@@ -127,8 +141,19 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--release-id",
-        default=DEFAULT_RELEASE_ID,
-        help="Immutable SIRAP release identifier.",
+        default=None,
+        help=(
+            "Immutable SIRAP release identifier. Defaults to the regional batch of the "
+            "catalog release index, else the hydrate recipe's hydrationPackage.sirap.releaseId."
+        ),
+    )
+    parser.add_argument(
+        "--catalog-release-index-url",
+        default=None,
+        help=(
+            "Catalog release index whose sirap-* batch names the release. Defaults to "
+            "$DMT_CATALOG_RELEASE_INDEX_URL, else the web app's runtime-manifest constants."
+        ),
     )
     parser.add_argument(
         "--artifact-dir",
@@ -160,37 +185,124 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _release_id_from_catalog() -> str | None:
-    try:
-        from blob_manifest import fetch_manifest
-        from scripts.hydration_package import load_hydration_package
+def runtime_manifest_url() -> str:
+    """The hydrate recipe manifest, the same one scripts.hydrate passes to the national build."""
+    from blob_manifest import DEFAULT_MANIFEST_URL
 
-        package = load_hydration_package(fetch_manifest().raw)
-    except Exception:
-        return None
-    if package is None:
-        return None
-    return package.sirap_release_id()
+    return (
+        os.environ.get("MANIFEST_BLOB_URL")
+        or os.environ.get("DMT_MANIFEST_URL")
+        or DEFAULT_MANIFEST_URL
+    ).strip()
+
+
+_HYDRATION_PACKAGES: dict[str, Any] = {}
+
+
+def runtime_hydration_package() -> Any | None:
+    """hydrationPackage of the hydrate recipe manifest, or None when it cannot be read."""
+    url = runtime_manifest_url()
+    if url not in _HYDRATION_PACKAGES:
+        try:
+            from blob_manifest import fetch_manifest
+            from scripts.hydration_package import load_hydration_package
+
+            _HYDRATION_PACKAGES[url] = load_hydration_package(fetch_manifest(url).raw)
+        except Exception as exc:  # noqa: BLE001 - a missing recipe only removes a fallback
+            print(f"Could not read the hydration package from {url}: {exc}")
+            _HYDRATION_PACKAGES[url] = None
+    return _HYDRATION_PACKAGES[url]
+
+
+def sirap_release_id_from_index(index: dict[str, Any], index_url: str) -> str | None:
+    """The id of the index's regional batch, or None when it lists none."""
+    ids = [
+        str(batch.get("id")).strip()
+        for batch in index.get("batches") or []
+        if isinstance(batch, dict) and str(batch.get("id") or "").startswith(SIRAP_BATCH_ID_PREFIX)
+    ]
+    unique = list(dict.fromkeys(ids))
+    if len(unique) > 1:
+        raise SystemExit(
+            f"Catalog release index {index_url} lists several SIRAP batches ({', '.join(unique)}); "
+            "pass --release-id."
+        )
+    return unique[0] if unique else None
+
+
+def resolve_release_id(args: argparse.Namespace) -> tuple[str, str]:
+    """Returns (release id, where it came from)."""
+    explicit = str(getattr(args, "release_id", None) or "").strip()
+    if explicit:
+        return explicit, "--release-id"
+    index_url = str(getattr(args, "catalog_release_index_url", None) or "").strip()
+    if not index_url:
+        from scripts.build_download_catalog import default_release_index_url
+
+        index_url = default_release_index_url()
+    release_id = sirap_release_id_from_index(fetch_json(index_url), index_url)
+    if release_id:
+        return release_id, f"catalog release index {index_url}"
+    package = runtime_hydration_package()
+    if package is not None:
+        try:
+            return package.sirap_release_id(), f"hydrationPackage of {runtime_manifest_url()}"
+        except ValueError:
+            pass
+    raise SystemExit(
+        f"No SIRAP release: {index_url} lists no sirap-* batch and the hydrate recipe names none. "
+        "Pass --release-id."
+    )
+
+
+def url_exists(url: str) -> bool:
+    if not url.startswith(("http://", "https://")):
+        return Path(url).is_file()
+    request = urllib.request.Request(
+        url, method="HEAD", headers={"User-Agent": "dmt-sirap-runtime-artifact/0.1"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return 200 <= response.status < 300
+    except urllib.error.HTTPError as exc:
+        if exc.code in (403, 404):
+            return False
+        raise SystemExit(f"Could not check {url!r}: HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"Could not check {url!r}: {exc}") from exc
+
+
+def resolve_packet_manifest_url(release_id: str, sirap_id: str) -> tuple[str, str]:
+    """Returns (packet manifest URL, where it came from). See the module docstring."""
+    own = default_packet_manifest_url(release_id, sirap_id)
+    if url_exists(own):
+        return own, f"release {release_id}"
+    package = runtime_hydration_package()
+    packaged = package.sirap_packet_manifest_url(sirap_id) if package is not None else None
+    if packaged:
+        return packaged, f"hydrationPackage of {runtime_manifest_url()} (release {release_id} has none)"
+    raise SystemExit(
+        f"No packet manifest for {sirap_id!r}: {own} does not exist and the hydrate recipe "
+        "names none. Pass --packet-manifest-url."
+    )
 
 
 def main() -> None:
     args = parse_args()
-    if args.release_id == DEFAULT_RELEASE_ID:
-        packaged_release = _release_id_from_catalog()
-        if packaged_release:
-            args.release_id = packaged_release
-    release_id = str(args.release_id).strip()
+    release_id, release_id_source = resolve_release_id(args)
     sirap_id = str(args.sirap_id).strip()
+    print(f"SIRAP release {release_id} (from {release_id_source})", flush=True)
     manifest_url = (
         str(args.manifest_url).strip()
         if args.manifest_url
         else release_manifest_url(release_id)
     )
-    packet_manifest_url = (
-        str(args.packet_manifest_url).strip()
-        if args.packet_manifest_url
-        else default_packet_manifest_url(release_id, sirap_id)
-    )
+    if args.packet_manifest_url:
+        packet_manifest_url = str(args.packet_manifest_url).strip()
+        packet_manifest_source = "--packet-manifest-url"
+    else:
+        packet_manifest_url, packet_manifest_source = resolve_packet_manifest_url(release_id, sirap_id)
+    print(f"Packet manifest {packet_manifest_url} (from {packet_manifest_source})", flush=True)
 
     release = fetch_release_manifest(manifest_url, release_id)
     regional_solutions = filter_solutions(release.solutions, sirap_id)
@@ -212,6 +324,15 @@ def main() -> None:
         )
 
     artifact_dir = (args.artifact_dir / sirap_id).resolve()
+    previous_release_id = packaged_release_id(artifact_dir / "manifest.json")
+    if previous_release_id and previous_release_id != release_id and not args.force:
+        # Cached sources are named by solution, not release, so reusing them would label
+        # the previous release's summaries and coverage with the new release id.
+        print(
+            f"The existing kit is from {previous_release_id}; downloading every source again.",
+            flush=True,
+        )
+        args.force = True
     sources_dir = artifact_dir / "sources"
     sources_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -370,6 +491,8 @@ def main() -> None:
             "url": release.url,
             "public_blob_host": release.public_blob_host,
             "packet_manifest_url": packet_manifest_url,
+            "release_id_source": release_id_source,
+            "packet_manifest_source": packet_manifest_source,
             "sample_solution_id": sample_solution.get("id"),
             "sample_solution_name": sample_solution.get("name"),
             "purpose": (
@@ -421,6 +544,16 @@ def main() -> None:
     print(f"Downloaded/reused files: {len(file_entries)}")
     if isinstance(species_matrices, dict) and species_matrices.get("status") == "stubbed":
         print("No regional species SMSP matrices were packaged.")
+
+
+def packaged_release_id(manifest_path: Path) -> str | None:
+    """release_id of an existing kit manifest, or None."""
+    try:
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    release_id = document.get("release_id") if isinstance(document, dict) else None
+    return release_id if isinstance(release_id, str) and release_id else None
 
 
 def release_manifest_url(release_id: str) -> str:

@@ -284,6 +284,7 @@ def publish_fixture_sources(tmp_path: Path) -> dict[str, Path]:
 def build_fixture_artifact(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    **namespace_overrides: object,
 ) -> Path:
     published = publish_fixture_sources(tmp_path)
     release_path = tmp_path / "release-manifest.json"
@@ -320,18 +321,16 @@ def build_fixture_artifact(
         metadata_path.write_text('{"format":"fixture"}', encoding="utf-8")
 
     monkeypatch.setattr(builder, "build_species_bitset", fake_build_species_bitset)
-    monkeypatch.setattr(
-        builder,
-        "parse_args",
-        lambda: argparse.Namespace(
-            sirap_id=SIRAP_ID,
-            release_id=RELEASE_ID,
-            artifact_dir=artifact_root,
-            manifest_url=release_path.as_uri(),
-            packet_manifest_url=packet_path.as_uri(),
-            force=False,
-        ),
-    )
+    namespace = {
+        "sirap_id": SIRAP_ID,
+        "release_id": RELEASE_ID,
+        "artifact_dir": artifact_root,
+        "manifest_url": release_path.as_uri(),
+        "packet_manifest_url": packet_path.as_uri(),
+        "force": False,
+        **namespace_overrides,
+    }
+    monkeypatch.setattr(builder, "parse_args", lambda: argparse.Namespace(**namespace))
     builder.main()
     return artifact_root / SIRAP_ID
 
@@ -465,3 +464,173 @@ def test_rejects_ecosystem_checksum_mismatch(
 
     with pytest.raises(SystemExit, match="checksum does not match"):
         builder.main()
+
+
+def test_release_id_comes_from_the_catalog_release_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new catalog release reaches regional custom AOIs without a hard-coded release id."""
+    index_path = tmp_path / "catalog-release-index.json"
+    index_path.write_text(
+        json.dumps(
+            {
+                "batches": [
+                    {"id": "national", "manifestUrl": "https://host.test/releases/catalog/manifest.json"},
+                    {"id": RELEASE_ID, "manifestUrl": f"https://host.test/releases/{RELEASE_ID}/manifest.json"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(builder, "runtime_hydration_package", lambda: pytest.fail("index should win"))
+
+    artifact_dir = build_fixture_artifact(
+        tmp_path,
+        monkeypatch,
+        release_id=None,
+        catalog_release_index_url=str(index_path),
+    )
+
+    manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["release_id"] == RELEASE_ID
+    assert manifest["source_manifest"]["release_id_source"] == f"catalog release index {index_path}"
+    assert manifest["source_manifest"]["packet_manifest_source"] == "--packet-manifest-url"
+
+
+def test_sirap_release_id_from_index_picks_the_regional_batch() -> None:
+    index = {
+        "batches": [
+            {"id": "national", "manifestUrl": "https://host.test/national.json"},
+            {"id": "sirap-2026-12-08-v8", "manifestUrl": "https://host.test/sirap.json"},
+        ]
+    }
+    assert builder.sirap_release_id_from_index(index, "index.json") == "sirap-2026-12-08-v8"
+    assert builder.sirap_release_id_from_index({"batches": index["batches"][:1]}, "index.json") is None
+    assert builder.sirap_release_id_from_index({}, "index.json") is None
+
+
+def test_sirap_release_id_from_index_refuses_two_regional_batches() -> None:
+    index = {"batches": [{"id": "sirap-a"}, {"id": "sirap-b"}]}
+    with pytest.raises(SystemExit, match="several SIRAP batches"):
+        builder.sirap_release_id_from_index(index, "index.json")
+
+
+class _FakePackage:
+    def __init__(self, release_id: str | None, packet_url: str | None = None) -> None:
+        self._release_id = release_id
+        self._packet_url = packet_url
+
+    def sirap_release_id(self) -> str:
+        if self._release_id is None:
+            raise ValueError("hydrationPackage.sirap.releaseId is required.")
+        return self._release_id
+
+    def sirap_packet_manifest_url(self, _sirap_id: str) -> str | None:
+        return self._packet_url
+
+
+def test_explicit_release_id_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(builder, "fetch_json", lambda url: pytest.fail("index should not be read"))
+    args = argparse.Namespace(release_id=" sirap-explicit ", catalog_release_index_url=None)
+    assert builder.resolve_release_id(args) == ("sirap-explicit", "--release-id")
+
+
+def test_release_id_defaults_to_the_environment_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DMT_CATALOG_RELEASE_INDEX_URL", "https://bucket.test/catalog-releases/3.8.0-stage-b/index.json")
+    seen: list[str] = []
+
+    def fake_fetch(url: str) -> dict:
+        seen.append(url)
+        return {"batches": [{"id": "national"}, {"id": "sirap-2026-12-08-v8"}]}
+
+    monkeypatch.setattr(builder, "fetch_json", fake_fetch)
+    release_id, source = builder.resolve_release_id(argparse.Namespace(release_id=None))
+    assert release_id == "sirap-2026-12-08-v8"
+    assert seen == ["https://bucket.test/catalog-releases/3.8.0-stage-b/index.json"]
+    assert source.startswith("catalog release index ")
+
+
+def test_release_id_falls_back_to_the_hydration_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(builder, "fetch_json", lambda url: {"batches": [{"id": "national"}]})
+    monkeypatch.setattr(builder, "runtime_hydration_package", lambda: _FakePackage("sirap-from-recipe"))
+    args = argparse.Namespace(release_id=None, catalog_release_index_url="https://host.test/index.json")
+    release_id, source = builder.resolve_release_id(args)
+    assert release_id == "sirap-from-recipe"
+    assert source.startswith("hydrationPackage of ")
+
+
+def test_release_id_fails_when_nothing_names_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(builder, "fetch_json", lambda url: {"batches": [{"id": "national"}]})
+    monkeypatch.setattr(builder, "runtime_hydration_package", lambda: _FakePackage(None))
+    args = argparse.Namespace(release_id=None, catalog_release_index_url="https://host.test/index.json")
+    with pytest.raises(SystemExit, match="No SIRAP release"):
+        builder.resolve_release_id(args)
+
+
+def test_packet_manifest_prefers_the_release_own_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(builder, "url_exists", lambda url: True)
+    monkeypatch.setattr(builder, "runtime_hydration_package", lambda: pytest.fail("not needed"))
+    url, source = builder.resolve_packet_manifest_url("sirap-v9", SIRAP_ID)
+    assert url == f"{PUBLIC_BLOB_HOST}/releases/sirap-v9/packet-manifests/{SIRAP_ID}.json"
+    assert source == "release sirap-v9"
+
+
+def test_packet_manifest_falls_back_to_the_hydration_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catalog 3.8.0 (sirap-2026-12-08-v8) reuses the v6 regional inputs and publishes no packet manifests."""
+    gcs = "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public"
+    packaged = f"{gcs}/releases/sirap-2026-09-02-v6/packet-manifests-stage-b/{SIRAP_ID}.json"
+    monkeypatch.setattr(builder, "url_exists", lambda url: False)
+    monkeypatch.setattr(builder, "runtime_hydration_package", lambda: _FakePackage("sirap-2026-09-02-v6", packaged))
+    url, source = builder.resolve_packet_manifest_url("sirap-2026-12-08-v8", SIRAP_ID)
+    assert url == packaged
+    assert "release sirap-2026-12-08-v8 has none" in source
+
+
+def test_packet_manifest_fails_without_any_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(builder, "url_exists", lambda url: False)
+    monkeypatch.setattr(builder, "runtime_hydration_package", lambda: None)
+    with pytest.raises(SystemExit, match="No packet manifest"):
+        builder.resolve_packet_manifest_url("sirap-v9", SIRAP_ID)
+
+
+def _record_download_force(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    seen: list[bool] = []
+    real = builder.download_source
+
+    def recording(url: str, target: Path, *, force: bool) -> DownloadedSource:
+        seen.append(force)
+        return real(url, target, force=force)
+
+    monkeypatch.setattr(builder, "download_source", recording)
+    return seen
+
+
+def test_a_kit_from_another_release_downloads_every_source_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Summaries are cached by solution id, so a v6 kit rebuilt as v8 must not reuse them."""
+    artifact_dir = build_fixture_artifact(tmp_path, monkeypatch)
+    manifest_path = artifact_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["release_id"] = "sirap-previous-release"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    seen = _record_download_force(monkeypatch)
+
+    builder.main()
+
+    assert seen and all(seen)
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["release_id"] == RELEASE_ID
+
+
+def test_a_kit_from_the_same_release_reuses_cached_sources(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    build_fixture_artifact(tmp_path, monkeypatch)
+    seen = _record_download_force(monkeypatch)
+
+    builder.main()
+
+    assert seen and not any(seen)
