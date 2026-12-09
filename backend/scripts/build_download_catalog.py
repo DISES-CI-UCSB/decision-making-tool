@@ -42,7 +42,7 @@ RUNTIME_MANIFEST_CONSTANTS = BACKEND_ROOT / "layer-manifest" / "shared" / "runti
 RELEASE_INDEX_URL_ENV = "DMT_CATALOG_RELEASE_INDEX_URL"
 # Used when neither the env var nor the frontend constants file is present.
 FALLBACK_RELEASE_INDEX_URL = (
-    "https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.7.1/catalog-release-index.json"
+    "https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.8.0/catalog-release-index.json"
 )
 CATALOG_FILE_NAME = "download-catalog.json"
 CATALOG_FORMAT = "download-catalog-object-map-v1"
