@@ -158,7 +158,7 @@ def indexed_sirap_release_id(index_url: str | None) -> str | None:
 
 
 def sirap_stale_reason(kit_manifest: Path, expected_release: Callable[[], str | None]) -> str | None:
-    """Why an existing SIRAP kit belongs to another release or species universe, or None."""
+    """Why an existing SIRAP kit belongs to another release or species universe, or lacks IUCN status, or None."""
     document = _read_json_object(kit_manifest)
     built = document.get("release_id") if document else None
     if not isinstance(built, str) or not built:
@@ -167,7 +167,12 @@ def sirap_stale_reason(kit_manifest: Path, expected_release: Callable[[], str | 
     if expected and expected != built:
         return f"kit was built from {built}; the catalog release index names {expected}"
     universe = counted_species.artifact_stale_reason(document)
-    return safe_status_line(f"kit {universe}") if universe else None
+    if universe:
+        return safe_status_line(f"kit {universe}")
+    if document.get("species_bitset") and not document.get("species_metadata_lookup"):
+        # Regional matrices carry no IUCN status: without the lookup, #26 is unavailable.
+        return "kit records no species metadata lookup (IUCN status for threatened species)"
+    return None
 
 
 def national_stale_reason(manifest_path: Path) -> str | None:
