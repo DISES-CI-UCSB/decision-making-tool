@@ -51,7 +51,7 @@ describe('SST-003', () => {
       apiUrl: 'https://test-priorizandolanaturaleza-api.parquesnacionales.gov.co',
       publicBlobHost: 'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public',
       catalogReleaseIndexUrl:
-        'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-stage-b/catalog-release-index.json',
+        'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json',
       firebaseWebConfig: { projectId: 'dises-decision-making-tool' },
       expectedFirebaseProjectId: null,
     });

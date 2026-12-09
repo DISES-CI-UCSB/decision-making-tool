@@ -37,11 +37,22 @@ bucket's.
 
 Requires google-cloud-storage (not in backend/.venv):
     python3 -m venv /tmp/gcsvenv && /tmp/gcsvenv/bin/pip install google-cloud-storage
-Usage (catalog 3.8.0; the index lands at catalog-releases/3.8.0-stage-b/):
+Start from a Stage A index, never straight from a Vercel index. Stage A (frontend/feature-tests/
+scripts/build-stage-a-catalog.ts) points every regional-only (SIRAP) file at the Private Layer Bucket,
+where those files live; Stage B leaves private addresses alone. Run from the Vercel index, every regional
+file would get a public-bucket address where it does not exist (the first 3.8.0 run, catalog-releases/
+3.8.0-stage-b, did this and is unused).
+Usage (catalog 3.8.0; the index lands at catalog-releases/3.8.0-test-site-stage-b/):
+    (cd frontend/feature-tests && DMT_TEST_TARGET=local \
+        DMT_TEST_CATALOG_RELEASE_INDEX_URL=<public bucket>/catalog-releases/3.8.0/catalog-release-index.json \
+        node --experimental-strip-types scripts/build-stage-a-catalog.ts test-site-stage-a <out-dir>)
+    # upload <out-dir> to the public bucket without overwriting (if_generation_match=0), then:
     /tmp/gcsvenv/bin/python backend/scripts/build_stage_b_catalog.py \
         --credentials <service-account-key.json> \
-        --source-index-key catalog-releases/3.8.0/catalog-release-index.json \
-        --release-id catalog-v3-8-0-stage-b --no-runtime-manifest [--dry-run]
+        --source-index-key catalog-releases/3.8.0-test-site-stage-a/catalog-release-index.json \
+        --release-id catalog-v3-8-0-test-site-stage-b --no-runtime-manifest --allow-missing-objects [--dry-run]
+    (--allow-missing-objects covers 58 known gaps: 56 v6 packet-manifest solution rasters, which the web
+    app never fetches, and 2 species display COGs missing from Vercel too.)
 The 3.7.1 run used --source-index-key catalog-releases/3.7.1-test-site-stage-a/catalog-release-index.json
 --release-id catalog-v3-7-1-test-site-stage-b, with the runtime manifest.
 """

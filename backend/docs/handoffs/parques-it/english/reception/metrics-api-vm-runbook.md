@@ -115,7 +115,7 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
 
    Since UCS-410 every runtime artifact carries the species list its custom-area species numbers count: the science team's summary-CSV species minus the 6 with no modelled range, 8,123 for catalog 3.8.0, pinned in `backend/layer-manifest/release-contract.json`. An artifact hydrated before that, or from another pinned list, still loads, but its species richness, threatened, endemic, and % of National Species Total come back unavailable (`species_universe_unavailable`). Rerun this step after updating to such an image. `/ready` shows the list under `artifact_state.metadata.species_universe`.
 
-8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today catalog 3.8.0: the national `catalog-v3-8-0` and SIRAP `sirap-2026-12-08-v8` manifests) into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at. Without `--release-index-url`, the index comes from `DMT_CATALOG_RELEASE_INDEX_URL`, which the image sets to the GTIC 3.8.0 index on the public bucket (`catalog-releases/3.8.0-stage-b/`).
+8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today catalog 3.8.0: the national `catalog-v3-8-0` and SIRAP `sirap-2026-12-08-v8` manifests) into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at. Without `--release-index-url`, the index comes from `DMT_CATALOG_RELEASE_INDEX_URL`, which the image sets to the GTIC 3.8.0 index on the public bucket (`catalog-releases/3.8.0-test-site-stage-b/`).
 
    ```bash
    docker compose -f backend/docker-compose.yml run --rm backend python -m scripts.build_download_catalog
@@ -204,7 +204,7 @@ Names only. Set them in `backend/.env` on the VM. Container paths are the defaul
 | `DMT_SOLUTION_CACHE_DIR`, `DMT_CUSTOM_POLYGON_JOB_DB` | Keep the example values | Yes |
 | `MANIFEST_BLOB_URL`, `DMT_MANIFEST_URL` | Hydrate recipe manifest. Keep the example values unless Spatial Lab names a new catalog. | Yes |
 | `DMT_AUTO_HYDRATE` | `true` builds missing runtime artifacts and the Signable File Registry in the background on start. The image defaults to `true`; `docker-compose.yml` defaults to `false` because steps 7 and 8 do it by hand. See [Kubernetes and other container platforms](#kubernetes-and-other-container-platforms). | No |
-| `DMT_CATALOG_RELEASE_INDEX_URL` | Runtime Catalog Release Index the registry is built from; its `sirap-...` batch also picks the SIRAP release for regional custom areas. The image defaults to the GTIC 3.8.0 index on the public GCS bucket (`catalog-releases/3.8.0-stage-b/`). | No |
+| `DMT_CATALOG_RELEASE_INDEX_URL` | Runtime Catalog Release Index the registry is built from; its `sirap-...` batch also picks the SIRAP release for regional custom areas. The image defaults to the GTIC 3.8.0 index on the public GCS bucket (`catalog-releases/3.8.0-test-site-stage-b/`). | No |
 | `DMT_MESA_COVERAGE_REQUIRED`, `DMT_EXPECTED_COVERAGE_RELEASE_ID`, `DMT_EXPECTED_COVERAGE_CONTRACT_SHA256` | Keep the example values | No |
 | `DMT_MAX_POLYGON_VERTICES`, `DMT_MAX_POLYGON_AREA_KM2`, `DMT_RATE_LIMIT_PER_MINUTE` | Keep the example values | No |
 | `DMT_OPS_TOKEN` | Optional internal probe token. Leave empty unless Spatial Lab asks. | No |
