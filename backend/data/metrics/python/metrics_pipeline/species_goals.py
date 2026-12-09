@@ -38,7 +38,7 @@ from typing import Any, Literal
 import numpy as np
 from mesa_coverage import mesa_coverage_row
 from species_data import SpeciesRecord
-from species_target_policy import SpeciesTargetPolicy
+from species_target_policy import SpeciesTargetPolicy, coverage_target_met
 
 CATALOG_FORMAT = "species-goals-catalog-v1"
 COMPACT_FORMAT = "species-goals-compact-v1"
@@ -917,12 +917,22 @@ class SpeciesGoalsPipeline:
         if target is not None:
             flags |= FLAG_TARGET_CONFIGURED
         if total > 0:
-            # Use the same predicate as validate_compact. selected/total*100
-            # can cross 17/30 after 6-decimal km² rounding while
-            # selected >= total * threshold/100 disagrees by more than 1e-6.
-            if selected >= total * 0.17:
+            # A row exactly on 17 %/30 % (e.g. 44.37 of 261.0 km², 17/100
+            # cells) is met. ``261.0 * 0.17`` is 44.370000000000005, so allow
+            # the 6-decimal km² rounding step, as validate_compact does.
+            if coverage_target_met(
+                selected=selected,
+                total=total,
+                target_pct=17.0,
+                tolerance=_KM2_ROUNDING_ABS,
+            ):
                 flags |= FLAG_MET_17
-            if selected >= total * 0.30:
+            if coverage_target_met(
+                selected=selected,
+                total=total,
+                target_pct=30.0,
+                tolerance=_KM2_ROUNDING_ABS,
+            ):
                 flags |= FLAG_MET_30
             if target is not None and mesa.met:
                 flags |= FLAG_CONFIGURED_TARGET_MET

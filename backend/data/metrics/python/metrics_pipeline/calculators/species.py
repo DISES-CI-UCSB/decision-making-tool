@@ -51,7 +51,11 @@ from typing import Protocol
 
 import numpy as np
 from species_data import SpeciesPoolSizes, SpeciesRecord
-from species_target_policy import REFERENCE_THRESHOLDS, SpeciesTargetPolicy
+from species_target_policy import (
+    REFERENCE_THRESHOLDS,
+    SpeciesTargetPolicy,
+    coverage_target_met,
+)
 from species_taxonomy import BUCKET_LABELS as _GROUP_LABELS, CLASS_BUCKETS
 
 IUCN_STATUS_ORDER: tuple[str, ...] = ("CR", "EN", "VU", "NT", "LC", "DD", "other", "unknown")
@@ -545,13 +549,13 @@ def _species_coverage_target_met(
     target_pct: float | None,
     area_tolerance: float = 0.0,
 ) -> bool:
-    if target_pct is None or total_area_m2 <= 0:
-        return False
-    if (selected_area_m2 / total_area_m2) * 100.0 >= target_pct:
-        return True
-    # With no tolerance this is the exact ratio test above, unchanged.
-    return area_tolerance > 0 and (
-        selected_area_m2 >= total_area_m2 * (target_pct / 100.0) - area_tolerance
+    # Same predicate as the species-goals 17 %/30 % flags. With no tolerance
+    # this is the exact ratio test.
+    return coverage_target_met(
+        selected=selected_area_m2,
+        total=total_area_m2,
+        target_pct=target_pct,
+        tolerance=area_tolerance,
     )
 
 
