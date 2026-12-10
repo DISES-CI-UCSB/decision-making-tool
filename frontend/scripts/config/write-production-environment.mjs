@@ -20,15 +20,34 @@ await loadLocalEnvIfPresent(optionalLocalEnvPath);
 
 const defaultLanguage = resolveDefaultLanguage();
 
-// No fallback: a missing value fails the build instead of silently using another project's settings.
+// `--test-site` (build:test only): GTIC's own Firebase project does not exist yet (UCS-233), and the GTIC test
+// API verifies sign-ins against dises-decision-making-tool. Firebase web config is public client config, not a secret.
+const TEST_SITE_FIREBASE_WEB_CONFIG = {
+  apiKey: 'AIzaSyBlZ0fv5aT5ZSB9GVRAfvmV8mi8fxvf45E',
+  authDomain: 'dises-decision-making-tool.firebaseapp.com',
+  projectId: 'dises-decision-making-tool',
+  storageBucket: 'dises-decision-making-tool.firebasestorage.app',
+  messagingSenderId: '961351909896',
+  appId: '1:961351909896:web:81b07cc64cfe0ad7e4c7bd',
+  measurementId: 'G-EGXWGXG26X',
+};
+const firebaseFallback = process.argv.includes('--test-site') ? TEST_SITE_FIREBASE_WEB_CONFIG : {};
+
+// FIREBASE_* values always win. Without --test-site there is no fallback: a missing value fails the build
+// instead of silently using another project's settings.
 const firebaseConfig = {
-  apiKey: readRequiredEnv('FIREBASE_API_KEY'),
-  authDomain: readRequiredEnv('FIREBASE_AUTH_DOMAIN'),
-  projectId: readRequiredEnv('FIREBASE_PROJECT_ID'),
-  storageBucket: readOptionalEnv('FIREBASE_STORAGE_BUCKET'),
-  messagingSenderId: readRequiredEnv('FIREBASE_MESSAGING_SENDER_ID'),
-  appId: readRequiredEnv('FIREBASE_APP_ID'),
-  measurementId: readOptionalEnv('FIREBASE_MEASUREMENT_ID'),
+  apiKey: readRequiredEnv('FIREBASE_API_KEY', firebaseFallback.apiKey),
+  authDomain: readRequiredEnv('FIREBASE_AUTH_DOMAIN', firebaseFallback.authDomain),
+  projectId: readRequiredEnv('FIREBASE_PROJECT_ID', firebaseFallback.projectId),
+  storageBucket:
+    readOptionalEnv('FIREBASE_STORAGE_BUCKET') || (firebaseFallback.storageBucket ?? ''),
+  messagingSenderId: readRequiredEnv(
+    'FIREBASE_MESSAGING_SENDER_ID',
+    firebaseFallback.messagingSenderId,
+  ),
+  appId: readRequiredEnv('FIREBASE_APP_ID', firebaseFallback.appId),
+  measurementId:
+    readOptionalEnv('FIREBASE_MEASUREMENT_ID') || (firebaseFallback.measurementId ?? ''),
 };
 
 const environmentFile = `import type { LayerLocale } from '../app/core/models';
@@ -66,7 +85,9 @@ export type AppEnvironment = typeof environment;
 `;
 
 await writeFile(productionEnvironmentPath, environmentFile, 'utf-8');
-console.log('[write-production-environment] wrote Firebase-enabled Angular production environment');
+console.log(
+  `[write-production-environment] wrote Firebase-enabled Angular production environment (Firebase project ${firebaseConfig.projectId})`,
+);
 
 async function loadLocalEnvIfPresent(envPath) {
   let rawEnv;
@@ -90,8 +111,8 @@ async function loadLocalEnvIfPresent(envPath) {
   }
 }
 
-function readRequiredEnv(key) {
-  const value = readOptionalEnv(key);
+function readRequiredEnv(key, fallback = '') {
+  const value = readOptionalEnv(key) || fallback;
   if (!value) {
     throw new Error(
       `${key} is required to build the production Angular environment. There is no default Firebase project; see the Firebase project setup guide.`,
