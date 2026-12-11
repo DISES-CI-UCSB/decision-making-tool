@@ -735,12 +735,12 @@ def test_kit_refuses_solution_rasters_missing_on_the_public_data_host(monkeypatc
     solutions = [{"id": f"s{index}", "displayUrl": f"{GCS_PUBLIC_HOST}/solutions/s{index}.tif"} for index in range(3)]
     monkeypatch.setenv("DMT_PUBLIC_DATA_HOST", GCS_PUBLIC_HOST)
     monkeypatch.setattr(builder, "url_exists", lambda url: not url.endswith("s1.tif"))
-    with pytest.raises(SystemExit, match="1 of 3 regional solution rasters are missing"):
-        builder.require_solution_rasters_on_public_host(solutions)
+    with pytest.raises(SystemExit, match="1 of 3 regional solution rasters cannot be read"):
+        builder.require_readable_solution_rasters(solutions)
 
     monkeypatch.setattr(builder, "url_exists", lambda url: True)
-    builder.require_solution_rasters_on_public_host(solutions)
+    builder.require_readable_solution_rasters(solutions)
 
     monkeypatch.delenv("DMT_PUBLIC_DATA_HOST")
     monkeypatch.setattr(builder, "url_exists", lambda url: pytest.fail("Vercel Blob is not checked"))
-    builder.require_solution_rasters_on_public_host(solutions)
+    builder.require_readable_solution_rasters(solutions)

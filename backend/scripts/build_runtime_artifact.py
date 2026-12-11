@@ -48,6 +48,7 @@ from scripts.hydration_package import load_hydration_package  # noqa: E402
 from scripts.species_bitset_cache import ensure_species_bitset  # noqa: E402
 
 from app import counted_species  # noqa: E402
+from app.private_bucket_fetch import open_url  # noqa: E402
 from app.coverage_target_validation import (  # noqa: E402
     CATALOG_301_AMPHIBIAN_COUNT,
     CATALOG_301_GOLDEN_SPECIES_TARGET_COUNT,
@@ -1497,8 +1498,10 @@ def download_source(url: str, target: Path, *, force: bool) -> DownloadedSource:
 
     _log(f"[hydrate] downloading {target.name}")
     tmp = target.with_name(f".{target.name}.part")
-    req = urllib.request.Request(url, headers={"User-Agent": "dmt-runtime-artifact/0.1"})
-    with urllib.request.urlopen(req, timeout=180) as response, tmp.open("wb") as handle:
+    # Private Layer Bucket URLs (regional SIRAP files) are read through a signed URL.
+    with open_url(
+        url, timeout=180, headers={"User-Agent": "dmt-runtime-artifact/0.1"}
+    ) as response, tmp.open("wb") as handle:
         total_header = response.headers.get("Content-Length")
         total = int(total_header) if total_header and total_header.isdigit() else None
         done = 0
