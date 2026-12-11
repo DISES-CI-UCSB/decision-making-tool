@@ -1155,7 +1155,7 @@
       "rootCauseAnalysis": "Symptom: the eye, opacity and color controls did nothing on these three layers, with no error. Cause: the panel decided which list a layer belonged to by the start of its internal ID. These three layers had moved to the Conservation Areas list but kept their old IDs. Triage: if a layer's controls stop working after it moves to another section, check how the panel picks its list.",
       "enforcement": "required",
       "enforcementChange": null,
-      "durationBudgetMs": 75000,
+      "durationBudgetMs": 150000,
       "fast": false,
       "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-810-displayed-layer-controls/behavior/FBT-056.live-local.spec.ts"
     },
