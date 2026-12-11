@@ -19,13 +19,13 @@ const magenta = '#ff00ff';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test.describe('FBT-044', () => {
+test.describe('FBT-056', () => {
   test('Changing the color, opacity or visibility of a conservation-designation layer changes how it looks on the map.', async ({
     page,
     context,
   }) => {
     test.setTimeout(3 * 60_000);
-    await narrateCatalogTest('FBT-044');
+    await narrateCatalogTest('FBT-056');
     await openMapWithDefaultScenario(page, context);
 
     for (const name of conservationDesignationLayers) {
