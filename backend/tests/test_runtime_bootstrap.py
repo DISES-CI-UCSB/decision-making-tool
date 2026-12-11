@@ -324,3 +324,99 @@ def test_national_artifact_manifest_check_skips_when_nothing_to_compare(tmp_path
 
     _write_national(tmp_path, NEW_HYDRATE_MANIFEST)
     assert "was built from" not in (runtime_bootstrap.national_stale_reason(tmp_path / "manifest.json") or "")
+
+
+GCS_PUBLIC_HOST = "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public"
+VERCEL_PUBLIC_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+
+
+def _write_raster_artifact(path: Path, *, public_data_host: str | None, release_id: str | None = None) -> None:
+    """A national artifact or SIRAP kit manifest with a reference raster and the image's species universe."""
+    document: dict = {
+        "reference_raster_path": "sources/reference.tif",
+        "species_universe": _current_species_universe(),
+        "source_manifest": {"url": NEW_HYDRATE_MANIFEST},
+    }
+    if public_data_host is not None:
+        document["source_manifest"]["public_data_host"] = public_data_host
+    if release_id is not None:
+        document["release_id"] = release_id
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _current_species_universe() -> dict:
+    pins = runtime_bootstrap.counted_species.release_pins()
+    return {"universe_sha256": pins.universe_sha256, "zero_range_sha256": pins.zero_range_sha256}
+
+
+def _kit_path(tmp_path: Path, sirap_id: str) -> Path:
+    return tmp_path / "sirap" / sirap_id / "manifest.json"
+
+
+def test_artifacts_built_before_the_gcs_switch_are_rebuilt_once(tmp_path: Path, monkeypatch) -> None:
+    """GKE keeps its artifact volume: Vercel-era outputs record no host and are rebuilt for GCS."""
+    _empty_artifact_env(tmp_path)
+    monkeypatch.setenv("MANIFEST_BLOB_URL", NEW_HYDRATE_MANIFEST)
+    monkeypatch.setenv("DMT_PUBLIC_DATA_HOST", GCS_PUBLIC_HOST)
+    monkeypatch.setattr(runtime_bootstrap, "indexed_sirap_release_id", lambda index_url: "sirap-2026-12-08-v8")
+    _write_raster_artifact(tmp_path / "manifest.json", public_data_host=None)
+    _write_raster_artifact(_kit_path(tmp_path, "eje-cafetero"), public_data_host=None, release_id="sirap-2026-12-08-v8")
+    _write_raster_artifact(
+        _kit_path(tmp_path, "orinoquia"), public_data_host=VERCEL_PUBLIC_HOST, release_id="sirap-2026-12-08-v8"
+    )
+
+    tasks = {task.name: task for task in planned_tasks(get_settings(), None)}
+
+    assert task_needed(tasks["national_artifact"]) is True
+    assert "records no public data host" in tasks["national_artifact"].stale_reason
+    assert task_needed(tasks["sirap_eje-cafetero"]) is True
+    assert GCS_PUBLIC_HOST in tasks["sirap_eje-cafetero"].stale_reason
+    assert task_needed(tasks["sirap_orinoquia"]) is True
+    assert VERCEL_PUBLIC_HOST in tasks["sirap_orinoquia"].stale_reason
+
+    # What the rebuild writes: the configured host, so the next start keeps it.
+    _write_raster_artifact(tmp_path / "manifest.json", public_data_host=GCS_PUBLIC_HOST)
+    for sirap_id in ("eje-cafetero", "orinoquia"):
+        _write_raster_artifact(
+            _kit_path(tmp_path, sirap_id), public_data_host=f"{GCS_PUBLIC_HOST}/", release_id="sirap-2026-12-08-v8"
+        )
+    assert not any(task_needed(task) for task in planned_tasks(get_settings(), None))
+
+
+def test_vm_artifacts_without_a_host_are_kept_on_the_vercel_default(tmp_path: Path, monkeypatch) -> None:
+    """The DigitalOcean VM leaves DMT_PUBLIC_DATA_HOST unset or at Vercel Blob: nothing is rebuilt."""
+    _empty_artifact_env(tmp_path)
+    monkeypatch.setenv("MANIFEST_BLOB_URL", NEW_HYDRATE_MANIFEST)
+    monkeypatch.setattr(runtime_bootstrap, "indexed_sirap_release_id", lambda index_url: "sirap-2026-12-08-v8")
+    _write_raster_artifact(tmp_path / "manifest.json", public_data_host=None)
+    _write_raster_artifact(_kit_path(tmp_path, "eje-cafetero"), public_data_host=None, release_id="sirap-2026-12-08-v8")
+    _write_raster_artifact(
+        _kit_path(tmp_path, "orinoquia"), public_data_host=VERCEL_PUBLIC_HOST, release_id="sirap-2026-12-08-v8"
+    )
+
+    for configured in (None, VERCEL_PUBLIC_HOST):
+        if configured is None:
+            monkeypatch.delenv("DMT_PUBLIC_DATA_HOST", raising=False)
+        else:
+            monkeypatch.setenv("DMT_PUBLIC_DATA_HOST", configured)
+        assert not any(task_needed(task) for task in planned_tasks(get_settings(), None)), configured
+
+
+def test_artifact_built_from_gcs_is_rebuilt_when_the_host_goes_back_to_vercel(tmp_path: Path, monkeypatch) -> None:
+    _empty_artifact_env(tmp_path)
+    monkeypatch.delenv("DMT_PUBLIC_DATA_HOST", raising=False)
+    _write_raster_artifact(tmp_path / "manifest.json", public_data_host=GCS_PUBLIC_HOST)
+
+    reason = runtime_bootstrap.public_data_host_stale_reason(
+        json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    )
+
+    assert reason is not None and GCS_PUBLIC_HOST in reason and VERCEL_PUBLIC_HOST in reason
+
+
+def test_public_data_host_check_skips_placeholders(monkeypatch) -> None:
+    monkeypatch.setenv("DMT_PUBLIC_DATA_HOST", GCS_PUBLIC_HOST)
+    assert runtime_bootstrap.public_data_host_stale_reason(None) is None
+    assert runtime_bootstrap.public_data_host_stale_reason({}) is None
+    assert runtime_bootstrap.public_data_host_stale_reason({"release_id": "sirap-2026-12-08-v8"}) is None

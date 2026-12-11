@@ -6,8 +6,12 @@ Which SIRAP release to package, unless --release-id names one:
 2. else hydrationPackage.sirap.releaseId of the hydrate recipe manifest ($MANIFEST_BLOB_URL).
 So a new catalog release reaches regional custom AOIs without a code change.
 
-Regional release files (solution rasters, source summaries, coverage) are private on the GCS
-buckets and public only on Vercel Blob, so the release manifest is read from Vercel Blob.
+The release manifest is read from {public data host}/releases/<id>/manifest.json, where the
+public data host is $DMT_PUBLIC_DATA_HOST, else Vercel Blob (metrics_pipeline/public_data_host.py).
+The GCS public bucket holds a byte copy of that manifest that still names Vercel Blob URLs, so
+with the variable set every Vercel URL in it is moved onto the configured host, same path. The
+regional solution rasters must then exist on that host: the kit refuses to build otherwise,
+because the API downloads them from the recorded URLs when a custom AOI names a regional scenario.
 
 Packet manifests (regional input bindings) are read from the release's own packet-manifests/
 folder when it has one. A release that reuses earlier inputs has none; then the hydrate recipe's
@@ -47,6 +51,7 @@ for _import_root in (BACKEND_ROOT, METRICS_PIPELINE):
         sys.path.insert(0, str(_import_root))
 
 from raster_align import exact_grid_matches, policy_for_layer  # noqa: E402
+from public_data_host import VERCEL_BLOB_HOST, public_data_host, rebase_vercel_urls  # noqa: E402
 from raster_metrics import RasterFingerprint  # noqa: E402
 from scripts.aligned_cache import read_fingerprint, sha256_file  # noqa: E402
 from sparse.species_bitset import build_species_bitset  # noqa: E402
@@ -65,7 +70,9 @@ from scripts.build_runtime_artifact import (  # noqa: E402
     write_json,
 )
 
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Host of the release manifest, packet manifests and strategic rasters: $DMT_PUBLIC_DATA_HOST,
+# else Vercel Blob (UCS-410).
+PUBLIC_BLOB_HOST = public_data_host()
 SIRAP_BATCH_ID_PREFIX = "sirap-"
 DEFAULT_ARTIFACT_DIR = BACKEND_ROOT / "runtime-artifacts" / "sirap"
 SUPPORTED_SIRAP_IDS = {
@@ -312,6 +319,7 @@ def main() -> None:
             f"Release {release_id!r} has {len(regional_solutions)} solutions for "
             f"{sirap_id!r}; expected {expected_count}."
         )
+    require_solution_rasters_on_public_host(regional_solutions)
 
     packet_solutions = load_packet_solutions(packet_manifest_url, sirap_id)
     packet_by_id = {str(solution["id"]): solution for solution in packet_solutions}
@@ -503,6 +511,8 @@ def main() -> None:
         "source_manifest": {
             "url": release.url,
             "public_blob_host": release.public_blob_host,
+            # runtime_bootstrap rebuilds the kit when $DMT_PUBLIC_DATA_HOST changes.
+            "public_data_host": public_data_host(),
             "packet_manifest_url": packet_manifest_url,
             "release_id_source": release_id_source,
             "packet_manifest_source": packet_manifest_source,
@@ -591,7 +601,8 @@ def published_source_summary_url(release: SirapReleaseManifest, solution_id: str
 
 
 def fetch_release_manifest(url: str, release_id: str) -> SirapReleaseManifest:
-    document = fetch_json(url)
+    # The GCS public bucket copy still names Vercel Blob URLs; see the module docstring.
+    document = rebase_vercel_urls(fetch_json(url))
     solutions = document.get("solutions")
     if not isinstance(solutions, list) or not solutions:
         raise SystemExit(f"SIRAP release manifest has no solutions: {url}")
@@ -611,7 +622,7 @@ def fetch_release_manifest(url: str, release_id: str) -> SirapReleaseManifest:
 
 
 def load_packet_solutions(url: str, sirap_id: str) -> list[dict[str, Any]]:
-    document = fetch_json(url)
+    document = rebase_vercel_urls(fetch_json(url))
     solutions = document.get("solutions")
     if not isinstance(solutions, list) or not solutions:
         raise SystemExit(f"Packet manifest has no solutions: {url}")
@@ -626,6 +637,27 @@ def load_packet_solutions(url: str, sirap_id: str) -> list[dict[str, Any]]:
             f"Packet manifest {url!r} has no regionalInputPacket entries for {sirap_id!r}."
         )
     return regional
+
+
+def require_solution_rasters_on_public_host(solutions: list[dict[str, Any]]) -> None:
+    """Off Vercel Blob, refuse to build a kit whose solution rasters are missing on the host.
+
+    The API downloads a regional solution raster from its recorded URL the first time a custom
+    AOI names that scenario, so a kit pointing at missing objects would fail those requests.
+    Failing here keeps the previous kit serving instead. On Vercel Blob nothing is checked.
+    """
+    if public_data_host() == VERCEL_BLOB_HOST:
+        return
+    missing = [
+        str(solution.get("displayUrl") or solution.get("id"))
+        for solution in solutions
+        if not url_exists(str(solution.get("displayUrl") or ""))
+    ]
+    if missing:
+        raise SystemExit(
+            f"{len(missing)} of {len(solutions)} regional solution rasters are missing on "
+            f"{public_data_host()}, e.g. {missing[0]}. Copy them there before building this kit."
+        )
 
 
 def filter_solutions(solutions: list[dict[str, Any]], sirap_id: str) -> list[dict[str, Any]]:
@@ -689,7 +721,7 @@ def build_supplemental_raster_layers(
     for layer_id, filename, metric_id in STRATEGIC_LAYER_SPECS:
         if layer_id in packaged_layer_ids:
             continue
-        strategic_url = f"{PUBLIC_BLOB_HOST}/inputs/features/strategic/{filename}"
+        strategic_url = strategic_layer_url(filename)
         packaged, aligned_to_reference = package_aligned_layer(
             layer_id,
             strategic_url,
@@ -722,6 +754,11 @@ def build_supplemental_raster_layers(
         packaged_layer_ids.add(layer_id)
 
     return layer_entries, packaged_layer_ids
+
+
+def strategic_layer_url(filename: str) -> str:
+    """National strategic raster used when a packet binds no regional copy."""
+    return f"{PUBLIC_BLOB_HOST}/inputs/features/strategic/{filename}"
 
 
 def _layer_manifest_entry(

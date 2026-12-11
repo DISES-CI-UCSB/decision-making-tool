@@ -37,6 +37,7 @@ from coverage_parity_contract import (  # noqa: E402
     CoverageParityContract,
     load_coverage_parity_contract,
 )
+from public_data_host import public_data_host  # noqa: E402
 from metric_definitions import (  # noqa: E402
     COBERTURAS_SELECTED_VALUE_BY_LAYER_ID,
     METRIC_CATALOG,
@@ -76,7 +77,9 @@ from scripts.land_solution_inputs import (  # noqa: E402
     species_matrix_blob_path,
 )
 
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Fallback source host when the catalog has no hydrationPackage entry: $DMT_PUBLIC_DATA_HOST,
+# else Vercel Blob (UCS-410).
+PUBLIC_BLOB_HOST = public_data_host()
 DEFAULT_ARTIFACT_DIR = Path(
     os.getenv("DMT_ARTIFACT_DIR", str(BACKEND_ROOT / "runtime-artifacts"))
 )
@@ -766,6 +769,8 @@ def main() -> None:
         "source_manifest": {
             "url": manifest.url,
             "public_blob_host": manifest.public_blob_host,
+            # runtime_bootstrap rebuilds the artifact when $DMT_PUBLIC_DATA_HOST changes.
+            "public_data_host": public_data_host(),
             "reference_grid_layer_id": reference_grid.name,
             "reference_grid_url": reference_source_url,
             "sample_solution_id": solution.get("id"),

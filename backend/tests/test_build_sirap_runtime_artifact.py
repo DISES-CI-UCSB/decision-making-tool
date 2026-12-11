@@ -694,3 +694,53 @@ def test_a_kit_from_the_same_release_reuses_cached_sources(
     builder.main()
 
     assert seen and not any(seen)
+
+
+GCS_PUBLIC_HOST = "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public"
+VERCEL_PUBLIC_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+
+
+def test_release_manifest_vercel_urls_move_to_the_public_data_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The GCS public bucket copy of a SIRAP release manifest still names Vercel Blob URLs (UCS-410)."""
+    document = {
+        "releaseId": "sirap-2026-12-08-v8",
+        "publicBlobHost": VERCEL_PUBLIC_HOST,
+        "solutions": [
+            {
+                "id": "eje-cafetero-001",
+                "displayUrl": f"{VERCEL_PUBLIC_HOST}/releases/sirap-2026-12-08-v8/solutions/sirap/A+B.tif",
+                "precomputedMetricUrls": {
+                    "mecNationalDenominator": f"{VERCEL_PUBLIC_HOST}/releases/sirap-2026-12-08-v8/mec/v2/national-denominator.mec.json"
+                },
+            }
+        ],
+    }
+    monkeypatch.setattr(builder, "fetch_json", lambda url: document)
+    monkeypatch.setenv("DMT_PUBLIC_DATA_HOST", GCS_PUBLIC_HOST)
+
+    release = builder.fetch_release_manifest("manifest.json", "sirap-2026-12-08-v8")
+
+    assert release.public_blob_host == GCS_PUBLIC_HOST
+    assert "vercel-storage" not in json.dumps(release.solutions)
+    assert release.solutions[0]["displayUrl"] == (
+        f"{GCS_PUBLIC_HOST}/releases/sirap-2026-12-08-v8/solutions/sirap/A+B.tif"
+    )
+    assert builder.published_source_summary_url(release, "eje-cafetero-001").startswith(GCS_PUBLIC_HOST)
+
+    monkeypatch.delenv("DMT_PUBLIC_DATA_HOST")
+    assert builder.fetch_release_manifest("manifest.json", "sirap-2026-12-08-v8").solutions == document["solutions"]
+
+
+def test_kit_refuses_solution_rasters_missing_on_the_public_data_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    solutions = [{"id": f"s{index}", "displayUrl": f"{GCS_PUBLIC_HOST}/solutions/s{index}.tif"} for index in range(3)]
+    monkeypatch.setenv("DMT_PUBLIC_DATA_HOST", GCS_PUBLIC_HOST)
+    monkeypatch.setattr(builder, "url_exists", lambda url: not url.endswith("s1.tif"))
+    with pytest.raises(SystemExit, match="1 of 3 regional solution rasters are missing"):
+        builder.require_solution_rasters_on_public_host(solutions)
+
+    monkeypatch.setattr(builder, "url_exists", lambda url: True)
+    builder.require_solution_rasters_on_public_host(solutions)
+
+    monkeypatch.delenv("DMT_PUBLIC_DATA_HOST")
+    monkeypatch.setattr(builder, "url_exists", lambda url: pytest.fail("Vercel Blob is not checked"))
+    builder.require_solution_rasters_on_public_host(solutions)
