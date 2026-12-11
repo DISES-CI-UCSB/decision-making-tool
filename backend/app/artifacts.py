@@ -1332,6 +1332,15 @@ def loaded_runtime_artifact_version() -> str | None:
     return state.artifact_version
 
 
+def loaded_runtime_artifact_manifest_url() -> str | None:
+    """Catalog manifest the served national artifact was built from (its solution rasters come from it)."""
+    with _RUNTIME_LOCK:
+        artifact = _RUNTIME_ARTIFACT
+    source = artifact.manifest.get("source_manifest") if artifact is not None else None
+    url = source.get("url") if isinstance(source, dict) else None
+    return url if isinstance(url, str) and url else None
+
+
 def reset_runtime_artifact_cache() -> None:
     global _RUNTIME_ARTIFACT, _RUNTIME_SETTINGS_KEY, _RUNTIME_STATE, _RUNTIME_MANIFEST_MTIME_NS
     global _SIRAP_RUNTIME_ARTIFACTS, _SIRAP_RUNTIME_SETTINGS_KEY

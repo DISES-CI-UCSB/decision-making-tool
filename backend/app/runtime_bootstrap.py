@@ -175,13 +175,34 @@ def sirap_stale_reason(kit_manifest: Path, expected_release: Callable[[], str | 
     return None
 
 
-def national_stale_reason(manifest_path: Path) -> str | None:
-    """Why an existing national artifact must be rebuilt for this image's species universe, or None.
+def configured_hydrate_manifest_url() -> str | None:
+    """The catalog manifest the national artifact is built from (MANIFEST_BLOB_URL, as scripts.hydrate reads it)."""
+    url = (os.environ.get("MANIFEST_BLOB_URL") or os.environ.get("DMT_MANIFEST_URL") or "").strip()
+    return url or None
 
-    The custom-AOI species metrics need the counted species list in the artifact. One built before
-    UCS-410, or from other pins, would leave them unavailable until rebuilt.
+
+def recorded_hydrate_manifest_url(document: dict | None) -> str | None:
+    """The catalog manifest an existing national artifact was built from, or None when it records none."""
+    source = document.get("source_manifest") if document else None
+    url = source.get("url") if isinstance(source, dict) else None
+    return url if isinstance(url, str) and url else None
+
+
+def national_stale_reason(manifest_path: Path) -> str | None:
+    """Why an existing national artifact must be rebuilt for this image, or None.
+
+    Two causes. Its catalog manifest differs from the configured one: the artifact's
+    solution raster registry would fetch the old catalog's rasters, which may be gone
+    (404), failing every custom AOI request that names a national scenario. Or its
+    species universe is missing or from other pins, which leaves the custom-AOI species
+    metrics unavailable.
     """
-    reason = counted_species.artifact_stale_reason(_read_json_object(manifest_path))
+    document = _read_json_object(manifest_path)
+    configured = configured_hydrate_manifest_url()
+    recorded = recorded_hydrate_manifest_url(document)
+    if configured and recorded and configured != recorded:
+        return safe_status_line(f"national artifact was built from {recorded}; the configured manifest is {configured}")
+    reason = counted_species.artifact_stale_reason(document)
     return safe_status_line(f"national artifact {reason}") if reason else None
 
 

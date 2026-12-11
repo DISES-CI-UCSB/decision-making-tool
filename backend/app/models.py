@@ -31,6 +31,8 @@ class VersionResponse(BaseModel):
     download_catalog_release_index_urls: list[str]
     # artifact_version of the national runtime artifact being served; None while none is loaded.
     national_artifact_version: str | None = None
+    # Catalog manifest the served national artifact was built from; national scenarios' solution rasters come from it.
+    national_artifact_manifest_url: str | None = None
     # Each SIRAP kit's release_id and artifact_version; None when the kit is not built.
     sirap_kits: dict[str, SirapKitVersion | None]
 

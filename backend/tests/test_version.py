@@ -70,6 +70,7 @@ def test_version_reports_build_catalog_and_artifact_releases(
         "catalog_release_index_url": INDEX_URL,
         "download_catalog_release_index_urls": ["https://blob.test/3.7.1/index.json", INDEX_URL],
         "national_artifact_version": "tiny-area-fixture-v1",
+        "national_artifact_manifest_url": None,
         "sirap_kits": {
             "eje-cafetero": {
                 "release_id": "sirap-2026-12-08-v8",

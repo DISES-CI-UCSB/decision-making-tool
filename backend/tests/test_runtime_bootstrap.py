@@ -270,3 +270,57 @@ def test_placeholder_outputs_never_read_the_index(tmp_path: Path, monkeypatch) -
     tasks = planned_tasks(get_settings(), str(catalog_path))
 
     assert not any(task_needed(task) for task in tasks)
+
+
+OLD_HYDRATE_MANIFEST = "https://bucket.test/manifest-stage-b/manifest.json"
+NEW_HYDRATE_MANIFEST = "https://bucket.test/releases/catalog-v3-8-0-test-site-stage-b/manifest.json"
+
+
+def _write_national(tmp_path: Path, source_manifest_url: str | None) -> None:
+    document: dict = {"artifact_version": "colombia-custom-aoi-v1-test"}
+    if source_manifest_url is not None:
+        document["source_manifest"] = {"url": source_manifest_url}
+    (tmp_path / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_national_artifact_from_another_catalog_manifest_is_rebuilt(tmp_path: Path, monkeypatch) -> None:
+    """An artifact on a persistent volume keeps its old manifest's solution raster URLs, which can 404."""
+    _empty_artifact_env(tmp_path)
+    monkeypatch.setenv("MANIFEST_BLOB_URL", NEW_HYDRATE_MANIFEST)
+    _write_national(tmp_path, OLD_HYDRATE_MANIFEST)
+
+    task = planned_tasks(get_settings(), None)[1]
+
+    assert task.name == "national_artifact"
+    assert task_needed(task) is True
+    assert "manifest-stage-b" in task.stale_reason
+    assert runtime_bootstrap.initial_steps([task])[0].status == "pending"
+
+
+def test_national_artifact_reason_names_the_manifest_without_the_universe_check(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _empty_artifact_env(tmp_path)
+    monkeypatch.delenv("MANIFEST_BLOB_URL", raising=False)
+    monkeypatch.setenv("DMT_MANIFEST_URL", NEW_HYDRATE_MANIFEST)
+    _write_national(tmp_path, OLD_HYDRATE_MANIFEST)
+
+    reason = runtime_bootstrap.national_stale_reason(tmp_path / "manifest.json")
+
+    assert reason is not None and NEW_HYDRATE_MANIFEST in reason
+
+
+def test_national_artifact_manifest_check_skips_when_nothing_to_compare(tmp_path: Path, monkeypatch) -> None:
+    _empty_artifact_env(tmp_path)
+    monkeypatch.delenv("MANIFEST_BLOB_URL", raising=False)
+    monkeypatch.delenv("DMT_MANIFEST_URL", raising=False)
+    _write_national(tmp_path, OLD_HYDRATE_MANIFEST)
+    assert runtime_bootstrap.configured_hydrate_manifest_url() is None
+    assert runtime_bootstrap.recorded_hydrate_manifest_url({"source_manifest": {}}) is None
+
+    monkeypatch.setenv("MANIFEST_BLOB_URL", NEW_HYDRATE_MANIFEST)
+    _write_national(tmp_path, None)
+    assert "was built from" not in (runtime_bootstrap.national_stale_reason(tmp_path / "manifest.json") or "")
+
+    _write_national(tmp_path, NEW_HYDRATE_MANIFEST)
+    assert "was built from" not in (runtime_bootstrap.national_stale_reason(tmp_path / "manifest.json") or "")

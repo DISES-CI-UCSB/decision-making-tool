@@ -4,7 +4,7 @@ The commit and build time are baked into the image: the Dockerfile turns the
 GIT_SHA build arg into $DMT_GIT_SHA and writes the build time to
 .build-time. The rest is read from the runtime folder on each request: the
 catalog release the registry and SIRAP kits were built from, and the national
-artifact being served. Nothing here is secret; URL query strings are dropped
+artifact being served with the catalog manifest it was built from. Nothing here is secret; URL query strings are dropped
 anyway, because that is where signatures would live.
 """
 
@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from .artifacts import loaded_runtime_artifact_version
+from .artifacts import loaded_runtime_artifact_manifest_url, loaded_runtime_artifact_version
 from .config import SIRAP_SOLUTION_ID_PREFIXES, Settings
 from .models import SirapKitVersion, VersionResponse
 from .runtime_bootstrap import configured_release_index_url, recorded_release_index_urls
@@ -70,6 +70,7 @@ def version_info(settings: Settings, catalog_path: str | None) -> VersionRespons
             url for url in (_without_query(url) for url in recorded_release_index_urls(catalog)) if url
         ],
         national_artifact_version=loaded_runtime_artifact_version(),
+        national_artifact_manifest_url=_without_query(loaded_runtime_artifact_manifest_url()),
         sirap_kits={
             sirap_id: _sirap_kit_version(settings.sirap_artifact_root / sirap_id / "manifest.json")
             for sirap_id in dict.fromkeys(sirap_id for _, sirap_id in SIRAP_SOLUTION_ID_PREFIXES)
