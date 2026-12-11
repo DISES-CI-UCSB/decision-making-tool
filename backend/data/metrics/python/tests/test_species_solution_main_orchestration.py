@@ -1,3 +1,16 @@
+"""LEGACY GeoTIFF species calculator tests (comparison-only, not production).
+
+These tests exercise the per-species GeoTIFF exact-overlap path that
+``main.py`` runs only with ``--species-calculator geotiff``. That calculator is
+optional/deprecated and kept for scientific comparison; production uses the
+default ``sparse`` calculator (Calculator A sidecars + Step 3
+``reconcile_species_summaries.py``). Marked ``legacy_geotiff_species``.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.legacy_geotiff_species
+
 import copy
 import json
 from pathlib import Path
@@ -144,6 +157,11 @@ def test_main_fixture_orchestrates_independent_and_guarded_microbatch(
     )
     monkeypatch.setattr(pipeline, "_LayerMaskCache", lambda _cache: object())
     monkeypatch.setattr(pipeline, "_LayerValueCache", lambda _cache: object())
+    monkeypatch.setattr(
+        pipeline,
+        "_resolve_species_coverage_filter",
+        lambda *_args: (lambda _name: True),
+    )
     monkeypatch.setattr(
         pipeline,
         "read_solution_raster",
@@ -315,6 +333,10 @@ def test_main_fixture_orchestrates_independent_and_guarded_microbatch(
         return pipeline.main(
             [
                 "--national-only",
+                # This fixture drives the legacy exact-overlap species pass,
+                # which only runs with the comparison-only GeoTIFF calculator.
+                "--species-calculator",
+                "geotiff",
                 "--cache-policy",
                 "recompute-all",
                 "--cache-dir",

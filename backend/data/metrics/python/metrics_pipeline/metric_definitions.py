@@ -18,11 +18,17 @@ T6 metrics added (17 additional):
   Land cover:         9, 51, 52, 54, 55, 56  (coberturas.tif — class IDs 1=forest/semi-natural, 2=agri, 3=wetland, 4=water, 5=artificial)
   Comparison:         70, 71, 72  (deferred pairwise)
 
+Cultural & ethnic territories percent/area breakdown (UCS-239, 3 additional):
+  78 — % overlap with 'comunidades' (community councils) alone
+  79 — % overlap with the union of 'resguardos' + 'comunidades' (combined)
+  80 — km² area of that same union (combined)
+  These use the new `layer_ids` field (multiple layers, unioned) instead of `layer_id`.
+
 T10 metrics added (9 additional, species):
   Richness:           21, 22, 23, 24, 25  (per-class species counts)
   Threatened:         26, 3                (CR/EN/VU non-fish; secured @ solution target %)
   Endemic:            27                   (Colombia-endemic non-fish with solution coverage)
-  Country share:      28                   (selected species count / non-fish pool × 100)
+  Country share:      28                   (selected species count / solution summary-CSV species total × 100)
 
 Edit METRIC_CATALOG below if the Tier 1 scope changes.
 """
@@ -32,9 +38,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from public_data_host import public_data_host
 from solution_domain import SolutionDomain
 
-_PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Off-manifest fallback sources; DMT_PUBLIC_DATA_HOST moves them off Vercel Blob (UCS-410).
+_PUBLIC_BLOB_HOST = public_data_host()
 
 MetricFormatHint = Literal["number", "percent", "currency", "ratio", "index"]
 MetricKind = Literal[
@@ -62,7 +70,7 @@ MetricKind = Literal[
     "species_threatened_count",          # #26: count of CR/EN/VU non-fish present
     "species_endemic_count",             # #27: count of Colombia-endemic non-fish present
     "species_threatened_secured",        # #3:  threatened species with coverage >= solution target %
-    "species_pct_of_national",           # #28: present species / non-fish pool × 100
+    "species_pct_of_national",           # #28: present species / summary-CSV species total × 100
     # Metric defined but required data layer not yet available.
     "blocked_no_data",
     "deferred_pairwise",
@@ -86,6 +94,11 @@ class MetricDefinition:
     source_note: str
     kind: MetricKind
     layer_id: str | None = None
+    # For metrics that depend on more than one manifest layer, unioned together
+    # (e.g. "overlap with either of two territory layers"). Mutually exclusive
+    # with layer_id — set at most one of the two. See calculator_registry's
+    # *_UNION_BY_METRIC_ID dicts and main.py's union-aware dispatch branches.
+    layer_ids: tuple[str, ...] | None = None
     # URL used when the layer is NOT registered in the Vercel manifest.
     off_manifest_url: str | None = None
     # Rendering hint for off-manifest layers (e.g. {"valueType":"binary","selectedValue":3}).
@@ -523,9 +536,11 @@ METRIC_CATALOG: tuple[MetricDefinition, ...] = (
         unit="%",
         format_hint="percent",
         source_note=(
-            "Number of non-fish species whose modelled range overlaps the priority "
-            "area within the current scope, divided by the total non-fish species "
-            "pool (8,300 in biomod_spp_ranges_updatedIUCN.csv) × 100. Excludes "
+            "Number of species from the solution's summary CSV whose modelled range "
+            "overlaps the priority area within the current scope, divided by the "
+            "number of species in that summary CSV with a modelled range (the "
+            "pinned species universe for solutions whose summary CSV lists no "
+            "species) × 100. The denominator is the same at every scope. Excludes "
             "Actinopteri."
         ),
         kind="species_pct_of_national",
@@ -688,7 +703,7 @@ METRIC_CATALOG: tuple[MetricDefinition, ...] = (
         metric_id="indigenous_reservations_area",
         metric_number=59,
         label_key="metrics.tier1.indigenous_reservations_area",
-        english_label="Indigenous Reservations Area",
+        english_label="Indigenous Reserves Area",
         spanish_label="Área de resguardos indígenas",
         unit="km2",
         format_hint="number",
@@ -700,8 +715,8 @@ METRIC_CATALOG: tuple[MetricDefinition, ...] = (
         metric_id="community_councils_area",
         metric_number=60,
         label_key="metrics.tier1.community_councils_area",
-        english_label="Community Councils Area",
-        spanish_label="Área de consejos comunitarios",
+        english_label="Community Councils with Land Titles Area",
+        spanish_label="Área de consejos comunitarios titulados",
         unit="km2",
         format_hint="number",
         source_note="Selected area intersected with the manifest 'comunidades' layer.",
@@ -749,16 +764,67 @@ METRIC_CATALOG: tuple[MetricDefinition, ...] = (
         metric_id="indigenous_territory_pct",
         metric_number=66,
         label_key="metrics.tier1.indigenous_territory_pct",
-        english_label="% Overlap with Indigenous Territories",
-        spanish_label="% solapamiento con territorios indígenas",
+        english_label="% Overlap with Indigenous Reserves",
+        spanish_label="% de superposición con Resguardos Indígenas",
         unit="%",
         format_hint="percent",
         source_note=(
-            "% of selected area overlapping indigenous reservations (resguardos indígenas). "
-            "Uses the manifest 'resguardos' binary layer."
+            "% of selected area overlapping indigenous reservations (resguardos indígenas) only. "
+            "Uses the manifest 'resguardos' binary layer. See #78 for the Community Councils-only "
+            "variant and #79/#80 for the combined (union) variant."
         ),
         kind="binary_overlap_percent_of_selected",
         layer_id="resguardos",
+    ),
+    MetricDefinition(
+        metric_id="community_council_territory_pct",
+        metric_number=78,
+        label_key="metrics.tier1.community_council_territory_pct",
+        english_label="% Overlap with Community Councils with Land Titles",
+        spanish_label="% de superposición con Consejos Comunitarios Titulados",
+        unit="%",
+        format_hint="percent",
+        source_note=(
+            "% of selected area overlapping Afro-Colombian community councils with formal "
+            "collective land title (consejos comunitarios titulados). Uses the manifest "
+            "'comunidades' binary layer. See #66 for the Indigenous Reserves-only variant "
+            "and #79/#80 for the combined (union) variant."
+        ),
+        kind="binary_overlap_percent_of_selected",
+        layer_id="comunidades",
+    ),
+    MetricDefinition(
+        metric_id="indigenous_community_council_overlap_pct",
+        metric_number=79,
+        label_key="metrics.tier1.indigenous_community_council_overlap_pct",
+        english_label="% Overlap with Indigenous Reserves & Community Councils with Land Titles (combined)",
+        spanish_label=(
+            "% de superposición con Resguardos Indígenas y Consejos Comunitarios Titulados (combinado)"
+        ),
+        unit="%",
+        format_hint="percent",
+        source_note=(
+            "% of selected area overlapping the union of 'resguardos' and 'comunidades' — i.e. "
+            "land that falls in either territory. This is a true geometric union, not the sum of "
+            "#66 and #78, since the two layers can overlap each other and summing would double-count."
+        ),
+        kind="binary_overlap_percent_of_selected",
+        layer_ids=("resguardos", "comunidades"),
+    ),
+    MetricDefinition(
+        metric_id="indigenous_community_council_overlap_km2",
+        metric_number=80,
+        label_key="metrics.tier1.indigenous_community_council_overlap_km2",
+        english_label="Indigenous Reserves & Community Councils with Land Titles (Combined) Area",
+        spanish_label="Área combinada de Resguardos Indígenas y Consejos Comunitarios Titulados",
+        unit="km2",
+        format_hint="number",
+        source_note=(
+            "km² of selected area overlapping the union of 'resguardos' and 'comunidades'. "
+            "The raw-area sibling of #79 — same union mask, reported before dividing by selected area."
+        ),
+        kind="binary_overlap_area",
+        layer_ids=("resguardos", "comunidades"),
     ),
     MetricDefinition(
         metric_id="land_use_artificial_surfaces_pct_of_aoi",
@@ -932,12 +998,19 @@ LAND_USE_SELECTED_PCT_METRIC_IDS: tuple[str, ...] = tuple(
 
 
 def required_layer_ids() -> tuple[str, ...]:
-    """Unique layer_ids for metrics that need raster layers (excludes blocked/deferred)."""
+    """Unique layer_ids for metrics that need raster layers (excludes blocked/deferred).
+
+    Covers both single-layer metrics (layer_id) and multi-layer union metrics
+    (layer_ids) — every layer a metric depends on must be resolvable.
+    """
     skip_kinds = frozenset({"deferred_pairwise", "blocked_no_data"})
     seen: list[str] = []
     for m in METRIC_CATALOG:
-        if m.layer_id and m.kind not in skip_kinds and m.layer_id not in seen:
-            seen.append(m.layer_id)
+        if m.kind in skip_kinds:
+            continue
+        for lid in ((m.layer_id,) if m.layer_id else (m.layer_ids or ())):
+            if lid and lid not in seen:
+                seen.append(lid)
     return tuple(seen)
 
 

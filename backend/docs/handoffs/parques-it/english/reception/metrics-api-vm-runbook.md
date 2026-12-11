@@ -107,17 +107,33 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
 7. **Build the image and hydrate the runtime artifacts.** The first hydrate takes about 15 to 25 minutes. On Kubernetes, skip steps 7 and 8; the container does them on first boot. See [Kubernetes and other container platforms](#kubernetes-and-other-container-platforms).
 
    ```bash
-   docker compose -f backend/docker-compose.yml build
+   GIT_SHA=$(git rev-parse HEAD) docker compose -f backend/docker-compose.yml build
    docker compose -f backend/docker-compose.yml run --rm backend hydrate
    ```
 
-8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today the national 3.7.1 and SIRAP v7-endemic manifests) from public Vercel Blob into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at.
+   `GIT_SHA` is the commit `GET /version` reports; without it the API reports `unknown`.
+
+   Since UCS-410 every runtime artifact carries the species list its custom-area species numbers count: the science team's summary-CSV species minus the 6 with no modelled range, 8,123 for catalog 3.8.0, pinned in `backend/layer-manifest/release-contract.json`. An artifact hydrated before that, or from another pinned list, still loads, but its species richness, threatened, endemic, and % of National Species Total come back unavailable (`species_universe_unavailable`). Rerun this step after updating to such an image. `/ready` shows the list under `artifact_state.metadata.species_universe`.
+
+8. **Build the Signable File Registry.** This merges every Runtime Catalog listed in the Runtime Catalog Release Index (today catalog 3.8.0: the national `catalog-v3-8-0` and SIRAP `sirap-2026-12-08-v8` manifests) into `backend/runtime-artifacts/download-catalog.json`, which `DMT_DOWNLOAD_CATALOG_PATH` points at. Without `--release-index-url`, the index comes from `DMT_CATALOG_RELEASE_INDEX_URL`, which the image sets to the GTIC 3.8.0 index on the public bucket (`catalog-releases/3.8.0-test-site-stage-b/`).
 
    ```bash
    docker compose -f backend/docker-compose.yml run --rm backend python -m scripts.build_download_catalog
    ```
 
-   Expect a last line like `wrote /backend/runtime-artifacts/download-catalog.json: objects=4054 eje-cafetero=804 national=2926 orinoquia=324` (counts measured 11 November 2026). Any `conflicting=` count means a key is tagged with two regions; those keys are always refused. Report it to Spatial Lab.
+   Expect a last line like `wrote /backend/runtime-artifacts/download-catalog.json: objects=4054 eje-cafetero=804 national=2926 orinoquia=324` (counts measured for 3.8.0 on 9 December 2026). Any `conflicting=` count means a key is tagged with two regions; those keys are always refused. Report it to Spatial Lab.
+
+   **While two web apps use one API on different catalog releases**, for example during a switch from 3.7.1 to 3.8.0, build the registry from both indexes, or the web app still on the older release cannot download its regional files. Repeat `--release-index-url`:
+
+   ```bash
+   docker compose -f backend/docker-compose.yml run --rm backend python -m scripts.build_download_catalog \
+     --release-index-url https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.7.1/catalog-release-index.json \
+     --release-index-url https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.8.0/catalog-release-index.json
+   ```
+
+   For 3.7.1 plus 3.8.0, expect `objects=7709`. Rebuild with only the new index once every web app loads it.
+
+   Step 7 builds the regional custom-area kits from the SIRAP release the same index names (its `sirap-...` batch, today `sirap-2026-12-08-v8`) and rewrites them on every run. After a catalog release changes that batch, rerun step 7; a kit from another release downloads every source again by itself.
 
    If Spatial Lab sends a registry file instead, copy it to `backend/runtime-artifacts/download-catalog.json`. The service reloads the registry when the file changes; no restart is needed.
 
@@ -132,6 +148,7 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
     ```bash
     curl -fsS http://127.0.0.1:8000/health
     curl -fsS http://127.0.0.1:8000/ready
+    curl -fsS http://127.0.0.1:8000/version
     docker inspect --format '{{.State.Health.Status}}' "$(docker compose -f backend/docker-compose.yml ps -q backend)"
     curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/downloads/signed-url \
       -H 'content-type: application/json' \
@@ -142,6 +159,7 @@ Run every command on the VM unless the step says otherwise. Commands assume the 
     | --- | --- | --- |
     | `/health` | HTTP 200 | `docker compose -f backend/docker-compose.yml logs --tail=100 backend` |
     | `/ready` | HTTP 200 | HTTP 503 means hydrate did not finish. Rerun step 7. |
+    | `/version` | `git_sha` is the commit you built, `national_artifact_version` is set, and each `sirap_kits` entry names the SIRAP release of step 8 | `unknown` means the image was built without `GIT_SHA` (step 7). |
     | Container health | `healthy` (may read `starting` for the first 15 seconds) | Same logs command |
     | Signed-url with no sign-in | `401` | `503` means a key file or the catalog is missing or unreadable. Recheck steps 5, 6, and 8. |
 
@@ -186,7 +204,7 @@ Names only. Set them in `backend/.env` on the VM. Container paths are the defaul
 | `DMT_SOLUTION_CACHE_DIR`, `DMT_CUSTOM_POLYGON_JOB_DB` | Keep the example values | Yes |
 | `MANIFEST_BLOB_URL`, `DMT_MANIFEST_URL` | Hydrate recipe manifest. Keep the example values unless Spatial Lab names a new catalog. | Yes |
 | `DMT_AUTO_HYDRATE` | `true` builds missing runtime artifacts and the Signable File Registry in the background on start. The image defaults to `true`; `docker-compose.yml` defaults to `false` because steps 7 and 8 do it by hand. See [Kubernetes and other container platforms](#kubernetes-and-other-container-platforms). | No |
-| `DMT_CATALOG_RELEASE_INDEX_URL` | Runtime Catalog Release Index the registry is built from. The image defaults to the GTIC test site's stage-A index on the public GCS bucket. | No |
+| `DMT_CATALOG_RELEASE_INDEX_URL` | Runtime Catalog Release Index the registry is built from; its `sirap-...` batch also picks the SIRAP release for regional custom areas. The image defaults to the GTIC 3.8.0 index on the public GCS bucket (`catalog-releases/3.8.0-test-site-stage-b/`). | No |
 | `DMT_MESA_COVERAGE_REQUIRED`, `DMT_EXPECTED_COVERAGE_RELEASE_ID`, `DMT_EXPECTED_COVERAGE_CONTRACT_SHA256` | Keep the example values | No |
 | `DMT_MAX_POLYGON_VERTICES`, `DMT_MAX_POLYGON_AREA_KM2`, `DMT_RATE_LIMIT_PER_MINUTE` | Keep the example values | No |
 | `DMT_OPS_TOKEN` | Optional internal probe token. Leave empty unless Spatial Lab asks. | No |
@@ -195,7 +213,7 @@ The full Metrics API list is in [installation-configuration.md](./installation-c
 
 ## Kubernetes and other container platforms
 
-On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 and 8, the image prepares itself. With `DMT_AUTO_HYDRATE=true` (the image default), every start checks for four outputs and builds only the missing ones, in this order, in a background thread:
+On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 and 8, the image prepares itself. With `DMT_AUTO_HYDRATE=true` (the image default), every start checks for four outputs and builds the missing ones, in this order, in a background thread. An existing registry or SIRAP kit from another catalog release (not the one `DMT_CATALOG_RELEASE_INDEX_URL` names) is rebuilt too, and so is a national artifact or SIRAP kit that records no counted species list, or another one than the image pins (see step 7). Each keeps serving until the new one is written, and a rebuilt national artifact is loaded without a restart:
 
 1. `download_catalog`: the Signable File Registry, `download-catalog.json` (seconds).
 2. `national_artifact`: the national runtime artifact, `manifest.json`. Most of the time goes into building a 2.4 GB species bitset on one CPU core.
@@ -204,6 +222,8 @@ On GKE (Google Kubernetes Engine) and other platforms where nobody runs steps 7 
 Measured on 26 November 2026 in Docker Desktop (12 CPUs, 8 GB): `/ready` returned 200 after 12 minutes, every step finished after 30 minutes, and the folder held 5.5 GB.
 
 The API answers from the first second. `/health` returns 200 the whole time. `/ready` returns 503 until the national artifact loads, then 200 without a restart.
+
+**Which build is running.** `GET /version` answers without logs: the image's commit (`git_sha`, from the `GIT_SHA` build arg that `backend/cloudbuild.yaml` sets to `$COMMIT_SHA`) and build time, the configured `DMT_CATALOG_RELEASE_INDEX_URL`, the release indexes the registry was built from, the national artifact's `artifact_version`, and each SIRAP kit's `release_id`. It holds no secrets.
 
 **Reading progress without logs.** `GET /ready` carries a `bootstrap` object, also saved as `/backend/runtime-artifacts/bootstrap-status.json`:
 

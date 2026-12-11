@@ -65,14 +65,12 @@ def cached_download(
             DEFAULT_DOWNLOAD_LOCK_TIMEOUT_SECONDS,
         )
     )
+    # Describe the file while still holding the lock. Hashing it after release
+    # let another worker's force-refresh replace it mid-read, which on Windows
+    # fails with PermissionError (two catalog 3.8.0 step-1 chunks died this way).
     with _file_lock(target.with_suffix(target.suffix + ".lock"), lock_timeout):
         if target.exists() and not force:
-            return CachedDownload(
-                url=url,
-                path=target,
-                sha256=_sha256_file(target),
-                bytes=target.stat().st_size,
-            )
+            return _describe_download(url, target)
 
         tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex}.part")
         try:
@@ -86,18 +84,48 @@ def cached_download(
                 shutil.copyfileobj(response, out)
                 out.flush()
                 os.fsync(out.fileno())
-            tmp.replace(target)
+            _replace_or_keep_identical(tmp, target)
             fsync_directory(target.parent)
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
             raise DownloadError(f"Failed to download {url}: {exc}") from exc
         finally:
             tmp.unlink(missing_ok=True)
+        return _describe_download(url, target)
+
+
+def _describe_download(url: str, target: Path) -> CachedDownload:
     return CachedDownload(
         url=url,
         path=target,
         sha256=_sha256_file(target),
         bytes=target.stat().st_size,
     )
+
+
+_REPLACE_RETRY_SECONDS = (0.25, 0.5, 1.0, 2.0, 4.0)
+
+
+def _replace_or_keep_identical(tmp: Path, target: Path) -> None:
+    """Move a fresh download into place, tolerating Windows readers.
+
+    On Windows, replacing a file another process has open (a worker still
+    reading the raster it downloaded) raises PermissionError. When the cached
+    file already holds the same bytes, as when parallel workers force-refresh
+    the same unchanged raster, the refresh is a no-op and the cached copy is
+    kept. Different bytes are retried briefly, then the error is raised,
+    because silently keeping stale input would be wrong.
+    """
+
+    for delay in (*_REPLACE_RETRY_SECONDS, None):
+        try:
+            tmp.replace(target)
+            return
+        except PermissionError:
+            if target.exists() and _sha256_file(target) == _sha256_file(tmp):
+                return
+            if delay is None:
+                raise
+            time.sleep(delay)
 
 
 def _suffix_from_url(url: str) -> str:

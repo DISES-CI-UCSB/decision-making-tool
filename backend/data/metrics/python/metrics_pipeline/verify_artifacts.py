@@ -14,7 +14,11 @@ from typing import Any
 
 from cli_utils import find_repo_root
 from compact_metrics import to_verbose_document
-from metrics_contract import PROVENANCE_KEY, regular_artifact_completeness_issues
+from metrics_contract import (
+    PROVENANCE_KEY,
+    regular_artifact_completeness_issues,
+    release_gate_allows_species_derivation,
+)
 from solution_domain import normalize_domain
 
 MIN_CACHE_MAX_AGE_SECONDS = 2_592_000
@@ -62,7 +66,10 @@ def verify_entry(
                 verbose,
                 national_only=bool(config.get("nationalOnly")) if isinstance(config, dict) else False,
                 domain=domain,
-                skip_species=bool(config.get("speciesSkipped")) if isinstance(config, dict) else False,
+                # Sparse-calculator runs also record speciesSkipped, but their
+                # summaries are owed by Step 3: only --skip-species may stay
+                # derivation_needed.
+                skip_species=release_gate_allows_species_derivation(verbose),
                 regional_packet=bool(config.get("regionalPacket"))
                 if isinstance(config, dict)
                 else False,

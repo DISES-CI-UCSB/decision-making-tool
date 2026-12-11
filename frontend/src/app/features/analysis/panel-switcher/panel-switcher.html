@@ -3276,6 +3276,47 @@
                             }
                           </div>
                         </div>
+                        <div id="aoi-row-combined-area" class="aoi-metric-row">
+                          <div class="aoi-m-icon">
+                            <i class="fas fa-layer-group" aria-hidden="true"></i>
+                          </div>
+                          <div class="aoi-m-body">
+                            <div class="aoi-m-name">
+                              {{ 'analysis.aoi.stats.combinedTerritoryArea' | translate }}
+                            </div>
+                            <div class="aoi-m-desc">
+                              {{ 'analysis.aoi.stats.combinedTerritoryAreaDesc' | translate }}
+                            </div>
+                          </div>
+                          <div>
+                            <div
+                              class="aoi-m-val"
+                              [attr.data-full-value]="
+                                getAoiMetricFullValue('indigenous_community_council_overlap_km2')
+                              "
+                              [attr.tabindex]="
+                                getAoiMetricFullValue('indigenous_community_council_overlap_km2')
+                                  ? 0
+                                  : null
+                              "
+                            >
+                              {{
+                                getAoiMetricValue(
+                                  'indigenous_community_council_overlap_km2',
+                                  formatAreaFallback(41)
+                                )
+                              }}
+                            </div>
+                            @if (
+                              getAoiMetricStatus('indigenous_community_council_overlap_km2');
+                              as metricStatus
+                            ) {
+                              <div id="aoi-row-combined-area-unit" class="aoi-m-unit">
+                                {{ metricStatus }}
+                              </div>
+                            }
+                          </div>
+                        </div>
                         <div id="aoi-row-indigenous-pct" class="aoi-metric-row">
                           <div class="aoi-m-icon">
                             <i class="fas fa-percent" aria-hidden="true"></i>
@@ -3302,6 +3343,78 @@
                             </div>
                             @if (getAoiMetricStatus('indigenous_territory_pct'); as metricStatus) {
                               <div id="aoi-row-indigenous-pct-unit" class="aoi-m-unit">
+                                {{ metricStatus }}
+                              </div>
+                            }
+                          </div>
+                        </div>
+                        <div id="aoi-row-community-pct" class="aoi-metric-row">
+                          <div class="aoi-m-icon">
+                            <i class="fas fa-percent" aria-hidden="true"></i>
+                          </div>
+                          <div class="aoi-m-body">
+                            <div class="aoi-m-name">
+                              {{ 'analysis.aoi.stats.communityCouncilOverlap' | translate }}
+                            </div>
+                            <div class="aoi-m-desc">
+                              {{ 'analysis.aoi.stats.communityCouncilOverlapDesc' | translate }}
+                            </div>
+                          </div>
+                          <div>
+                            <div
+                              class="aoi-m-val"
+                              [attr.data-full-value]="
+                                getAoiMetricFullValue('community_council_territory_pct')
+                              "
+                              [attr.tabindex]="
+                                getAoiMetricFullValue('community_council_territory_pct') ? 0 : null
+                              "
+                            >
+                              {{ getAoiMetricValue('community_council_territory_pct', '12%') }}
+                            </div>
+                            @if (
+                              getAoiMetricStatus('community_council_territory_pct');
+                              as metricStatus
+                            ) {
+                              <div id="aoi-row-community-pct-unit" class="aoi-m-unit">
+                                {{ metricStatus }}
+                              </div>
+                            }
+                          </div>
+                        </div>
+                        <div id="aoi-row-combined-pct" class="aoi-metric-row">
+                          <div class="aoi-m-icon">
+                            <i class="fas fa-percent" aria-hidden="true"></i>
+                          </div>
+                          <div class="aoi-m-body">
+                            <div class="aoi-m-name">
+                              {{ 'analysis.aoi.stats.combinedTerritoryOverlap' | translate }}
+                            </div>
+                            <div class="aoi-m-desc">
+                              {{ 'analysis.aoi.stats.combinedTerritoryOverlapDesc' | translate }}
+                            </div>
+                          </div>
+                          <div>
+                            <div
+                              class="aoi-m-val"
+                              [attr.data-full-value]="
+                                getAoiMetricFullValue('indigenous_community_council_overlap_pct')
+                              "
+                              [attr.tabindex]="
+                                getAoiMetricFullValue('indigenous_community_council_overlap_pct')
+                                  ? 0
+                                  : null
+                              "
+                            >
+                              {{
+                                getAoiMetricValue('indigenous_community_council_overlap_pct', '12%')
+                              }}
+                            </div>
+                            @if (
+                              getAoiMetricStatus('indigenous_community_council_overlap_pct');
+                              as metricStatus
+                            ) {
+                              <div id="aoi-row-combined-pct-unit" class="aoi-m-unit">
                                 {{ metricStatus }}
                               </div>
                             }

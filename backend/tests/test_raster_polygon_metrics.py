@@ -23,6 +23,7 @@ from app.artifacts import (
 )
 from app.config import Settings
 from app.main import app
+from app.counted_species import CountedSpeciesUniverse, SpeciesUniversePins
 from app.polygon_metrics import calculate_custom_polygon_metrics
 from app.species_index import (
     SpeciesIndexLoadError,
@@ -31,6 +32,7 @@ from app.species_index import (
 )
 from sparse.format import SparseMetadata, SpeciesMatrixEntry, encode_species_matrix
 from sparse.species_bitset import build_species_bitset
+from summary_species_coverage import normalize_species_name
 
 
 FIXTURE_GRID_CRS = "EPSG:3857"
@@ -162,6 +164,30 @@ def write_species_matrix(
     return path
 
 
+# Every species in the fixture bundles. species_pool_sizes.total_non_fish (6) above is the
+# catalog-pool count and must not be #28's denominator; the counted universe (10) is.
+FIXTURE_SPECIES_NAMES = (
+    "Present mammal",
+    "Absent mammal",
+    "Present bird",
+    "Absent amphibian",
+    "Present reptile",
+    "Absent plant",
+    "Threatened present",
+    "Threatened absent",
+    "Endemic present",
+    "Endemic absent",
+)
+FIXTURE_UNIVERSE_PINS = SpeciesUniversePins(universe_sha256="u" * 64, zero_range_sha256="z" * 64)
+
+
+def counted_universe(*names: str) -> CountedSpeciesUniverse:
+    return CountedSpeciesUniverse(
+        names=frozenset(normalize_species_name(name) for name in names),
+        pins=FIXTURE_UNIVERSE_PINS,
+    )
+
+
 def raster_artifact_with_species(tmp_path: Path) -> RuntimeArtifact:
     return _raster_artifact_with_species(tmp_path, warm_index=True)
 
@@ -256,6 +282,7 @@ def _raster_artifact_with_species(tmp_path: Path, *, warm_index: bool) -> Runtim
             },
         },
         species_index=load_runtime_species_index(species_matrices) if warm_index else None,
+        species_universe=counted_universe(*FIXTURE_SPECIES_NAMES),
     )
 
 
@@ -672,7 +699,8 @@ def test_raster_custom_polygon_uses_species_matrix_bundles(tmp_path: Path) -> No
     assert metrics["species_richness_plants"] == 0
     assert metrics["threatened_species_count"] == 1
     assert metrics["endemic_species_count"] == 1
-    assert metrics["species_pct_of_national"] == pytest.approx(50.0)
+    # 3 present class species of the 10 counted species, not of total_non_fish (6).
+    assert metrics["species_pct_of_national"] == pytest.approx(30.0)
     assert metadata["metric_coverage"]["species_matrix_groups_used"] == [
         "amphibians",
         "birds",
@@ -809,7 +837,7 @@ def test_warmed_species_index_does_not_reopen_gzip_bundles(
     def fail_gzip_open(*args, **kwargs):  # noqa: ANN002, ANN003
         raise AssertionError("species metric request should use the warmed index")
 
-    monkeypatch.setattr("app.metric_adapters.gzip.open", fail_gzip_open)
+    monkeypatch.setattr("app.species_index.gzip.open", fail_gzip_open)
 
     metrics, _ = calculate_custom_polygon_metrics(
         artifact,
@@ -818,7 +846,7 @@ def test_warmed_species_index_does_not_reopen_gzip_bundles(
     )
 
     assert metrics["species_richness_mammals"] == 1
-    assert metrics["species_pct_of_national"] == pytest.approx(50.0)
+    assert metrics["species_pct_of_national"] == pytest.approx(30.0)
 
 
 def test_warmed_species_index_close_removes_owned_cache_dir(tmp_path: Path) -> None:
@@ -988,3 +1016,76 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _raster_artifact_with_ethnic_territories(
+    tmp_path: Path, *, include_comunidades: bool = True
+) -> RuntimeArtifact:
+    artifact = raster_artifact(tmp_path)
+    resguardos = write_tif(
+        tmp_path / "resguardos.tif", np.array([[1, 1], [0, 0]], dtype=np.uint8), nodata=255
+    )
+    comunidades = write_tif(
+        tmp_path / "comunidades.tif", np.array([[0, 1], [1, 0]], dtype=np.uint8), nodata=255
+    )
+    raster_layers = dict(artifact.raster_layers)
+    raster_layers["resguardos"] = RuntimeRasterLayer(
+        layer_id="resguardos",
+        path=resguardos,
+        kind="binary",
+        rendering={"valueType": "binary", "selectedValue": 1},
+        metric_ids=("indigenous_reservations_area", "indigenous_territory_pct"),
+    )
+    if include_comunidades:
+        raster_layers["comunidades"] = RuntimeRasterLayer(
+            layer_id="comunidades",
+            path=comunidades,
+            kind="binary",
+            rendering={"valueType": "binary", "selectedValue": 1},
+            metric_ids=("community_councils_area", "community_council_territory_pct"),
+        )
+    return RuntimeArtifact(
+        manifest=artifact.manifest,
+        reference_raster_path=artifact.reference_raster_path,
+        raster_layers=raster_layers,
+    )
+
+
+ETHNIC_TERRITORY_METRIC_IDS = [
+    "indigenous_territory_pct",
+    "community_council_territory_pct",
+    "indigenous_community_council_overlap_pct",
+    "indigenous_community_council_overlap_km2",
+]
+
+
+def test_custom_polygon_ethnic_territory_overlap_uses_union_not_sum(tmp_path: Path) -> None:
+    # The two layers share the top-right cell: 2 + 2 cells but a 3-cell union.
+    metrics, metadata = calculate_custom_polygon_metrics(
+        _raster_artifact_with_ethnic_territories(tmp_path),
+        POLYGON_FULL_GRID,
+        ETHNIC_TERRITORY_METRIC_IDS,
+    )
+
+    assert metrics["indigenous_territory_pct"] == pytest.approx(50.0)
+    assert metrics["community_council_territory_pct"] == pytest.approx(50.0)
+    assert metrics["indigenous_community_council_overlap_pct"] == pytest.approx(75.0)
+    assert metrics["indigenous_community_council_overlap_km2"] == pytest.approx(3.0)
+    assert {"resguardos", "comunidades"} <= set(metadata["metric_coverage"]["layer_ids_used"])
+
+
+def test_custom_polygon_combined_ethnic_overlap_blocks_when_a_layer_is_missing(
+    tmp_path: Path,
+) -> None:
+    metrics, metadata = calculate_custom_polygon_metrics(
+        _raster_artifact_with_ethnic_territories(tmp_path, include_comunidades=False),
+        POLYGON_FULL_GRID,
+        ETHNIC_TERRITORY_METRIC_IDS,
+    )
+
+    assert metrics["indigenous_territory_pct"] == pytest.approx(50.0)
+    assert metrics["indigenous_community_council_overlap_pct"] is None
+    assert metrics["indigenous_community_council_overlap_km2"] is None
+    reasons = {row["metric_id"]: row["reason"] for row in metadata["metric_coverage"]["unavailable"]}
+    assert reasons["indigenous_community_council_overlap_pct"] == "layer_not_in_artifact:comunidades"
+    assert reasons["indigenous_community_council_overlap_km2"] == "layer_not_in_artifact:comunidades"

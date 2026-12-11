@@ -1,0 +1,28 @@
+{
+  "approval": {
+    "approved": true,
+    "approvedAt": "2026-12-07",
+    "context": "Will approved for catalog 3.8.0 (UCS-410): same 172 solutions and inputs as 3.7.1, new metrics only. No species exclusions; every listed species must have data."
+  },
+  "catalogVersion": "3.8.0",
+  "excludedSpecies": [],
+  "format": "release-species-exception-v1",
+  "inventory": {
+    "availableExpected": 8300,
+    "catalogTotal": 8300,
+    "excluded": 0
+  },
+  "patchResolution": {
+    "authoritativeChecksumsRequired": true,
+    "authoritativeReceiptStatus": "not_received",
+    "continuationCatalogVersion": "3.8.0",
+    "fallbackInvalidation": "all_species_derived_metrics_and_signatures",
+    "invalidationScope": "affected_species_derived_metrics_and_signatures_when_safe",
+    "required": true,
+    "timing": "first_subsequent_patch_release_after_authoritative_receipt",
+    "wildcardSkipAllowed": false
+  },
+  "policyId": "solutions-v3-0-0-upstream-source-missing-v1",
+  "reason": "upstream_source_missing",
+  "releaseId": "catalog-v3-8-0"
+}

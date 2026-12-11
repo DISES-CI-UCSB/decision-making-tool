@@ -37,15 +37,18 @@ from coverage_parity_contract import (  # noqa: E402
     CoverageParityContract,
     load_coverage_parity_contract,
 )
+from public_data_host import public_data_host  # noqa: E402
 from metric_definitions import (  # noqa: E402
     COBERTURAS_SELECTED_VALUE_BY_LAYER_ID,
     METRIC_CATALOG,
 )
-from species_data import CLASS_BUCKETS, compute_pool_sizes, load_species_records  # noqa: E402
+from species_data import CLASS_BUCKETS  # noqa: E402
 from sparse.species_bitset import build_species_bitset  # noqa: E402
 from scripts.hydration_package import load_hydration_package  # noqa: E402
 from scripts.species_bitset_cache import ensure_species_bitset  # noqa: E402
 
+from app import counted_species  # noqa: E402
+from app.private_bucket_fetch import open_url  # noqa: E402
 from app.coverage_target_validation import (  # noqa: E402
     CATALOG_301_AMPHIBIAN_COUNT,
     CATALOG_301_GOLDEN_SPECIES_TARGET_COUNT,
@@ -75,7 +78,9 @@ from scripts.land_solution_inputs import (  # noqa: E402
     species_matrix_blob_path,
 )
 
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Fallback source host when the catalog has no hydrationPackage entry: $DMT_PUBLIC_DATA_HOST,
+# else Vercel Blob (UCS-410).
+PUBLIC_BLOB_HOST = public_data_host()
 DEFAULT_ARTIFACT_DIR = Path(
     os.getenv("DMT_ARTIFACT_DIR", str(BACKEND_ROOT / "runtime-artifacts"))
 )
@@ -699,7 +704,7 @@ def main() -> None:
             "size_bytes": size_bytes,
         }
 
-    species_pool_sizes = load_species_pool_sizes()
+    species_universe, species_pool_sizes = package_counted_species(artifact_dir, file_entries)
     solution_rasters = [
         {
             "solution_id": str(solution_entry["id"]),
@@ -765,6 +770,8 @@ def main() -> None:
         "source_manifest": {
             "url": manifest.url,
             "public_blob_host": manifest.public_blob_host,
+            # runtime_bootstrap rebuilds the artifact when $DMT_PUBLIC_DATA_HOST changes.
+            "public_data_host": public_data_host(),
             "reference_grid_layer_id": reference_grid.name,
             "reference_grid_url": reference_source_url,
             "sample_solution_id": solution.get("id"),
@@ -782,6 +789,7 @@ def main() -> None:
         "raster_layers": layer_entries,
         "species_matrices": species_entries,
         "species_bitset": species_bitset,
+        "species_universe": species_universe,
         "species_pool_sizes": species_pool_sizes,
         "ecosystem_inventory": ecosystem_inventory,
         **({"mesa_coverage": mesa_coverage} if mesa_coverage is not None else {}),
@@ -1040,14 +1048,34 @@ def metric_ids_for_species_group(group: str) -> tuple[str, ...]:
     )
 
 
-def load_species_pool_sizes() -> dict[str, Any]:
-    records = load_species_records(SPECIES_CSV_PATH)
-    pool_sizes = compute_pool_sizes(records)
-    return {
-        "total_non_fish": pool_sizes.total_non_fish,
-        "threatened_total": pool_sizes.threatened_total,
-        "by_bucket": dict(pool_sizes.by_bucket),
+def package_counted_species(
+    artifact_dir: Path,
+    file_entries: list[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Write the species custom-AOI species metrics count into the artifact (UCS-410).
+
+    The pinned summary-CSV universe minus its zero-range species (8,123 for catalog 3.8.0),
+    never the ~8,300-species catalog pool. Returns the manifest's species_universe entry and
+    species_pool_sizes. Exits when the pinned lists are missing or altered.
+    """
+    try:
+        document = counted_species.build_counted_species_document()
+    except counted_species.SpeciesUniverseUnavailable as exc:
+        raise SystemExit(f"Cannot package the counted species universe: {exc}") from exc
+    path = artifact_dir / counted_species.ARTIFACT_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, document)
+    checksum = sha256_file(path)
+    size_bytes = path.stat().st_size
+    file_entries.append(file_entry(path, artifact_dir, checksum, size_bytes))
+    _log(f"[hydrate] counted species universe: {document['speciesCount']} species")
+    entry = {
+        "path": str(path.relative_to(artifact_dir)),
+        "checksum": {"algorithm": "sha256", "value": checksum},
+        "size_bytes": size_bytes,
+        **counted_species.manifest_entry(document),
     }
+    return entry, counted_species.species_pool_sizes(document)
 
 
 def load_golden_amphibian_names(
@@ -1470,8 +1498,10 @@ def download_source(url: str, target: Path, *, force: bool) -> DownloadedSource:
 
     _log(f"[hydrate] downloading {target.name}")
     tmp = target.with_name(f".{target.name}.part")
-    req = urllib.request.Request(url, headers={"User-Agent": "dmt-runtime-artifact/0.1"})
-    with urllib.request.urlopen(req, timeout=180) as response, tmp.open("wb") as handle:
+    # Private Layer Bucket URLs (regional SIRAP files) are read through a signed URL.
+    with open_url(
+        url, timeout=180, headers={"User-Agent": "dmt-runtime-artifact/0.1"}
+    ) as response, tmp.open("wb") as handle:
         total_header = response.headers.get("Content-Length")
         total = int(total_header) if total_header and total_header.isdigit() else None
         done = 0

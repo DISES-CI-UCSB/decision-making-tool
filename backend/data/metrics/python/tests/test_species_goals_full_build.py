@@ -15,6 +15,7 @@ REQUIRED = [
     "--output-root",
     "--cache-dir",
     "--release-cache",
+    "--goals-dir",
     "--species-csv",
     "--species-exception",
     "--solution-catalog",
@@ -78,66 +79,122 @@ def test_skip_published_fingerprint_requires_flag_and_known_inventory(monkeypatc
     )
 
 
-def test_target_policy_full_geo_raises_unless_skip_flag(monkeypatch, tmp_path: Path):
-    module = _full_build()
-    solution_id = "eco17_estr17_esprep17_runap_iheh2022"
-    goals_path = tmp_path / "goals.json"
+SOLUTION_ID = "eco17_estr17_esprep17_runap_iheh2022"
+
+
+def _write_local_inputs(
+    tmp_path: Path, *, structured_targets, alignment_sha: str = "a" * 64
+) -> tuple[Path, Path]:
+    goals_dir = tmp_path / "goals"
+    release_cache = tmp_path / "release-cache"
+    goals_path = goals_dir / "cache" / f"{SOLUTION_ID}.goals.json"
+    goals_path.parent.mkdir(parents=True)
+    release_cache.mkdir()
     goals_path.write_text(
         json.dumps(
             {
-                "solutionId": solution_id,
+                "solutionId": SOLUTION_ID,
                 "targetContext": {
                     "targetFeatureSet": "species",
                     "finderTargetPercent": 17,
-                    "structuredTargets": {"sourceEvaluation": "final_summary_csv"},
+                    "structuredTargets": structured_targets,
                 },
             }
         ),
         encoding="utf-8",
     )
-    published = {
-        "metricsProvenance": {
-            "speciesTargetPolicy": {"availableExpected": 8298, "excluded": 2},
-            "inputAlignment": {"sha256": "a" * 64},
-        }
-    }
-    monkeypatch.setattr(
-        module,
-        "cached_download",
-        lambda *_args, **_kwargs: SimpleNamespace(path=goals_path),
-    )
-    monkeypatch.setattr(
-        module,
-        "resolve_species_target_policy",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            provenance={"availableExpected": 8300, "excluded": 0}
+    (release_cache / f"{SOLUTION_ID}.metrics.json").write_text(
+        json.dumps(
+            {"metricsProvenance": {"inputAlignment": {"sha256": alignment_sha}}}
         ),
+        encoding="utf-8",
     )
-    monkeypatch.setattr(
-        module, "_published_document", lambda *_args, **_kwargs: (published, "sha")
-    )
+    return goals_dir, release_cache
 
-    monkeypatch.delenv("METRICS_SPECIES_GOALS_SKIP_PUBLISHED_FINGERPRINT", raising=False)
-    with pytest.raises(ValueError, match="target provenance mismatch"):
+
+def _stub_policy(monkeypatch, module):
+    seen = {}
+
+    def fake(solution, **_kwargs):
+        seen["solution"] = solution
+        return SimpleNamespace(provenance={"availableExpected": 8300, "excluded": 0})
+
+    monkeypatch.setattr(module, "resolve_species_target_policy", fake)
+    return seen
+
+
+def test_target_policy_reads_local_goals_and_step1_alignment_without_network(
+    monkeypatch, tmp_path: Path
+):
+    module = _full_build()
+    goals_dir, release_cache = _write_local_inputs(
+        tmp_path, structured_targets={"sourceEvaluation": "final_summary_csv"}
+    )
+    seen = _stub_policy(monkeypatch, module)
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("target policy must not touch published releases")
+
+    monkeypatch.setattr(module, "cached_download", no_network)
+    monkeypatch.setattr(module, "_published_document", no_network)
+    solution, policy, alignment = module._target_policy(
+        SOLUTION_ID, goals_dir, release_cache, [], []
+    )
+    assert alignment == "a" * 64
+    assert policy.provenance == {"availableExpected": 8300, "excluded": 0}
+    assert solution["finderInputs"]["structuredTargets"] == {
+        "sourceEvaluation": "final_summary_csv"
+    }
+    assert seen["solution"] is solution
+
+
+def test_target_policy_errors_clearly_when_local_goals_missing(
+    monkeypatch, tmp_path: Path
+):
+    module = _full_build()
+    _stub_policy(monkeypatch, module)
+    (tmp_path / "release-cache").mkdir()
+    with pytest.raises(ValueError, match="local goals missing.*conservation_goals"):
         module._target_policy(
-            solution_id, tmp_path, [], [], national_only=False
+            SOLUTION_ID, tmp_path / "goals", tmp_path / "release-cache", [], []
         )
 
-    monkeypatch.setenv("METRICS_SPECIES_GOALS_SKIP_PUBLISHED_FINGERPRINT", "1")
-    module._target_policy(solution_id, tmp_path, [], [], national_only=False)
-    module._target_policy(solution_id, tmp_path, [], [], national_only=True)
 
-    other = {
-        "metricsProvenance": {
-            "speciesTargetPolicy": {"availableExpected": 8290, "excluded": 10},
-            "inputAlignment": {"sha256": "a" * 64},
-        }
-    }
-    monkeypatch.setattr(
-        module, "_published_document", lambda *_args, **_kwargs: (other, "sha")
+def test_target_policy_errors_when_goals_lack_structured_targets(
+    monkeypatch, tmp_path: Path
+):
+    module = _full_build()
+    goals_dir, release_cache = _write_local_inputs(tmp_path, structured_targets=None)
+    _stub_policy(monkeypatch, module)
+    with pytest.raises(ValueError, match="structured targets are missing"):
+        module._target_policy(SOLUTION_ID, goals_dir, release_cache, [], [])
+
+
+def test_target_policy_errors_when_step1_metrics_missing_or_unpinned(
+    monkeypatch, tmp_path: Path
+):
+    module = _full_build()
+    goals_dir, release_cache = _write_local_inputs(
+        tmp_path, structured_targets={"sourceEvaluation": "final_summary_csv"}
     )
-    with pytest.raises(ValueError, match="target provenance mismatch"):
-        module._target_policy(solution_id, tmp_path, [], [], national_only=False)
+    _stub_policy(monkeypatch, module)
+    (release_cache / f"{SOLUTION_ID}.metrics.json").write_text(
+        json.dumps({"metricsProvenance": {}}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="input alignment provenance is invalid"):
+        module._target_policy(SOLUTION_ID, goals_dir, release_cache, [], [])
+    (release_cache / f"{SOLUTION_ID}.metrics.json").unlink()
+    with pytest.raises(ValueError, match="step-1 metrics missing"):
+        module._target_policy(SOLUTION_ID, goals_dir, release_cache, [], [])
+
+
+def test_parse_args_requires_goals_dir(tmp_path: Path):
+    module = _full_build()
+    required = _required_paths(tmp_path)
+    assert module._parse_args(required).goals_dir == tmp_path / "goals-dir"
+    without = [a for i, a in enumerate(required) if required[max(i - 1, 0)] != "--goals-dir" and a != "--goals-dir"]
+    with pytest.raises(SystemExit):
+        module._parse_args(without)
 
 
 def test_national_only_active_levels_skip_aoi_partitions(monkeypatch):
@@ -208,3 +265,25 @@ def test_smsp_paths_accept_calculator_a_stems(tmp_path: Path, monkeypatch):
         "plants",
         "reptiles",
     ]
+
+
+def test_parity_release_defaults_to_source_release(monkeypatch) -> None:
+    monkeypatch.setenv("METRICS_SPECIES_GOALS_SOURCE_RELEASE_ID", "catalog-v3-7-0")
+    monkeypatch.delenv("METRICS_SPECIES_GOALS_PARITY_RELEASE_ID", raising=False)
+    module = _full_build()
+
+    assert module._solution_url({"solutionBasename": "A.tif"}).endswith(
+        "/releases/catalog-v3-7-0/solutions/land/A.tif"
+    )
+    assert "/releases/catalog-v3-7-0/regular/compact/" in module._published_metrics_url("a")
+
+
+def test_parity_release_can_differ_from_source_release(monkeypatch) -> None:
+    monkeypatch.setenv("METRICS_SPECIES_GOALS_SOURCE_RELEASE_ID", "catalog-v3-7-0")
+    monkeypatch.setenv("METRICS_SPECIES_GOALS_PARITY_RELEASE_ID", "catalog-v3-7-1")
+    module = _full_build()
+
+    assert "/releases/catalog-v3-7-0/solutions/land/" in module._solution_url(
+        {"solutionBasename": "A.tif"}
+    )
+    assert "/releases/catalog-v3-7-1/regular/compact/" in module._published_metrics_url("a")

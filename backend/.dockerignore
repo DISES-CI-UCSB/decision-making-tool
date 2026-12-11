@@ -14,7 +14,10 @@ node_modules/
 *.local
 docs/
 development-artifacts/
-layer-manifest/
+layer-manifest/**
+# Pinned species lists the custom-AOI species metrics count (app/counted_species.py).
+!layer-manifest/release-contract.json
+!layer-manifest/species-universe/**
 package.json
 package-lock.json
 

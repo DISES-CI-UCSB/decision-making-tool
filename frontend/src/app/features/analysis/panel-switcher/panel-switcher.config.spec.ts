@@ -13,6 +13,35 @@ import {
 } from './panel-switcher.config';
 
 describe('panel switcher metric configuration', () => {
+  it('registers the Indigenous / Community Council overlap breakdown metrics (UCS-239)', () => {
+    expect(CUSTOM_AOI_METRIC_DEFINITIONS['community_council_territory_pct']).toEqual({
+      metricId: 'community_council_territory_pct',
+      unit: '%',
+      labelKey: 'metrics.tier1.community_council_territory_pct',
+      formatHint: 'percent',
+    });
+    expect(CUSTOM_AOI_METRIC_DEFINITIONS['indigenous_community_council_overlap_pct']).toEqual({
+      metricId: 'indigenous_community_council_overlap_pct',
+      unit: '%',
+      labelKey: 'metrics.tier1.indigenous_community_council_overlap_pct',
+      formatHint: 'percent',
+    });
+    expect(CUSTOM_AOI_METRIC_DEFINITIONS['indigenous_community_council_overlap_km2']).toEqual({
+      metricId: 'indigenous_community_council_overlap_km2',
+      unit: 'km²',
+      labelKey: 'metrics.tier1.indigenous_community_council_overlap_km2',
+      formatHint: 'number',
+    });
+  });
+
+  it('points the Compare Scenarios indigenous-overlap row at the combined metric (UCS-239)', () => {
+    const comparisonRow = COMPARISON_METRIC_BLUEPRINTS.find(
+      (blueprint) => blueprint.id === 'comp-indigenous-overlap',
+    );
+    expect(comparisonRow?.metricId).toBe('indigenous_community_council_overlap_pct');
+  });
+
+
   it('keeps metric blueprint IDs unique and in display order', () => {
     expectBlueprintIds(OVERVIEW_METRIC_BLUEPRINTS, [
       'metric-62-marine-mangrove-coverage',
@@ -22,6 +51,10 @@ describe('panel switcher metric configuration', () => {
       'metric-18-priority-area-total',
       'metric-59-indigenous-reservations',
       'metric-60-community-councils',
+      'metric-80-combined-territory-area',
+      'metric-66-indigenous-overlap-pct',
+      'metric-78-community-council-overlap-pct',
+      'metric-79-combined-territory-overlap-pct',
       'metric-05-carbon-storage-capacity',
       'metric-06-water-regulation-services',
       'metric-09-affected-agricultural-area',

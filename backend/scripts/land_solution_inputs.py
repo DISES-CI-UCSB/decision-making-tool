@@ -47,9 +47,11 @@ METRICS_PIPELINE = BACKEND_ROOT / "data" / "metrics" / "python" / "metrics_pipel
 if str(METRICS_PIPELINE) not in sys.path:
     sys.path.insert(0, str(METRICS_PIPELINE))
 
+from public_data_host import public_data_host  # noqa: E402
 from raster_metrics import RasterFingerprint  # noqa: E402
 
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Where hydrate reads these objects: $DMT_PUBLIC_DATA_HOST, else Vercel Blob (UCS-410).
+PUBLIC_BLOB_HOST = public_data_host()
 
 # Names the grid in the pathname so a 9377 object can never be mistaken for, or
 # collide with, the EPSG:4326 object of the same filename one directory up.

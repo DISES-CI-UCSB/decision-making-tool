@@ -15,11 +15,10 @@ from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
+from public_data_host import public_data_url
 from solution_domain import is_batch_solution, solution_domain
 
-DEFAULT_MANIFEST_URL = (
-    "https://aagibolq28slyfof.public.blob.vercel-storage.com/releases/catalog-v3-2-0/manifest.json"
-)
+DEFAULT_MANIFEST_URL = public_data_url("releases/catalog-v3-7-1/manifest.json")
 
 
 class ManifestError(RuntimeError):

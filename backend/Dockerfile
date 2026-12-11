@@ -7,11 +7,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DMT_RELEASE_SPECS_DIR=/data/metrics/release-specs \
     DMT_ARTIFACT_DIR=/backend/runtime-artifacts \
     DMT_CORS_ORIGINS=https://test-priorizandolanaturaleza.parquesnacionales.gov.co \
-    MANIFEST_BLOB_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/manifest-stage-b/manifest.json \
-    DMT_MANIFEST_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/manifest-stage-b/manifest.json \
+    MANIFEST_BLOB_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/releases/catalog-v3-8-0-test-site-stage-b/manifest.json \
+    DMT_MANIFEST_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/releases/catalog-v3-8-0-test-site-stage-b/manifest.json \
     DMT_SPECIES_BITSET_INDEX_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/runtime-artifacts/species-bitsets-gcs/index.json \
     DMT_DOWNLOAD_CATALOG_PATH=/backend/runtime-artifacts/download-catalog.json \
-    DMT_CATALOG_RELEASE_INDEX_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1-test-site-stage-b/catalog-release-index.json
+    DMT_CATALOG_RELEASE_INDEX_URL=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json \
+    DMT_PUBLIC_DATA_HOST=https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public
 
 # On start, build missing runtime artifacts and the Signable File Registry in the background.
 # Status is in GET /ready under "bootstrap". docker-compose.yml turns this off for the VM.
@@ -35,6 +36,12 @@ RUN chmod +x /backend/docker/entrypoint.sh \
     && useradd --system --uid 10001 --home /backend appuser \
     && mkdir -p /backend/runtime-artifacts /backend/runtime-cache \
     && chown -R appuser:appuser /backend /metrics_pipeline /data
+
+# GET /version reports these. Last, so a new commit does not invalidate the layers above.
+# cloudbuild.yaml passes $COMMIT_SHA; on the VM, GIT_SHA=$(git rev-parse HEAD) docker compose build.
+ARG GIT_SHA=unknown
+ENV DMT_GIT_SHA=${GIT_SHA}
+RUN date -u +%Y-%m-%dT%H:%M:%SZ > /backend/.build-time
 
 EXPOSE 8000
 

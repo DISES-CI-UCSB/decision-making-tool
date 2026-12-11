@@ -7,7 +7,6 @@ import shutil
 import sys
 import threading
 import urllib.parse
-import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +45,8 @@ from rasterio.transform import Affine
 from rasterio.warp import Resampling, reproject
 
 from raster_metrics import RasterFingerprint, SolutionRaster, read_solution_raster
+
+from .private_bucket_fetch import open_url
 
 
 class SolutionRegistryError(ValueError):
@@ -168,12 +169,13 @@ class RuntimeSolutionRegistry:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         raster_tmp = raster_path.with_name(f".{raster_path.name}.part")
         metadata_tmp = metadata_path.with_name(f".{metadata_path.name}.tmp")
-        request = urllib.request.Request(
-            entry.source_url,
-            headers={"User-Agent": "dmt-solution-registry/1"},
-        )
         try:
-            with urllib.request.urlopen(request, timeout=180) as response:
+            # Regional SIRAP rasters live in the Private Layer Bucket: read through a signed URL.
+            with open_url(
+                entry.source_url,
+                timeout=180,
+                headers={"User-Agent": "dmt-solution-registry/1"},
+            ) as response:
                 with raster_tmp.open("wb") as output:
                     shutil.copyfileobj(response, output)
             checksum = _sha256(raster_tmp)

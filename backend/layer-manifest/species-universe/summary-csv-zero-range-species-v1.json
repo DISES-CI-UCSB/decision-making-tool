@@ -1,0 +1,33 @@
+{
+ "format": "summary-csv-zero-range-species-v1",
+ "generatedAt": "2026-12-08T21:07:16Z",
+ "rule": "Species of the pinned species universe whose every species row in the universe's source summary CSVs has total_amount exactly 0 (no modelled range in Colombia). No species total shown in the UI counts them.",
+ "universeSha256": "fda9ea3aa998c8d6c2db2135457536145093c12393312a71c5f221aa64083449",
+ "speciesCount": 6,
+ "species": [
+  {
+   "scientificName": "Hemiphractus fasciatus",
+   "class": "Amphibia"
+  },
+  {
+   "scientificName": "Megaceryle alcyon",
+   "class": "Aves"
+  },
+  {
+   "scientificName": "Nymphargus siren",
+   "class": "Amphibia"
+  },
+  {
+   "scientificName": "Pristimantis malkini",
+   "class": "Amphibia"
+  },
+  {
+   "scientificName": "Pristimantis martiae",
+   "class": "Amphibia"
+  },
+  {
+   "scientificName": "Pteronotus davyi",
+   "class": "Mammalia"
+  }
+ ]
+}

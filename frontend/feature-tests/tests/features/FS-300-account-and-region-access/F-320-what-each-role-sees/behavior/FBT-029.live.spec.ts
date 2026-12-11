@@ -5,7 +5,8 @@ import { approvedExternalDisruptionEvidence } from '../../../../support/network/
 import { narrateCatalogTest } from '../../../../support/reporting/test-narration.ts';
 
 /**
- * The four regional (SIRAP) layers in the 3.7.1 layer manifest, by Spanish and English label.
+ * The four regional (SIRAP) layers in the published layer manifest (manifest/manifest.json, unchanged by
+ * catalog 3.8.0), by Spanish and English label.
  * Orinoquía: Sabanas de la Orinoquía, Congriales. Eje Cafetero: Humedales del Eje Cafetero, ECC.
  */
 const regionalLayerLabels = [

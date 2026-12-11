@@ -29,7 +29,10 @@ describe('SST-003', () => {
       apiUrl: 'https://api.decision-making-support-tool.xyz',
       privateBucket: 'pnn-priorizando-la-naturaleza',
       publicBlobHost: PUBLIC_BLOB_HOST,
-      catalogReleaseIndexUrl: RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
+      // Stays on catalog 3.7.1 while the live Vercel site (built from main) loads 3.7.1, even though this
+      // checkout's app already loads 3.8.0. Switch it when main moves to 3.8.0.
+      catalogReleaseIndexUrl:
+        'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1/catalog-release-index.json',
       firebaseWebConfig: { projectId: 'dises-decision-making-tool' },
       firebaseAdminKeyFile: path.join(
         repositoryRoot,
@@ -48,13 +51,18 @@ describe('SST-003', () => {
       apiUrl: 'https://test-priorizandolanaturaleza-api.parquesnacionales.gov.co',
       publicBlobHost: 'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public',
       catalogReleaseIndexUrl:
-        'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.7.1-test-site-stage-b/catalog-release-index.json',
+        'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json',
       firebaseWebConfig: { projectId: 'dises-decision-making-tool' },
       expectedFirebaseProjectId: null,
     });
 
     const local = resolve({ DMT_TEST_TARGET: 'local' });
-    expect(local).toMatchObject({ siteUrl: 'http://127.0.0.1:4177', usesLocalSite: true });
+    // The local page server serves this checkout's app, so its index is the one the app loads.
+    expect(local).toMatchObject({
+      siteUrl: 'http://127.0.0.1:4177',
+      usesLocalSite: true,
+      catalogReleaseIndexUrl: RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
+    });
 
     // Every DMT_TEST_* variable wins over the chosen profile; untouched values stay the profile's.
     const overridden = resolve({

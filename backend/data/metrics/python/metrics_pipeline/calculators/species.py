@@ -45,13 +45,17 @@ final metric values.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
 import numpy as np
 from species_data import SpeciesPoolSizes, SpeciesRecord
-from species_target_policy import REFERENCE_THRESHOLDS, SpeciesTargetPolicy
+from species_target_policy import (
+    REFERENCE_THRESHOLDS,
+    SpeciesTargetPolicy,
+    coverage_target_met,
+)
 from species_taxonomy import BUCKET_LABELS as _GROUP_LABELS, CLASS_BUCKETS
 
 IUCN_STATUS_ORDER: tuple[str, ...] = ("CR", "EN", "VU", "NT", "LC", "DD", "other", "unknown")
@@ -113,6 +117,11 @@ class SpeciesScopeCounts:
     )
     # All-non-fish present (numerator of #28).
     all_present: int = 0
+    # Species that count (pass the accumulator's coverage_species_filter) and
+    # have a modelled range (> 0) in the scope. Recorded for the national scope
+    # only, where it is #28's denominator: the solution's summary-CSV species
+    # total, never the catalog species pool (UCS-410).
+    counted_species_with_range: int = 0
 
 
 @dataclass
@@ -148,6 +157,29 @@ class SpeciesAccumulator:
     target_pct: float | None              # 17.0 or 30.0 — None means "skip secured"
     pool_sizes: SpeciesPoolSizes
     target_policy: SpeciesTargetPolicy | None = None
+    # The solution's summary CSV decides which species count (UCS-205,
+    # UCS-410): a species must satisfy the filter to enter coverage_by_bucket /
+    # reference_coverage_by_threshold, the present counts (#21-#27, #3, #28's
+    # numerator) and #28's denominator. It omits species the summary CSV does
+    # not list and species whose row shows a met-target-yet-0-km2-coverage
+    # contradiction. None means unfiltered (legacy tests; #28 then divides by
+    # the catalog pool); the national, microbatch and SIRAP paths in main.py
+    # always resolve a real filter and raise rather than passing None.
+    coverage_species_filter: Callable[[str], bool] | None = None
+    # Absolute area slack, in the units of the areas passed in, for every
+    # "coverage >= target" comparison. 0 (main.py) keeps the exact ratio test.
+    # Step 3 reconciliation replays Calculator A sidecar km² that are rounded
+    # to 6 decimals, which can put a species Mesa counts as exactly on target
+    # (e.g. 68 of 400 cells = 17%) a hair under it; it passes the sidecars'
+    # documented 1e-6 km² rounding envelope here (UCS-410).
+    target_area_tolerance: float = 0.0
+    # #28's denominator when this accumulator's "national" scope is not the
+    # country. A SIRAP packet's primary scope is the SIRAP region and only
+    # the region's species are recorded, so counted_species_with_range would
+    # be the regional species count, not Colombia's. The SIRAP path sets this
+    # to the solution's summary-CSV species with a modelled national range in
+    # the pinned national lookup. None derives it from the national scope.
+    national_species_total_override: int | None = None
     species_expected: int = 0
     species_processed: int = 0
     species_aligned: int = 0
@@ -191,14 +223,31 @@ class SpeciesAccumulator:
             selected_area_m2=selected_range_area_m2,
             total_area_m2=total_range_area_m2,
             target_pct=target_pct,
+            area_tolerance=self.target_area_tolerance,
         )
-        if sp.bucket is not None and target_is_applicable:
+        counts_toward_coverage = self._counts_toward_coverage(sp)
+        # A species with no modelled range (0 km2) is left out of every species
+        # total the UI shows, like the summary CSV rows with total range 0
+        # (UCS-410): it cannot be present or meet a target, and counting it as
+        # "not met" put the 6 zero-range universe species into ecosystem-only
+        # solutions' #2 reference totals (8,129 instead of 8,123).
+        has_range = total_range_area_m2 > 0
+        if counts_toward_coverage and has_range:
+            self.national.counted_species_with_range += 1
+        if (
+            sp.bucket is not None
+            and target_is_applicable
+            and counts_toward_coverage
+            and has_range
+        ):
             self.national.coverage_by_bucket[sp.bucket].record(
                 coverage_target_met,
                 sp.iucn_status,
             )
         if (
             sp.bucket is not None
+            and counts_toward_coverage
+            and has_range
             and self.target_policy is not None
             and self.target_policy.kind == "dual_reference"
         ):
@@ -210,22 +259,23 @@ class SpeciesAccumulator:
                         selected_area_m2=selected_range_area_m2,
                         total_area_m2=total_range_area_m2,
                         target_pct=threshold,
+                        area_tolerance=self.target_area_tolerance,
                     ),
                     sp.iucn_status,
                 )
 
-        if selected_range_area_m2 <= 0:
+        if selected_range_area_m2 <= 0 or not counts_toward_coverage:
             return
         self.national.all_present += 1
         if sp.bucket is not None:
             self.national.by_bucket[sp.bucket] += 1
         if sp.threatened:
             self.national.threatened_present += 1
-            if (
-                target_is_applicable
-                and total_range_area_m2 > 0
-                and (selected_range_area_m2 / total_range_area_m2) * 100.0
-                >= target_pct
+            if target_is_applicable and _species_coverage_target_met(
+                selected_area_m2=selected_range_area_m2,
+                total_area_m2=total_range_area_m2,
+                target_pct=target_pct,
+                area_tolerance=self.target_area_tolerance,
             ):
                 self.national.threatened_secured += 1
             if (
@@ -233,9 +283,13 @@ class SpeciesAccumulator:
                 and self.target_policy.kind == "dual_reference"
                 and total_range_area_m2 > 0
             ):
-                ratio_pct = (selected_range_area_m2 / total_range_area_m2) * 100.0
                 for threshold in REFERENCE_THRESHOLDS:
-                    if ratio_pct >= threshold:
+                    if _species_coverage_target_met(
+                        selected_area_m2=selected_range_area_m2,
+                        total_area_m2=total_range_area_m2,
+                        target_pct=threshold,
+                        area_tolerance=self.target_area_tolerance,
+                    ):
                         self.national.reference_threatened_secured[threshold] += 1
         if sp.endemic:
             self.national.endemic_present += 1
@@ -269,8 +323,9 @@ class SpeciesAccumulator:
         is_endemic = sp.endemic
         target = self._target_for(sp)
         bucket = sp.bucket
+        counts_toward_coverage = self._counts_toward_coverage(sp)
 
-        if bucket is not None and target is not None:
+        if bucket is not None and target is not None and counts_toward_coverage:
             range_indices = np.flatnonzero(total_per_boundary > 0)
             for bidx in range_indices.tolist():
                 denom = float(total_per_boundary[bidx])
@@ -280,11 +335,13 @@ class SpeciesAccumulator:
                         selected_area_m2=selected,
                         total_area_m2=denom,
                         target_pct=target,
+                        area_tolerance=self.target_area_tolerance,
                     ),
                     sp.iucn_status,
                 )
         if (
             bucket is not None
+            and counts_toward_coverage
             and self.target_policy is not None
             and self.target_policy.kind == "dual_reference"
         ):
@@ -300,10 +357,13 @@ class SpeciesAccumulator:
                             selected_area_m2=selected,
                             total_area_m2=denom,
                             target_pct=threshold,
+                            area_tolerance=self.target_area_tolerance,
                         ),
                         sp.iucn_status,
                     )
 
+        if not counts_toward_coverage:
+            return
         present_indices = np.flatnonzero(sel_per_boundary > 0)
         if present_indices.size == 0:
             return
@@ -319,21 +379,52 @@ class SpeciesAccumulator:
                 denom = float(total_per_boundary[bidx])
                 if denom <= 0:
                     continue
-                ratio_pct = (float(sel_per_boundary[bidx]) / denom) * 100.0
-                if target is not None and ratio_pct >= target:
+                selected = float(sel_per_boundary[bidx])
+                if target is not None and _species_coverage_target_met(
+                    selected_area_m2=selected,
+                    total_area_m2=denom,
+                    target_pct=target,
+                    area_tolerance=self.target_area_tolerance,
+                ):
                     counts.threatened_secured += 1
                 if (
                     self.target_policy is not None
                     and self.target_policy.kind == "dual_reference"
                 ):
                     for threshold in REFERENCE_THRESHOLDS:
-                        if ratio_pct >= threshold:
+                        if _species_coverage_target_met(
+                            selected_area_m2=selected,
+                            total_area_m2=denom,
+                            target_pct=threshold,
+                            area_tolerance=self.target_area_tolerance,
+                        ):
                             counts.reference_threatened_secured[threshold] += 1
 
     def _target_for(self, species: SpeciesRecord) -> float | None:
         if self.target_policy is not None:
             return self.target_policy.target_for(species.scientific_name)
         return self.target_pct
+
+    def _counts_toward_coverage(self, species: SpeciesRecord) -> bool:
+        return (
+            self.coverage_species_filter is None
+            or self.coverage_species_filter(species.scientific_name)
+        )
+
+    def national_species_total(self) -> int | None:
+        """#28's denominator for every scope of this solution.
+
+        The number of species the solution's summary CSV counts (the coverage
+        filter admits) that have a modelled range, from the national scope.
+        Sub-national scopes divide by this same national total: #28 is the
+        share of the country's species. None when the accumulator has no
+        coverage filter (legacy/unfiltered), which keeps the catalog pool.
+        """
+        if self.coverage_species_filter is None:
+            return None
+        if self.national_species_total_override is not None:
+            return self.national_species_total_override
+        return self.national.counted_species_with_range
 
 
 # ---------------------------------------------------------------------------
@@ -355,18 +446,47 @@ class SpeciesScopeMetrics:
     threatened_present: int               # #26
     endemic_present: int                  # #27
     threatened_secured: int               # #3
-    pct_of_national: float                # #28: all_present / pool * 100
+    pct_of_national: float                # #28: all_present / pct_denominator * 100
     species_group_coverage: dict[str, object]  # #2 details payload
     species_group_reference_outcomes: list[dict[str, object]]
     threatened_secured_reference_outcomes: list[dict[str, object]]
+    # #28's denominator, and whether it is the solution's summary-CSV species
+    # total (True) or the legacy unfiltered catalog pool (False).
+    pct_denominator: int = 0
+    pct_denominator_from_summary_csv: bool = False
 
     @classmethod
     def from_counts(
         cls,
         counts: SpeciesScopeCounts,
         pool_sizes: SpeciesPoolSizes,
+        *,
+        national_species_total: int | None = None,
     ) -> SpeciesScopeMetrics:
-        denom = pool_sizes.total_non_fish
+        """Derive one scope's species metric values.
+
+        ``national_species_total`` is ``SpeciesAccumulator.national_species_total()``:
+        the solution's summary-CSV species with a modelled range in the
+        country. #28 divides by it at every scope. The UI must never show #28
+        against the catalog species pool, so a filtered total of 0 fails
+        closed. None (no coverage filter) keeps the legacy pool denominator.
+        """
+        if national_species_total is None:
+            denom = pool_sizes.total_non_fish
+        else:
+            if national_species_total <= 0:
+                raise ValueError(
+                    "species_pct_of_national: the solution's summary-CSV species "
+                    "total is 0, so there is no national species total to divide "
+                    "by; refusing to fall back to the catalog species pool."
+                )
+            if counts.all_present > national_species_total:
+                raise ValueError(
+                    "species_pct_of_national: "
+                    f"{counts.all_present} counted species are present, more than "
+                    f"the solution's national species total of {national_species_total}."
+                )
+            denom = national_species_total
         pct = (counts.all_present / denom) * 100.0 if denom else 0.0
         return cls(
             mammals_present=counts.by_bucket["mammals"],
@@ -398,6 +518,8 @@ class SpeciesScopeMetrics:
                 }
                 for threshold in REFERENCE_THRESHOLDS
             ],
+            pct_denominator=denom,
+            pct_denominator_from_summary_csv=national_species_total is not None,
         )
 
 
@@ -425,11 +547,15 @@ def _species_coverage_target_met(
     selected_area_m2: float,
     total_area_m2: float,
     target_pct: float | None,
+    area_tolerance: float = 0.0,
 ) -> bool:
-    return (
-        target_pct is not None
-        and total_area_m2 > 0
-        and (selected_area_m2 / total_area_m2) * 100.0 >= target_pct
+    # Same predicate as the species-goals 17 %/30 % flags. With no tolerance
+    # this is the exact ratio test.
+    return coverage_target_met(
+        selected=selected_area_m2,
+        total=total_area_m2,
+        target_pct=target_pct,
+        tolerance=area_tolerance,
     )
 
 

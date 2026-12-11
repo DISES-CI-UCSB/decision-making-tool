@@ -1,4 +1,25 @@
-"""Build regional SIRAP custom-AOI runtime artifacts for the VM backend."""
+"""Build regional SIRAP custom-AOI runtime artifacts for the VM backend.
+
+Which SIRAP release to package, unless --release-id names one:
+1. the regional batch ("sirap-..." id) of the catalog release index the web app loads
+   (--catalog-release-index-url, else $DMT_CATALOG_RELEASE_INDEX_URL, else the frontend constants);
+2. else hydrationPackage.sirap.releaseId of the hydrate recipe manifest ($MANIFEST_BLOB_URL).
+So a new catalog release reaches regional custom AOIs without a code change.
+
+The release manifest is the manifestUrl the catalog release index gives that batch, else
+{public data host}/releases/<id>/manifest.json, where the public data host is $DMT_PUBLIC_DATA_HOST,
+else Vercel Blob (metrics_pipeline/public_data_host.py). Any Vercel Blob URL in it is moved onto
+the configured host, same path. On the GTIC image the index names the test-site manifest, whose
+solution rasters are in the Private Layer Bucket ($DMT_GCS_BUCKET); the source summaries sit next
+to them. Both are read through short-lived signed URLs (app.private_bucket_fetch), and the kit
+records the unsigned URLs, which the API signs again when it downloads a solution raster. Off
+Vercel Blob, a kit whose solution rasters cannot be read refuses to build, so the previous kit
+keeps serving.
+
+Packet manifests (regional input bindings) are read from the release's own packet-manifests/
+folder when it has one. A release that reuses earlier inputs has none; then the hydrate recipe's
+hydrationPackage.sirap.packetManifests entry is used, which on the GTIC image is a public-bucket copy.
+"""
 
 from __future__ import annotations
 
@@ -33,8 +54,10 @@ for _import_root in (BACKEND_ROOT, METRICS_PIPELINE):
         sys.path.insert(0, str(_import_root))
 
 from raster_align import exact_grid_matches, policy_for_layer  # noqa: E402
+from public_data_host import VERCEL_BLOB_HOST, public_data_host, rebase_vercel_urls  # noqa: E402
 from raster_metrics import RasterFingerprint  # noqa: E402
 from scripts.aligned_cache import read_fingerprint, sha256_file  # noqa: E402
+from app.private_bucket_fetch import private_object_name, private_object_readable  # noqa: E402
 from sparse.species_bitset import build_species_bitset  # noqa: E402
 from scripts.species_bitset_cache import ensure_species_bitset  # noqa: E402
 from scripts.build_runtime_artifact import (  # noqa: E402
@@ -45,14 +68,16 @@ from scripts.build_runtime_artifact import (  # noqa: E402
     copy_source,
     download_source,
     file_entry,
-    load_species_pool_sizes,
     metric_ids_for_layer,
+    package_counted_species,
     safe_filename,
     write_json,
 )
 
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
-DEFAULT_RELEASE_ID = "sirap-2026-09-02-v6"
+# Host of the release manifest, packet manifests and strategic rasters: $DMT_PUBLIC_DATA_HOST,
+# else Vercel Blob (UCS-410).
+PUBLIC_BLOB_HOST = public_data_host()
+SIRAP_BATCH_ID_PREFIX = "sirap-"
 DEFAULT_ARTIFACT_DIR = BACKEND_ROOT / "runtime-artifacts" / "sirap"
 SUPPORTED_SIRAP_IDS = {
     "eje-cafetero": 40,
@@ -127,8 +152,19 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--release-id",
-        default=DEFAULT_RELEASE_ID,
-        help="Immutable SIRAP release identifier.",
+        default=None,
+        help=(
+            "Immutable SIRAP release identifier. Defaults to the regional batch of the "
+            "catalog release index, else the hydrate recipe's hydrationPackage.sirap.releaseId."
+        ),
+    )
+    parser.add_argument(
+        "--catalog-release-index-url",
+        default=None,
+        help=(
+            "Catalog release index whose sirap-* batch names the release. Defaults to "
+            "$DMT_CATALOG_RELEASE_INDEX_URL, else the web app's runtime-manifest constants."
+        ),
     )
     parser.add_argument(
         "--artifact-dir",
@@ -160,37 +196,131 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _release_id_from_catalog() -> str | None:
-    try:
-        from blob_manifest import fetch_manifest
-        from scripts.hydration_package import load_hydration_package
+def runtime_manifest_url() -> str:
+    """The hydrate recipe manifest, the same one scripts.hydrate passes to the national build."""
+    from blob_manifest import DEFAULT_MANIFEST_URL
 
-        package = load_hydration_package(fetch_manifest().raw)
-    except Exception:
-        return None
-    if package is None:
-        return None
-    return package.sirap_release_id()
+    return (
+        os.environ.get("MANIFEST_BLOB_URL")
+        or os.environ.get("DMT_MANIFEST_URL")
+        or DEFAULT_MANIFEST_URL
+    ).strip()
+
+
+_HYDRATION_PACKAGES: dict[str, Any] = {}
+
+
+def runtime_hydration_package() -> Any | None:
+    """hydrationPackage of the hydrate recipe manifest, or None when it cannot be read."""
+    url = runtime_manifest_url()
+    if url not in _HYDRATION_PACKAGES:
+        try:
+            from blob_manifest import fetch_manifest
+            from scripts.hydration_package import load_hydration_package
+
+            _HYDRATION_PACKAGES[url] = load_hydration_package(fetch_manifest(url).raw)
+        except Exception as exc:  # noqa: BLE001 - a missing recipe only removes a fallback
+            print(f"Could not read the hydration package from {url}: {exc}")
+            _HYDRATION_PACKAGES[url] = None
+    return _HYDRATION_PACKAGES[url]
+
+
+def sirap_release_id_from_index(index: dict[str, Any], index_url: str) -> str | None:
+    """The id of the index's regional batch, or None when it lists none."""
+    ids = [
+        str(batch.get("id")).strip()
+        for batch in index.get("batches") or []
+        if isinstance(batch, dict) and str(batch.get("id") or "").startswith(SIRAP_BATCH_ID_PREFIX)
+    ]
+    unique = list(dict.fromkeys(ids))
+    if len(unique) > 1:
+        raise SystemExit(
+            f"Catalog release index {index_url} lists several SIRAP batches ({', '.join(unique)}); "
+            "pass --release-id."
+        )
+    return unique[0] if unique else None
+
+
+def resolve_release_id(args: argparse.Namespace) -> tuple[str, str]:
+    """Returns (release id, where it came from)."""
+    explicit = str(getattr(args, "release_id", None) or "").strip()
+    if explicit:
+        return explicit, "--release-id"
+    index_url = str(getattr(args, "catalog_release_index_url", None) or "").strip()
+    if not index_url:
+        from scripts.build_download_catalog import default_release_index_url
+
+        index_url = default_release_index_url()
+    index = fetch_json(index_url)
+    release_id = sirap_release_id_from_index(index, index_url)
+    if release_id:
+        _remember_indexed_manifest_url(index, release_id)
+        return release_id, f"catalog release index {index_url}"
+    package = runtime_hydration_package()
+    if package is not None:
+        try:
+            return package.sirap_release_id(), f"hydrationPackage of {runtime_manifest_url()}"
+        except ValueError:
+            pass
+    raise SystemExit(
+        f"No SIRAP release: {index_url} lists no sirap-* batch and the hydrate recipe names none. "
+        "Pass --release-id."
+    )
+
+
+def url_exists(url: str) -> bool:
+    if not url.startswith(("http://", "https://")):
+        return Path(url).is_file()
+    if private_object_name(url) is not None:
+        try:
+            return private_object_readable(url)
+        except OSError as exc:
+            raise SystemExit(str(exc)) from None
+    request = urllib.request.Request(
+        url, method="HEAD", headers={"User-Agent": "dmt-sirap-runtime-artifact/0.1"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return 200 <= response.status < 300
+    except urllib.error.HTTPError as exc:
+        if exc.code in (403, 404):
+            return False
+        raise SystemExit(f"Could not check {url!r}: HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"Could not check {url!r}: {exc}") from exc
+
+
+def resolve_packet_manifest_url(release_id: str, sirap_id: str) -> tuple[str, str]:
+    """Returns (packet manifest URL, where it came from). See the module docstring."""
+    own = default_packet_manifest_url(release_id, sirap_id)
+    if url_exists(own):
+        return own, f"release {release_id}"
+    package = runtime_hydration_package()
+    packaged = package.sirap_packet_manifest_url(sirap_id) if package is not None else None
+    if packaged:
+        return packaged, f"hydrationPackage of {runtime_manifest_url()} (release {release_id} has none)"
+    raise SystemExit(
+        f"No packet manifest for {sirap_id!r}: {own} does not exist and the hydrate recipe "
+        "names none. Pass --packet-manifest-url."
+    )
 
 
 def main() -> None:
     args = parse_args()
-    if args.release_id == DEFAULT_RELEASE_ID:
-        packaged_release = _release_id_from_catalog()
-        if packaged_release:
-            args.release_id = packaged_release
-    release_id = str(args.release_id).strip()
+    release_id, release_id_source = resolve_release_id(args)
     sirap_id = str(args.sirap_id).strip()
+    print(f"SIRAP release {release_id} (from {release_id_source})", flush=True)
     manifest_url = (
         str(args.manifest_url).strip()
         if args.manifest_url
         else release_manifest_url(release_id)
     )
-    packet_manifest_url = (
-        str(args.packet_manifest_url).strip()
-        if args.packet_manifest_url
-        else default_packet_manifest_url(release_id, sirap_id)
-    )
+    if args.packet_manifest_url:
+        packet_manifest_url = str(args.packet_manifest_url).strip()
+        packet_manifest_source = "--packet-manifest-url"
+    else:
+        packet_manifest_url, packet_manifest_source = resolve_packet_manifest_url(release_id, sirap_id)
+    print(f"Packet manifest {packet_manifest_url} (from {packet_manifest_source})", flush=True)
 
     release = fetch_release_manifest(manifest_url, release_id)
     regional_solutions = filter_solutions(release.solutions, sirap_id)
@@ -200,6 +330,7 @@ def main() -> None:
             f"Release {release_id!r} has {len(regional_solutions)} solutions for "
             f"{sirap_id!r}; expected {expected_count}."
         )
+    require_readable_solution_rasters(regional_solutions)
 
     packet_solutions = load_packet_solutions(packet_manifest_url, sirap_id)
     packet_by_id = {str(solution["id"]): solution for solution in packet_solutions}
@@ -212,6 +343,15 @@ def main() -> None:
         )
 
     artifact_dir = (args.artifact_dir / sirap_id).resolve()
+    previous_release_id = packaged_release_id(artifact_dir / "manifest.json")
+    if previous_release_id and previous_release_id != release_id and not args.force:
+        # Cached sources are named by solution, not release, so reusing them would label
+        # the previous release's summaries and coverage with the new release id.
+        print(
+            f"The existing kit is from {previous_release_id}; downloading every source again.",
+            flush=True,
+        )
+        args.force = True
     sources_dir = artifact_dir / "sources"
     sources_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -341,7 +481,20 @@ def main() -> None:
         kit_id=sirap_id,
         force=args.force,
     )
-    species_pool_sizes = resolve_species_pool_sizes(sample_packet["regionalInputPacket"])
+    # Regional matrices carry no IUCN status; #26 (threatened) joins it from this lookup.
+    species_metadata_lookup = (
+        build_species_metadata_lookup_bundle(
+            sample_packet["regionalInputPacket"],
+            sources_dir,
+            artifact_dir,
+            file_entries,
+            force=args.force,
+        )
+        if species_entries
+        else None
+    )
+    # SIRAP #28 divides by Colombia's counted species too, not the packet's nationalDenominator.
+    species_universe, species_pool_sizes = package_counted_species(artifact_dir, file_entries)
     species_matrices: list[dict[str, Any]] | dict[str, Any] = species_entries
     if not species_entries:
         species_matrices = build_species_matrix_stub(sample_packet["regionalInputPacket"])
@@ -369,7 +522,11 @@ def main() -> None:
         "source_manifest": {
             "url": release.url,
             "public_blob_host": release.public_blob_host,
+            # runtime_bootstrap rebuilds the kit when $DMT_PUBLIC_DATA_HOST changes.
+            "public_data_host": public_data_host(),
             "packet_manifest_url": packet_manifest_url,
+            "release_id_source": release_id_source,
+            "packet_manifest_source": packet_manifest_source,
             "sample_solution_id": sample_solution.get("id"),
             "sample_solution_name": sample_solution.get("name"),
             "purpose": (
@@ -407,7 +564,13 @@ def main() -> None:
         "ecosystem_inventory": ecosystem_inventory,
         "species_matrices": species_matrices,
         **({"species_bitset": species_bitset} if species_bitset is not None else {}),
-        **({"species_pool_sizes": species_pool_sizes} if species_pool_sizes is not None else {}),
+        **(
+            {"species_metadata_lookup": species_metadata_lookup}
+            if species_metadata_lookup is not None
+            else {}
+        ),
+        "species_universe": species_universe,
+        "species_pool_sizes": species_pool_sizes,
         "mec_national_denominator": mec_national_denominator,
         "sirap_coverage": sirap_coverage,
         "solution_rasters": solution_rasters,
@@ -423,23 +586,63 @@ def main() -> None:
         print("No regional species SMSP matrices were packaged.")
 
 
+def packaged_release_id(manifest_path: Path) -> str | None:
+    """release_id of an existing kit manifest, or None."""
+    try:
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    release_id = document.get("release_id") if isinstance(document, dict) else None
+    return release_id if isinstance(release_id, str) and release_id else None
+
+
+# release id -> manifestUrl of that batch in the catalog release index resolve_release_id read.
+_INDEXED_MANIFEST_URLS: dict[str, str] = {}
+
+
+def _remember_indexed_manifest_url(index: dict[str, Any], release_id: str) -> None:
+    for batch in index.get("batches") or []:
+        if not isinstance(batch, dict) or str(batch.get("id") or "").strip() != release_id:
+            continue
+        url = str(batch.get("manifestUrl") or "").strip()
+        if url:
+            _INDEXED_MANIFEST_URLS[release_id] = url
+        return
+
+
 def release_manifest_url(release_id: str) -> str:
-    return f"{PUBLIC_BLOB_HOST}/releases/{release_id}/manifest.json"
+    """The batch's manifestUrl in the catalog release index, else {public data host}/releases/<id>/manifest.json."""
+    return _INDEXED_MANIFEST_URLS.get(release_id) or f"{PUBLIC_BLOB_HOST}/releases/{release_id}/manifest.json"
 
 
 def default_packet_manifest_url(release_id: str, sirap_id: str) -> str:
     return f"{PUBLIC_BLOB_HOST}/releases/{release_id}/packet-manifests/{sirap_id}.json"
 
 
+def release_files_host(release: SirapReleaseManifest) -> str:
+    """Where the release's own files live: the host and bucket of its solution rasters.
+
+    The test-site manifest keeps publicBlobHost on the public bucket but its release files in the
+    Private Layer Bucket; a manifest whose rasters sit under publicBlobHost gives the same answer.
+    """
+    marker = f"/releases/{release.release_id}/"
+    for solution in release.solutions:
+        url = str(solution.get("displayUrl") or "") if isinstance(solution, dict) else ""
+        if marker in url:
+            return url.split(marker, 1)[0]
+    return release.public_blob_host.rstrip("/")
+
+
 def published_source_summary_url(release: SirapReleaseManifest, solution_id: str) -> str:
     return (
-        f"{release.public_blob_host.rstrip('/')}/releases/"
+        f"{release_files_host(release)}/releases/"
         f"{release.release_id}/source-summaries/{solution_id}.summary.csv"
     )
 
 
 def fetch_release_manifest(url: str, release_id: str) -> SirapReleaseManifest:
-    document = fetch_json(url)
+    # The GCS public bucket copy still names Vercel Blob URLs; see the module docstring.
+    document = rebase_vercel_urls(fetch_json(url))
     solutions = document.get("solutions")
     if not isinstance(solutions, list) or not solutions:
         raise SystemExit(f"SIRAP release manifest has no solutions: {url}")
@@ -459,7 +662,7 @@ def fetch_release_manifest(url: str, release_id: str) -> SirapReleaseManifest:
 
 
 def load_packet_solutions(url: str, sirap_id: str) -> list[dict[str, Any]]:
-    document = fetch_json(url)
+    document = rebase_vercel_urls(fetch_json(url))
     solutions = document.get("solutions")
     if not isinstance(solutions, list) or not solutions:
         raise SystemExit(f"Packet manifest has no solutions: {url}")
@@ -474,6 +677,28 @@ def load_packet_solutions(url: str, sirap_id: str) -> list[dict[str, Any]]:
             f"Packet manifest {url!r} has no regionalInputPacket entries for {sirap_id!r}."
         )
     return regional
+
+
+def require_readable_solution_rasters(solutions: list[dict[str, Any]]) -> None:
+    """Off Vercel Blob, refuse to build a kit whose solution rasters cannot be read.
+
+    The API downloads a regional solution raster from its recorded URL the first time a custom
+    AOI names that scenario, so a kit pointing at missing objects would fail those requests.
+    Failing here keeps the previous kit serving instead. Private Layer Bucket rasters are checked
+    through a signed read (url_exists). On Vercel Blob nothing is checked.
+    """
+    if public_data_host() == VERCEL_BLOB_HOST:
+        return
+    missing = [
+        str(solution.get("displayUrl") or solution.get("id"))
+        for solution in solutions
+        if not url_exists(str(solution.get("displayUrl") or ""))
+    ]
+    if missing:
+        raise SystemExit(
+            f"{len(missing)} of {len(solutions)} regional solution rasters cannot be read, "
+            f"e.g. {missing[0]}. Keeping the previous kit."
+        )
 
 
 def filter_solutions(solutions: list[dict[str, Any]], sirap_id: str) -> list[dict[str, Any]]:
@@ -537,7 +762,7 @@ def build_supplemental_raster_layers(
     for layer_id, filename, metric_id in STRATEGIC_LAYER_SPECS:
         if layer_id in packaged_layer_ids:
             continue
-        strategic_url = f"{PUBLIC_BLOB_HOST}/inputs/features/strategic/{filename}"
+        strategic_url = strategic_layer_url(filename)
         packaged, aligned_to_reference = package_aligned_layer(
             layer_id,
             strategic_url,
@@ -570,6 +795,11 @@ def build_supplemental_raster_layers(
         packaged_layer_ids.add(layer_id)
 
     return layer_entries, packaged_layer_ids
+
+
+def strategic_layer_url(filename: str) -> str:
+    """National strategic raster used when a packet binds no regional copy."""
+    return f"{PUBLIC_BLOB_HOST}/inputs/features/strategic/{filename}"
 
 
 def _layer_manifest_entry(
@@ -647,31 +877,6 @@ def package_aligned_layer(
         reference_fingerprint=reference_fingerprint,
     )
     return DownloadedSource(target, sha256_file(target), target.stat().st_size), True
-
-
-def resolve_species_pool_sizes(packet: dict[str, Any]) -> dict[str, Any] | None:
-    species = packet.get("species")
-    if isinstance(species, dict):
-        denominator = species.get("nationalDenominator")
-        if isinstance(denominator, dict):
-            total_non_fish = denominator.get("nonFishCount")
-            if isinstance(total_non_fish, (int, float)) and total_non_fish > 0:
-                pool_sizes: dict[str, Any] = {"total_non_fish": int(total_non_fish)}
-                by_bucket = denominator.get("byBucket")
-                if isinstance(by_bucket, dict) and by_bucket:
-                    pool_sizes["by_bucket"] = {
-                        str(key): int(value)
-                        for key, value in by_bucket.items()
-                        if isinstance(value, (int, float))
-                    }
-                threatened_total = denominator.get("threatenedTotal")
-                if isinstance(threatened_total, (int, float)) and threatened_total > 0:
-                    pool_sizes["threatened_total"] = int(threatened_total)
-                return pool_sizes
-    try:
-        return load_species_pool_sizes()
-    except (OSError, ValueError, KeyError):
-        return None
 
 
 def align_raster_to_reference_grid(
@@ -1036,6 +1241,47 @@ def build_species_matrix_bundle(
             }
         )
     return entries
+
+
+def build_species_metadata_lookup_bundle(
+    packet: dict[str, Any],
+    sources_dir: Path,
+    artifact_dir: Path,
+    file_entries: list[dict[str, Any]],
+    *,
+    force: bool,
+) -> dict[str, Any]:
+    """Package the packet's national species lookup, the IUCN source of SIRAP threatened counts.
+
+    Regional SMSP matrices list species names and classes only (packet universePolicy
+    regional-matrices-national-metadata). The published SIRAP metrics join IUCN status from
+    species.metadataLookup; the runtime does the same, so the kit carries that file.
+    """
+    species = packet.get("species")
+    binding = species.get("metadataLookup") if isinstance(species, dict) else None
+    source_url = str(binding.get("url") or "").strip() if isinstance(binding, dict) else ""
+    expected_sha256 = str(binding.get("sha256") or "").strip() if isinstance(binding, dict) else ""
+    if not source_url or not expected_sha256:
+        raise SystemExit(
+            "Regional packet species.metadataLookup needs url and sha256: without IUCN "
+            "status the kit cannot count threatened species."
+        )
+    source = download_source(
+        source_url,
+        sources_dir / "species-metadata" / "species-lookup.csv",
+        force=force,
+    )
+    if source.sha256 != expected_sha256:
+        raise SystemExit("Species metadata lookup checksum does not match its packet binding.")
+    file_entries.append(file_entry(source.path, artifact_dir, source.sha256, source.bytes))
+    return {
+        "path": str(source.path.relative_to(artifact_dir)),
+        "source_url": source_url,
+        "schema": str(binding.get("schema") or ""),
+        "join_policy": str(species.get("joinPolicy") or ""),
+        "checksum": {"algorithm": "sha256", "value": source.sha256},
+        "size_bytes": source.bytes,
+    }
 
 
 def build_species_bitset_bundle(

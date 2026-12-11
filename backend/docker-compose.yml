@@ -9,6 +9,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # GET /version reports it. Build with: GIT_SHA=$(git rev-parse HEAD) docker compose build
+        GIT_SHA: ${GIT_SHA:-unknown}
     environment:
       DMT_ARTIFACT_DIR: ${DMT_ARTIFACT_DIR:-/backend/runtime-artifacts}
       DMT_ARTIFACT_MANIFEST: ${DMT_ARTIFACT_MANIFEST:-/backend/runtime-artifacts/manifest.json}
@@ -27,6 +30,8 @@ services:
       DMT_RATE_LIMIT_PER_MINUTE: ${DMT_RATE_LIMIT_PER_MINUTE:-30}
       MANIFEST_BLOB_URL: ${MANIFEST_BLOB_URL:-https://aagibolq28slyfof.public.blob.vercel-storage.com/manifest/manifest.json}
       DMT_MANIFEST_URL: ${DMT_MANIFEST_URL:-https://aagibolq28slyfof.public.blob.vercel-storage.com/manifest/manifest.json}
+      # The image sets the GCS public bucket for GKE; the VM keeps reading Vercel Blob.
+      DMT_PUBLIC_DATA_HOST: ${DMT_PUBLIC_DATA_HOST:-https://aagibolq28slyfof.public.blob.vercel-storage.com}
       # The VM hydrates by hand (runbook steps 7-8), so first-boot hydrate stays off here.
       DMT_AUTO_HYDRATE: ${DMT_AUTO_HYDRATE:-false}
     ports:

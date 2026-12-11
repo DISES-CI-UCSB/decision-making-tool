@@ -38,7 +38,7 @@ from typing import Any, Literal
 import numpy as np
 from mesa_coverage import mesa_coverage_row
 from species_data import SpeciesRecord
-from species_target_policy import SpeciesTargetPolicy
+from species_target_policy import SpeciesTargetPolicy, coverage_target_met
 
 CATALOG_FORMAT = "species-goals-catalog-v1"
 COMPACT_FORMAT = "species-goals-compact-v1"
@@ -77,6 +77,63 @@ def _default_terrestrial_template_path() -> Path:
 
 
 DEFAULT_TERRESTRIAL_TEMPLATE_PATH = _default_terrestrial_template_path()
+# Calculator A's SMSP inputs: exactly one ``<stem>.smtx.gz`` per taxonomic
+# group. ``species/`` holds stub amphibians and split plant matrices, so only
+# the dedicated calculator-a directory is a valid production input.
+EXPECTED_SMSP_STEMS = frozenset(
+    {"amphibians", "birds", "mammals", "plants", "reptiles"}
+)
+SMSP_DIR_ENV = "METRICS_SPECIES_GOALS_SMSP_DIR"
+
+
+def _default_smsp_dir() -> Path:
+    """Repo-local calculator-a SMSP directory (same ``parents[4]`` convention
+    as ``_default_terrestrial_template_path``)."""
+    try:
+        backend_root = Path(__file__).resolve().parents[4]
+    except IndexError:
+        return Path("/nonexistent/mesa-v3/species-goals-calculator-a")
+    return backend_root / "data/metrics/cache/mesa-v3/species-goals-calculator-a"
+
+
+def default_smsp_dir() -> Path:
+    """SMSP matrix directory, overridable via ``METRICS_SPECIES_GOALS_SMSP_DIR``."""
+    return Path(os.environ.get(SMSP_DIR_ENV, str(_default_smsp_dir())))
+
+
+def species_goals_smsp_matrix_paths(directory: Path | None = None) -> list[Path]:
+    """Return the five calculator-a SMSP matrices or raise naming what is wrong.
+
+    Fail-closed contract shared by ``run_species_goals_full_build.py`` and the
+    ``main.py`` sparse species-calculator preflight: the directory must exist
+    and contain exactly ``EXPECTED_SMSP_STEMS`` as readable ``.smtx.gz`` files.
+    """
+    directory = default_smsp_dir() if directory is None else Path(directory)
+    if not directory.is_dir():
+        raise ValueError(
+            f"SMSP cache {directory} does not exist; expected "
+            f"{sorted(EXPECTED_SMSP_STEMS)} as <stem>.smtx.gz. Set "
+            f"{SMSP_DIR_ENV} or populate "
+            "data/metrics/cache/mesa-v3/species-goals-calculator-a."
+        )
+    paths = sorted(directory.glob("*.smtx.gz"))
+    stems = {path.name.removesuffix(".smtx.gz") for path in paths}
+    if stems != EXPECTED_SMSP_STEMS:
+        missing_stems = sorted(EXPECTED_SMSP_STEMS - stems)
+        unexpected_stems = sorted(stems - EXPECTED_SMSP_STEMS)
+        raise ValueError(
+            f"SMSP cache {directory} must contain exactly "
+            f"{sorted(EXPECTED_SMSP_STEMS)}, got {sorted(stems)} "
+            f"(missing={missing_stems}, unexpected={unexpected_stems}). Use "
+            "data/metrics/cache/mesa-v3/species-goals-calculator-a, not "
+            "species/ (stub amphibians and split plant matrices)."
+        )
+    missing = [path for path in paths if not path.is_file()]
+    if missing:
+        raise ValueError(f"SMSP matrix is not a readable file: {missing}")
+    return paths
+
+
 CATALOG_DIRECTORY = Path("species-goals/catalog/v1")
 COMPACT_DIRECTORY = Path("species-goals/compact/v1")
 CATALOG_ROW_LAYOUT = (
@@ -860,12 +917,22 @@ class SpeciesGoalsPipeline:
         if target is not None:
             flags |= FLAG_TARGET_CONFIGURED
         if total > 0:
-            # Use the same predicate as validate_compact. selected/total*100
-            # can cross 17/30 after 6-decimal km² rounding while
-            # selected >= total * threshold/100 disagrees by more than 1e-6.
-            if selected >= total * 0.17:
+            # A row exactly on 17 %/30 % (e.g. 44.37 of 261.0 km², 17/100
+            # cells) is met. ``261.0 * 0.17`` is 44.370000000000005, so allow
+            # the 6-decimal km² rounding step, as validate_compact does.
+            if coverage_target_met(
+                selected=selected,
+                total=total,
+                target_pct=17.0,
+                tolerance=_KM2_ROUNDING_ABS,
+            ):
                 flags |= FLAG_MET_17
-            if selected >= total * 0.30:
+            if coverage_target_met(
+                selected=selected,
+                total=total,
+                target_pct=30.0,
+                tolerance=_KM2_ROUNDING_ABS,
+            ):
                 flags |= FLAG_MET_30
             if target is not None and mesa.met:
                 flags |= FLAG_CONFIGURED_TARGET_MET
@@ -1203,6 +1270,52 @@ def validate_compact(
     body = {key: value for key, value in document.items() if key != "completion"}
     if completion.get("payloadSha256") != canonical_sha256(body):
         raise SpeciesGoalsContractError("completion payloadSha256 does not match")
+    return document
+
+
+def load_compact_partition(
+    path: Path,
+    *,
+    catalog: dict[str, Any] | None = None,
+    expected_solution_id: str | None = None,
+    expected_geography_level: str | None = None,
+) -> dict[str, Any]:
+    """Read one compact sidecar and validate it fail-closed.
+
+    Reader counterpart to ``write_partition``/``write_partition_streaming``:
+    every consumer that needs compact rows should go through this instead of
+    parsing the JSON ad hoc, so the full ``validate_compact`` contract
+    (layout, flags, completion hash, catalog binding) always applies.
+    """
+
+    if not path.is_file():
+        raise SpeciesGoalsContractError(f"species goals compact sidecar is missing: {path}")
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SpeciesGoalsContractError(
+            f"species goals compact sidecar is unreadable: {path} ({exc})"
+        ) from exc
+    try:
+        validate_compact(document, catalog=catalog)
+    except SpeciesGoalsContractError as exc:
+        raise type(exc)(f"{path}: {exc}") from exc
+    if (
+        expected_solution_id is not None
+        and document.get("solutionId") != expected_solution_id
+    ):
+        raise ProvenanceMismatchError(
+            f"{path}: compact solutionId {document.get('solutionId')!r} "
+            f"does not match {expected_solution_id!r}"
+        )
+    if (
+        expected_geography_level is not None
+        and document.get("geographyLevel") != expected_geography_level
+    ):
+        raise ProvenanceMismatchError(
+            f"{path}: compact geographyLevel {document.get('geographyLevel')!r} "
+            f"does not match {expected_geography_level!r}"
+        )
     return document
 
 
