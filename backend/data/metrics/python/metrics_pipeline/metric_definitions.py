@@ -38,9 +38,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from public_data_host import public_data_host
 from solution_domain import SolutionDomain
 
-_PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Off-manifest fallback sources; DMT_PUBLIC_DATA_HOST moves them off Vercel Blob (UCS-410).
+_PUBLIC_BLOB_HOST = public_data_host()
 
 MetricFormatHint = Literal["number", "percent", "currency", "ratio", "index"]
 MetricKind = Literal[

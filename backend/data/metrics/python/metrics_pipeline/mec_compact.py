@@ -54,6 +54,7 @@ from boundaries.boundary_mask import BoundaryMaskCache
 from cli_utils import find_repo_root, resolve_output_dir
 from local_io import DEFAULT_CACHE_DIR, DownloadError, cached_download
 from path_contracts import safe_solution_id
+from public_data_host import public_data_host
 from raster_metrics import (
     RasterError,
     RasterFingerprint,
@@ -92,7 +93,7 @@ DEFAULT_BLOB_DIRECTORY = "metrics/mec-cache"
 SOURCE_MODE_COMPOSITE = "composite"
 SOURCE_MODE_IAVH = "iavh"
 SOURCE_MODES = (SOURCE_MODE_COMPOSITE, SOURCE_MODE_IAVH)
-_PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+_PUBLIC_BLOB_HOST = public_data_host()
 DEFAULT_CLASSIFICATION_SUMMARY = (
     f"{_PUBLIC_BLOB_HOST}/inputs/features/ecosystems/"
     "ecosystem-classification-summary.json"

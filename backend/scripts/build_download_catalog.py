@@ -34,20 +34,27 @@ from pathlib import Path
 from typing import Any
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-if str(BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(BACKEND_ROOT))
+METRICS_PIPELINE = Path(
+    os.getenv(
+        "DMT_METRICS_PIPELINE_PATH",
+        str(BACKEND_ROOT / "data" / "metrics" / "python" / "metrics_pipeline"),
+    )
+)
+for _import_root in (BACKEND_ROOT, METRICS_PIPELINE):
+    if str(_import_root) not in sys.path:
+        sys.path.insert(0, str(_import_root))
 
 from app.downloads.access import CONFLICTING_SIRAP  # noqa: E402
 from app.downloads.catalog import index_catalog_document  # noqa: E402
 from app.downloads.object_names import object_name_from_reference  # noqa: E402
+from public_data_host import public_data_url  # noqa: E402
 
 RUNTIME_MANIFEST_CONSTANTS = BACKEND_ROOT / "layer-manifest" / "shared" / "runtime-manifest.constants.mjs"
 # Overrides the release index. The Docker image sets it to the release index its web app loads.
 RELEASE_INDEX_URL_ENV = "DMT_CATALOG_RELEASE_INDEX_URL"
-# Used when neither the env var nor the frontend constants file is present.
-FALLBACK_RELEASE_INDEX_URL = (
-    "https://aagibolq28slyfof.public.blob.vercel-storage.com/catalog-releases/3.8.0/catalog-release-index.json"
-)
+# Used when neither the env var nor the frontend constants file is present (the Docker image has no
+# constants file). On $DMT_PUBLIC_DATA_HOST, else Vercel Blob.
+FALLBACK_RELEASE_INDEX_URL = public_data_url("catalog-releases/3.8.0/catalog-release-index.json")
 CATALOG_FILE_NAME = "download-catalog.json"
 CATALOG_FORMAT = "download-catalog-object-map-v1"
 # Shared Colombia-wide assets that regional solutions load. The service keeps them national.

@@ -6,8 +6,15 @@ Which SIRAP release to package, unless --release-id names one:
 2. else hydrationPackage.sirap.releaseId of the hydrate recipe manifest ($MANIFEST_BLOB_URL).
 So a new catalog release reaches regional custom AOIs without a code change.
 
-Regional release files (solution rasters, source summaries, coverage) are private on the GCS
-buckets and public only on Vercel Blob, so the release manifest is read from Vercel Blob.
+The release manifest is the manifestUrl the catalog release index gives that batch, else
+{public data host}/releases/<id>/manifest.json, where the public data host is $DMT_PUBLIC_DATA_HOST,
+else Vercel Blob (metrics_pipeline/public_data_host.py). Any Vercel Blob URL in it is moved onto
+the configured host, same path. On the GTIC image the index names the test-site manifest, whose
+solution rasters are in the Private Layer Bucket ($DMT_GCS_BUCKET); the source summaries sit next
+to them. Both are read through short-lived signed URLs (app.private_bucket_fetch), and the kit
+records the unsigned URLs, which the API signs again when it downloads a solution raster. Off
+Vercel Blob, a kit whose solution rasters cannot be read refuses to build, so the previous kit
+keeps serving.
 
 Packet manifests (regional input bindings) are read from the release's own packet-manifests/
 folder when it has one. A release that reuses earlier inputs has none; then the hydrate recipe's
@@ -47,8 +54,10 @@ for _import_root in (BACKEND_ROOT, METRICS_PIPELINE):
         sys.path.insert(0, str(_import_root))
 
 from raster_align import exact_grid_matches, policy_for_layer  # noqa: E402
+from public_data_host import VERCEL_BLOB_HOST, public_data_host, rebase_vercel_urls  # noqa: E402
 from raster_metrics import RasterFingerprint  # noqa: E402
 from scripts.aligned_cache import read_fingerprint, sha256_file  # noqa: E402
+from app.private_bucket_fetch import private_object_name, private_object_readable  # noqa: E402
 from sparse.species_bitset import build_species_bitset  # noqa: E402
 from scripts.species_bitset_cache import ensure_species_bitset  # noqa: E402
 from scripts.build_runtime_artifact import (  # noqa: E402
@@ -65,7 +74,9 @@ from scripts.build_runtime_artifact import (  # noqa: E402
     write_json,
 )
 
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
+# Host of the release manifest, packet manifests and strategic rasters: $DMT_PUBLIC_DATA_HOST,
+# else Vercel Blob (UCS-410).
+PUBLIC_BLOB_HOST = public_data_host()
 SIRAP_BATCH_ID_PREFIX = "sirap-"
 DEFAULT_ARTIFACT_DIR = BACKEND_ROOT / "runtime-artifacts" / "sirap"
 SUPPORTED_SIRAP_IDS = {
@@ -240,8 +251,10 @@ def resolve_release_id(args: argparse.Namespace) -> tuple[str, str]:
         from scripts.build_download_catalog import default_release_index_url
 
         index_url = default_release_index_url()
-    release_id = sirap_release_id_from_index(fetch_json(index_url), index_url)
+    index = fetch_json(index_url)
+    release_id = sirap_release_id_from_index(index, index_url)
     if release_id:
+        _remember_indexed_manifest_url(index, release_id)
         return release_id, f"catalog release index {index_url}"
     package = runtime_hydration_package()
     if package is not None:
@@ -258,6 +271,11 @@ def resolve_release_id(args: argparse.Namespace) -> tuple[str, str]:
 def url_exists(url: str) -> bool:
     if not url.startswith(("http://", "https://")):
         return Path(url).is_file()
+    if private_object_name(url) is not None:
+        try:
+            return private_object_readable(url)
+        except OSError as exc:
+            raise SystemExit(str(exc)) from None
     request = urllib.request.Request(
         url, method="HEAD", headers={"User-Agent": "dmt-sirap-runtime-artifact/0.1"}
     )
@@ -312,6 +330,7 @@ def main() -> None:
             f"Release {release_id!r} has {len(regional_solutions)} solutions for "
             f"{sirap_id!r}; expected {expected_count}."
         )
+    require_readable_solution_rasters(regional_solutions)
 
     packet_solutions = load_packet_solutions(packet_manifest_url, sirap_id)
     packet_by_id = {str(solution["id"]): solution for solution in packet_solutions}
@@ -503,6 +522,8 @@ def main() -> None:
         "source_manifest": {
             "url": release.url,
             "public_blob_host": release.public_blob_host,
+            # runtime_bootstrap rebuilds the kit when $DMT_PUBLIC_DATA_HOST changes.
+            "public_data_host": public_data_host(),
             "packet_manifest_url": packet_manifest_url,
             "release_id_source": release_id_source,
             "packet_manifest_source": packet_manifest_source,
@@ -575,23 +596,53 @@ def packaged_release_id(manifest_path: Path) -> str | None:
     return release_id if isinstance(release_id, str) and release_id else None
 
 
+# release id -> manifestUrl of that batch in the catalog release index resolve_release_id read.
+_INDEXED_MANIFEST_URLS: dict[str, str] = {}
+
+
+def _remember_indexed_manifest_url(index: dict[str, Any], release_id: str) -> None:
+    for batch in index.get("batches") or []:
+        if not isinstance(batch, dict) or str(batch.get("id") or "").strip() != release_id:
+            continue
+        url = str(batch.get("manifestUrl") or "").strip()
+        if url:
+            _INDEXED_MANIFEST_URLS[release_id] = url
+        return
+
+
 def release_manifest_url(release_id: str) -> str:
-    return f"{PUBLIC_BLOB_HOST}/releases/{release_id}/manifest.json"
+    """The batch's manifestUrl in the catalog release index, else {public data host}/releases/<id>/manifest.json."""
+    return _INDEXED_MANIFEST_URLS.get(release_id) or f"{PUBLIC_BLOB_HOST}/releases/{release_id}/manifest.json"
 
 
 def default_packet_manifest_url(release_id: str, sirap_id: str) -> str:
     return f"{PUBLIC_BLOB_HOST}/releases/{release_id}/packet-manifests/{sirap_id}.json"
 
 
+def release_files_host(release: SirapReleaseManifest) -> str:
+    """Where the release's own files live: the host and bucket of its solution rasters.
+
+    The test-site manifest keeps publicBlobHost on the public bucket but its release files in the
+    Private Layer Bucket; a manifest whose rasters sit under publicBlobHost gives the same answer.
+    """
+    marker = f"/releases/{release.release_id}/"
+    for solution in release.solutions:
+        url = str(solution.get("displayUrl") or "") if isinstance(solution, dict) else ""
+        if marker in url:
+            return url.split(marker, 1)[0]
+    return release.public_blob_host.rstrip("/")
+
+
 def published_source_summary_url(release: SirapReleaseManifest, solution_id: str) -> str:
     return (
-        f"{release.public_blob_host.rstrip('/')}/releases/"
+        f"{release_files_host(release)}/releases/"
         f"{release.release_id}/source-summaries/{solution_id}.summary.csv"
     )
 
 
 def fetch_release_manifest(url: str, release_id: str) -> SirapReleaseManifest:
-    document = fetch_json(url)
+    # The GCS public bucket copy still names Vercel Blob URLs; see the module docstring.
+    document = rebase_vercel_urls(fetch_json(url))
     solutions = document.get("solutions")
     if not isinstance(solutions, list) or not solutions:
         raise SystemExit(f"SIRAP release manifest has no solutions: {url}")
@@ -611,7 +662,7 @@ def fetch_release_manifest(url: str, release_id: str) -> SirapReleaseManifest:
 
 
 def load_packet_solutions(url: str, sirap_id: str) -> list[dict[str, Any]]:
-    document = fetch_json(url)
+    document = rebase_vercel_urls(fetch_json(url))
     solutions = document.get("solutions")
     if not isinstance(solutions, list) or not solutions:
         raise SystemExit(f"Packet manifest has no solutions: {url}")
@@ -626,6 +677,28 @@ def load_packet_solutions(url: str, sirap_id: str) -> list[dict[str, Any]]:
             f"Packet manifest {url!r} has no regionalInputPacket entries for {sirap_id!r}."
         )
     return regional
+
+
+def require_readable_solution_rasters(solutions: list[dict[str, Any]]) -> None:
+    """Off Vercel Blob, refuse to build a kit whose solution rasters cannot be read.
+
+    The API downloads a regional solution raster from its recorded URL the first time a custom
+    AOI names that scenario, so a kit pointing at missing objects would fail those requests.
+    Failing here keeps the previous kit serving instead. Private Layer Bucket rasters are checked
+    through a signed read (url_exists). On Vercel Blob nothing is checked.
+    """
+    if public_data_host() == VERCEL_BLOB_HOST:
+        return
+    missing = [
+        str(solution.get("displayUrl") or solution.get("id"))
+        for solution in solutions
+        if not url_exists(str(solution.get("displayUrl") or ""))
+    ]
+    if missing:
+        raise SystemExit(
+            f"{len(missing)} of {len(solutions)} regional solution rasters cannot be read, "
+            f"e.g. {missing[0]}. Keeping the previous kit."
+        )
 
 
 def filter_solutions(solutions: list[dict[str, Any]], sirap_id: str) -> list[dict[str, Any]]:
@@ -689,7 +762,7 @@ def build_supplemental_raster_layers(
     for layer_id, filename, metric_id in STRATEGIC_LAYER_SPECS:
         if layer_id in packaged_layer_ids:
             continue
-        strategic_url = f"{PUBLIC_BLOB_HOST}/inputs/features/strategic/{filename}"
+        strategic_url = strategic_layer_url(filename)
         packaged, aligned_to_reference = package_aligned_layer(
             layer_id,
             strategic_url,
@@ -722,6 +795,11 @@ def build_supplemental_raster_layers(
         packaged_layer_ids.add(layer_id)
 
     return layer_entries, packaged_layer_ids
+
+
+def strategic_layer_url(filename: str) -> str:
+    """National strategic raster used when a packet binds no regional copy."""
+    return f"{PUBLIC_BLOB_HOST}/inputs/features/strategic/{filename}"
 
 
 def _layer_manifest_entry(

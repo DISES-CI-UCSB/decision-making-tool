@@ -12,7 +12,8 @@ An output that already exists is rebuilt only when it belongs to another catalog
 a registry whose recorded release indexes do not include the configured one
 ($DMT_CATALOG_RELEASE_INDEX_URL), or a SIRAP kit whose release_id is not the sirap-* batch
 of that index. The national artifact and the SIRAP kits are also rebuilt when they record no
-counted species universe, or another one than this image pins (app.counted_species, UCS-410).
+counted species universe, or another one than this image pins (app.counted_species, UCS-410),
+or were built from another public data host than $DMT_PUBLIC_DATA_HOST (public_data_host_stale_reason).
 So a new image pointing at a new catalog release or species universe refreshes a persistent
 artifact volume by itself, while the old outputs keep serving until the new ones are written.
 Everything else that exists is never rebuilt. Progress is kept in memory for
@@ -40,6 +41,9 @@ from pydantic import BaseModel, Field
 from . import counted_species
 from .artifacts import forget_sirap_runtime_artifacts, reload_runtime_artifact, warmup_artifacts
 from .config import SIRAP_SOLUTION_ID_PREFIXES, Settings, _env_bool
+
+# metrics_pipeline is on sys.path once .artifacts is imported (app.solution_registry adds it).
+from public_data_host import PUBLIC_DATA_HOST_ENV, VERCEL_BLOB_HOST, public_data_host  # noqa: E402
 
 LOGGER = logging.getLogger(__name__)
 
@@ -166,6 +170,9 @@ def sirap_stale_reason(kit_manifest: Path, expected_release: Callable[[], str | 
     expected = expected_release()
     if expected and expected != built:
         return f"kit was built from {built}; the catalog release index names {expected}"
+    host = public_data_host_stale_reason(document)
+    if host:
+        return safe_status_line(f"kit {host}")
     universe = counted_species.artifact_stale_reason(document)
     if universe:
         return safe_status_line(f"kit {universe}")
@@ -188,20 +195,54 @@ def recorded_hydrate_manifest_url(document: dict | None) -> str | None:
     return url if isinstance(url, str) and url else None
 
 
+def recorded_public_data_host(document: dict | None) -> str | None:
+    """The public data host an existing artifact or kit was built from, or None when it records none."""
+    source = document.get("source_manifest") if document else None
+    host = source.get("public_data_host") if isinstance(source, dict) else None
+    return host.rstrip("/") if isinstance(host, str) and host.strip() else None
+
+
+def public_data_host_stale_reason(document: dict | None) -> str | None:
+    """Why an artifact or kit must be rebuilt for the configured public data host, or None.
+
+    A raster artifact records $DMT_PUBLIC_DATA_HOST (UCS-410) and the source URLs it read from
+    there, which the API downloads solution rasters from later. Rebuilt when the recorded host
+    differs from the configured one, or when it records none while the host is set to something
+    other than Vercel Blob: so artifacts built before the GCS switch are rebuilt once, and the
+    DigitalOcean VM, which leaves the variable unset, never is. Placeholders without a reference
+    raster are left alone.
+    """
+    if not isinstance(document, dict) or not document.get("reference_raster_path"):
+        return None
+    configured = public_data_host()
+    recorded = recorded_public_data_host(document)
+    if recorded is None:
+        if not os.environ.get(PUBLIC_DATA_HOST_ENV, "").strip() or configured == VERCEL_BLOB_HOST:
+            return None
+        return f"records no public data host; {PUBLIC_DATA_HOST_ENV} is {configured}"
+    if recorded != configured:
+        return f"was built from public data host {recorded}; the configured host is {configured}"
+    return None
+
+
 def national_stale_reason(manifest_path: Path) -> str | None:
     """Why an existing national artifact must be rebuilt for this image, or None.
 
-    Two causes. Its catalog manifest differs from the configured one: the artifact's
+    Three causes. Its catalog manifest differs from the configured one: the artifact's
     solution raster registry would fetch the old catalog's rasters, which may be gone
-    (404), failing every custom AOI request that names a national scenario. Or its
-    species universe is missing or from other pins, which leaves the custom-AOI species
-    metrics unavailable.
+    (404), failing every custom AOI request that names a national scenario. Or it was
+    built from another public data host (public_data_host_stale_reason). Or its species
+    universe is missing or from other pins, which leaves the custom-AOI species metrics
+    unavailable.
     """
     document = _read_json_object(manifest_path)
     configured = configured_hydrate_manifest_url()
     recorded = recorded_hydrate_manifest_url(document)
     if configured and recorded and configured != recorded:
         return safe_status_line(f"national artifact was built from {recorded}; the configured manifest is {configured}")
+    host = public_data_host_stale_reason(document)
+    if host:
+        return safe_status_line(f"national artifact {host}")
     reason = counted_species.artifact_stale_reason(document)
     return safe_status_line(f"national artifact {reason}") if reason else None
 
