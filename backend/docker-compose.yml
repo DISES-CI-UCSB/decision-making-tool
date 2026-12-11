@@ -1,7 +1,25 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dmt_dises}
+      POSTGRES_USER: ${POSTGRES_USER:-dmt_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dmt_local_dev_password}
+    volumes:
+      - dmt_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-dmt_app} -d $${POSTGRES_DB:-dmt_dises}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     # Restarts after a crash or host reboot. The image HEALTHCHECK polls /health.
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     # VM-local backend/.env (not committed) supplies artifact paths and ops settings.
     env_file:
       - path: .env
@@ -13,6 +31,7 @@ services:
         # GET /version reports it. Build with: GIT_SHA=$(git rev-parse HEAD) docker compose build
         GIT_SHA: ${GIT_SHA:-unknown}
     environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://dmt_app:dmt_local_dev_password@postgres:5432/dmt_dises}
       DMT_ARTIFACT_DIR: ${DMT_ARTIFACT_DIR:-/backend/runtime-artifacts}
       DMT_ARTIFACT_MANIFEST: ${DMT_ARTIFACT_MANIFEST:-/backend/runtime-artifacts/manifest.json}
       DMT_SIRAP_ARTIFACT_ROOT: ${DMT_SIRAP_ARTIFACT_ROOT:-/backend/runtime-artifacts/sirap}
@@ -42,3 +61,6 @@ services:
       # Service-account key files (not committed). Point the *_SERVICE_ACCOUNT_FILE
       # names in backend/.env at /run/secrets/dmt/<file>.
       - ./secrets:/run/secrets/dmt:ro
+
+volumes:
+  dmt_postgres_data:

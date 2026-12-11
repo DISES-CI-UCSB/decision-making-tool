@@ -1,18 +1,42 @@
 from __future__ import annotations
 
-import sqlite3
+import os
 import threading
 import time
-from pathlib import Path
 
+import psycopg
 import pytest
 
+from app.db.database import Database
 from app.job_queue import DetailedSpeciesJobQueue, JobQueueFullError
 
 
-def test_job_queue_coalesces_completed_work(tmp_path: Path) -> None:
+def _postgres_test_dsn() -> str:
+    dsn = (os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
+    if not dsn:
+        pytest.fail(
+            "PostgreSQL is required for all tests. Set TEST_DATABASE_URL or DATABASE_URL "
+            "(e.g. postgresql://user:pass@127.0.0.1:5432/dmt_dises_test)."
+        )
+    return dsn
+
+
+@pytest.fixture()
+def pg_db():
+    db = Database(_postgres_test_dsn())
+    with db.transaction() as cur:
+        cur.execute("TRUNCATE TABLE detailed_species_jobs")
+    try:
+        yield db
+    finally:
+        with db.transaction() as cur:
+            cur.execute("TRUNCATE TABLE detailed_species_jobs")
+        db.close()
+
+
+def test_job_queue_coalesces_completed_work(pg_db: Database) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: {"value": payload["value"]},
     )
     queue.start()
@@ -31,22 +55,9 @@ def test_job_queue_coalesces_completed_work(tmp_path: Path) -> None:
         queue.stop()
 
 
-def test_job_queue_closes_every_database_connection(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Unclosed connections exhausted the VM's 1024 file descriptors on 2026-11-11.
-    real_connect = sqlite3.connect
-    opened: list[sqlite3.Connection] = []
-
-    def recording_connect(*args, **kwargs) -> sqlite3.Connection:
-        connection = real_connect(*args, **kwargs)
-        opened.append(connection)
-        return connection
-
-    monkeypatch.setattr(sqlite3, "connect", recording_connect)
+def test_job_queue_returns_every_postgres_connection_to_pool(pg_db: Database) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
     )
     queue.start()
@@ -57,13 +68,12 @@ def test_job_queue_closes_every_database_connection(
     finally:
         queue.stop()
 
-    assert opened
-    for connection in opened:
-        with pytest.raises(sqlite3.ProgrammingError):
-            connection.execute("SELECT 1")
+    stats = pg_db._pg_pool.get_stats()  # type: ignore[union-attr]
+    assert stats["pool_available"] >= 1
+    assert stats.get("requests_waiting", 0) == 0
 
 
-def test_job_queue_reports_capacity_and_cancels_waiting_work(tmp_path: Path) -> None:
+def test_job_queue_reports_capacity_and_cancels_waiting_work(pg_db: Database) -> None:
     release_worker = threading.Event()
 
     def calculate(
@@ -74,7 +84,7 @@ def test_job_queue_reports_capacity_and_cancels_waiting_work(tmp_path: Path) -> 
         return payload
 
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         calculate,
         max_queued_jobs=1,
     )
@@ -97,11 +107,11 @@ def test_job_queue_reports_capacity_and_cancels_waiting_work(tmp_path: Path) -> 
 
 
 def test_job_queue_retries_transient_claim_failure_and_processes_work(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -113,7 +123,7 @@ def test_job_queue_retries_transient_claim_failure_and_processes_work(
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise sqlite3.OperationalError("database is temporarily locked")
+            raise psycopg.OperationalError("database is temporarily unavailable")
         return original_claim_next()
 
     monkeypatch.setattr(queue, "_claim_next", claim_next)
@@ -131,11 +141,11 @@ def test_job_queue_retries_transient_claim_failure_and_processes_work(
 
 
 def test_job_queue_backs_off_and_reports_persistent_claim_failure(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.02,
         storage_retry_max_seconds=0.02,
@@ -145,7 +155,7 @@ def test_job_queue_backs_off_and_reports_persistent_claim_failure(
 
     def fail_claim():
         call_times.append(time.monotonic())
-        raise sqlite3.OperationalError("storage unavailable")
+        raise psycopg.OperationalError("storage unavailable")
 
     monkeypatch.setattr(queue, "_claim_next", fail_claim)
     queue.start()
@@ -164,11 +174,11 @@ def test_job_queue_backs_off_and_reports_persistent_claim_failure(
 
 
 def test_job_queue_retries_transient_cancellation_check_failure(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -180,7 +190,7 @@ def test_job_queue_retries_transient_cancellation_check_failure(
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise sqlite3.OperationalError("temporary cancellation read failure")
+            raise psycopg.OperationalError("temporary cancellation read failure")
         return original_is_cancel_requested(job_id)
 
     queue.start()
@@ -198,11 +208,11 @@ def test_job_queue_retries_transient_cancellation_check_failure(
 
 
 def test_job_queue_retries_transient_finalization_failure(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -214,7 +224,7 @@ def test_job_queue_retries_transient_finalization_failure(
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise sqlite3.OperationalError("temporary finalization failure")
+            raise psycopg.OperationalError("temporary finalization failure")
         original_finish_complete(job_id, result, compute_ms)
 
     queue.start()
@@ -232,11 +242,11 @@ def test_job_queue_retries_transient_finalization_failure(
 
 
 def test_job_queue_recovers_health_after_storage_recovers(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -250,7 +260,7 @@ def test_job_queue_recovers_health_after_storage_recovers(
         nonlocal attempts
         attempts += 1
         if attempts <= 2:
-            raise sqlite3.OperationalError("storage unavailable")
+            raise psycopg.OperationalError("storage unavailable")
         allow_recovery.wait(timeout=2)
         return original_claim_next()
 
@@ -272,11 +282,11 @@ def test_job_queue_recovers_health_after_storage_recovers(
 
 
 def test_storage_retry_uses_exponential_progression_and_cap(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.04,
@@ -288,7 +298,7 @@ def test_storage_retry_uses_exponential_progression_and_cap(
         nonlocal attempts
         attempts += 1
         if attempts <= 4:
-            raise sqlite3.OperationalError("storage unavailable")
+            raise psycopg.OperationalError("storage unavailable")
         return "recovered"
 
     monkeypatch.setattr(
@@ -305,11 +315,11 @@ def test_storage_retry_uses_exponential_progression_and_cap(
 
 
 def test_job_queue_shutdown_interrupts_storage_backoff(
-    tmp_path: Path,
+    pg_db: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=5,
         storage_retry_max_seconds=5,
@@ -318,7 +328,7 @@ def test_job_queue_shutdown_interrupts_storage_backoff(
 
     def fail_claim():
         claim_failed.set()
-        raise sqlite3.OperationalError("storage unavailable")
+        raise psycopg.OperationalError("storage unavailable")
 
     monkeypatch.setattr(queue, "_claim_next", fail_claim)
     queue.start()
@@ -332,9 +342,9 @@ def test_job_queue_shutdown_interrupts_storage_backoff(
     assert worker is not None and not worker.is_alive()
 
 
-def test_job_queue_reports_worker_unavailable_when_not_running(tmp_path: Path) -> None:
+def test_job_queue_reports_worker_unavailable_when_not_running(pg_db: Database) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        pg_db,
         lambda payload, _is_cancelled: payload,
     )
 

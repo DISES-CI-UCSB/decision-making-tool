@@ -19,6 +19,15 @@ class TokenVerifier(Protocol):
     def verify(self, token: str) -> VerifiedIdentity: ...
 
 
+def read_bearer(authorization: str | None) -> str:
+    if not authorization:
+        raise BrokerError(401, "invalid_token", "A bearer token is required.")
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        raise BrokerError(401, "invalid_token", "A bearer token is required.")
+    return value.strip()
+
+
 def issuer_matches(project_id: str, iss: object) -> bool:
     """True when iss is the Firebase securetoken issuer for this project."""
     return iss == f"https://securetoken.google.com/{project_id}"

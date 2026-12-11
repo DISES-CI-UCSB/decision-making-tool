@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { UserTier } from '@core/models';
 import { AppStateService } from './app-state.service';
-import { FirebaseClientService } from './firebase-client.service';
+import { BackendSessionService } from './backend-session.service';
 import {
   SavedSolutionScenariosService,
   canPersistSavedScenariosRemotely,
@@ -16,15 +16,15 @@ describe('canPersistSavedScenariosRemotely', () => {
 });
 
 describe('SavedSolutionScenariosService public-tier hold', () => {
-  const firebase = {
+  const backendSession = {
     currentUser: { uid: 'held-user' } as { uid: string } | null,
-    firestore: {},
+    authenticatedJson: vi.fn(),
   };
 
   beforeEach(() => {
-    firebase.currentUser = { uid: 'held-user' };
+    backendSession.currentUser = { uid: 'held-user' };
     TestBed.configureTestingModule({
-      providers: [{ provide: FirebaseClientService, useValue: firebase }],
+      providers: [{ provide: BackendSessionService, useValue: backendSession }],
     });
   });
 
@@ -64,8 +64,8 @@ describe('SavedSolutionScenariosService public-tier hold', () => {
     expect(appState.savedSolutionScenarios$()).toEqual([]);
   });
 
-  it('does not create a local scenario when there is no Firebase identity', async () => {
-    firebase.currentUser = null;
+  it('does not create a local scenario when there is no signed-in identity', async () => {
+    backendSession.currentUser = null;
     const appState = TestBed.inject(AppStateService);
     const service = TestBed.inject(SavedSolutionScenariosService);
     appState.userTier$.set(UserTier.Public);

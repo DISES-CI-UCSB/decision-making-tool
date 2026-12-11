@@ -6,7 +6,7 @@ import {
   TranslateService,
 } from '@ngx-translate/core';
 import { UserTier } from '@core/models';
-import { FirebaseClientService } from '@core/services/firebase-client.service';
+import { BackendSessionService } from '@core/services/backend-session.service';
 import {
   AdminAccessRequestsService,
   AuthenticatorResetError,
@@ -46,18 +46,18 @@ describe('AdminAccessRequestsPanelComponent', () => {
     revokeUserAccess: vi.fn(),
   };
 
-  const firebase = { currentUser: null as { uid: string; email: string } | null };
+  const backendSession = { currentUser: null as { uid: string; email: string } | null };
 
   beforeEach(async () => {
     setForceAppendFakeDemoDataForTests(false);
-    firebase.currentUser = null;
+    backendSession.currentUser = null;
     adminRequests.resetAuthenticator.mockReset();
     await TestBed.configureTestingModule({
       imports: [AdminAccessRequestsPanelComponent],
       providers: [
         { provide: AdminAccessRequestsService, useValue: adminRequests },
         { provide: SirapAccessService, useValue: sirapAccess },
-        { provide: FirebaseClientService, useValue: firebase },
+        { provide: BackendSessionService, useValue: backendSession },
         provideTranslateService({
           lang: 'en',
           fallbackLang: 'en',
@@ -328,7 +328,7 @@ describe('AdminAccessRequestsPanelComponent', () => {
 
   it("offers no reset on the super-admin's own account", async () => {
     adminRequests.listActiveUsers.mockResolvedValueOnce([{ ...activeUser, uid: 'admin-1' }]);
-    firebase.currentUser = { uid: 'admin-1', email: 'admin@example.com' };
+    backendSession.currentUser = { uid: 'admin-1', email: 'admin@example.com' };
     await fixture.componentInstance.ngOnInit();
     fixture.detectChanges();
     await fixture.whenStable();

@@ -3,6 +3,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Header, Request, Response
 from pydantic import BaseModel
 
+from ..auth.router import resolve_token_verifier
+from ..db.database import create_database, resolve_database_url
 from ..downloads.credentials import load_service_account_info
 from ..downloads.errors import BrokerError
 from ..downloads.router import (
@@ -10,11 +12,10 @@ from ..downloads.router import (
     _fingerprint,
     _http_error,
     active_broker,
-    read_bearer,
 )
 from ..downloads.settings import DownloadSettings, get_download_settings
-from ..downloads.users import FirestoreUserDirectory
-from ..downloads.verifier import FirebaseIdTokenVerifier
+from ..downloads.users import FirestoreUserDirectory, PostgresUserDirectory
+from ..downloads.verifier import FirebaseIdTokenVerifier, read_bearer
 from ..security_log import (
     EVENT_AUTHENTICATOR_RESET,
     EVENT_AUTHENTICATOR_RESET_REFUSED,
@@ -22,6 +23,7 @@ from ..security_log import (
     emit_security_event,
 )
 from .authenticator_reset import AuthenticatorReset, ResetRefused
+from .postgres_admin import PostgresAuthenticatorSetupRecords, PostgresSecondFactorAdmin
 from .second_factors import IdentityToolkitSecondFactorAdmin
 from .setup_records import FirestoreAuthenticatorSetupRecords
 
@@ -65,8 +67,19 @@ def resolve_authenticator_reset() -> AuthenticatorReset:
 def _live_authenticator_reset() -> AuthenticatorReset:
     global _live_reset, _live_key
     settings = get_download_settings()
-    key = _settings_key(settings)
+    db_url = resolve_database_url()
+    key = (*_settings_key(settings), db_url)
     if _live_reset is not None and _live_key == key:
+        return _live_reset
+    if db_url:
+        db = create_database()
+        _live_reset = AuthenticatorReset(
+            verifier=resolve_token_verifier(),
+            users=PostgresUserDirectory(db),
+            second_factors=PostgresSecondFactorAdmin(db),
+            setup_records=PostgresAuthenticatorSetupRecords(db),
+        )
+        _live_key = key
         return _live_reset
     if not (settings.firebase_service_account_json or settings.firebase_service_account_file):
         raise _not_configured()

@@ -33,7 +33,7 @@ import {
   type CurrentSirapAdministrator,
   type SirapAccessRequestRecord,
 } from '../services/sirap-access.service';
-import { FirebaseClientService } from '@core/services/firebase-client.service';
+import { BackendSessionService } from '@core/services/backend-session.service';
 import {
   appendDevelopmentFakeDemoData,
   isFakeActiveUser,
@@ -85,7 +85,7 @@ export class AdminAccessRequestsPanelComponent implements OnInit {
   });
   private readonly adminRequests = inject(AdminAccessRequestsService);
   private readonly sirapAccess = inject(SirapAccessService);
-  private readonly firebase = inject(FirebaseClientService);
+  private readonly backendSession = inject(BackendSessionService);
   private readonly translate = inject(TranslateService);
   protected readonly UserTier = UserTier;
   protected readonly sirapRegions = SIRAP_ACCESS_REGIONS;
@@ -204,7 +204,7 @@ export class AdminAccessRequestsPanelComponent implements OnInit {
   );
   protected readonly isSuperAdmin = computed(() => this.administrator()?.isSuperAdmin === true);
   protected readonly administratorEmail = computed(
-    () => this.firebase.currentUser?.email ?? 'Signed-in administrator',
+    () => this.backendSession.currentUser?.email ?? 'Signed-in administrator',
   );
   protected readonly filteredUsers = computed(() => {
     const query = this.userSearchQuery().trim().toLowerCase();
@@ -550,7 +550,7 @@ export class AdminAccessRequestsPanelComponent implements OnInit {
   }
 
   protected isSignedInAdministrator(user: AdminManagedUserRecord): boolean {
-    return user.uid === this.firebase.currentUser?.uid;
+    return user.uid === this.backendSession.currentUser?.uid;
   }
 
   protected async resetAuthenticator(user: AdminManagedUserRecord): Promise<void> {

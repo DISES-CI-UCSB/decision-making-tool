@@ -4,7 +4,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Callable
 
-from .access import can_access_object
+from .access import DownloadPrincipal, can_access_object
 from .cache import TtlCache
 from .catalog import ObjectCatalog
 from .errors import BrokerError
@@ -110,6 +110,12 @@ class DownloadBroker:
         """Drops cached tokens for uid so their next use is checked for revocation."""
         self._cache.discard_where(
             lambda value: isinstance(value, VerifiedIdentity) and value.uid == uid
+        )
+
+    def forget_principal(self, uid: str) -> None:
+        """Drops cached principal grants for uid so role/SIRAP changes apply immediately."""
+        self._cache.discard_where(
+            lambda value: isinstance(value, DownloadPrincipal) and value.uid == uid
         )
 
     def _identity(self, token: str) -> VerifiedIdentity:

@@ -2,12 +2,51 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .access import DownloadPrincipal, principal_from_user_document
+from ..db.database import Database, decode_string_list
+from .access import DownloadPrincipal, principal_from_user_document, read_app_role
 from .errors import BrokerError
 
 
 class UserDirectory(Protocol):
     def get_user(self, uid: str) -> DownloadPrincipal | None: ...
+
+
+class PostgresUserDirectory:
+    """Read users/{uid} from PostgreSQL."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def get_user(self, uid: str) -> DownloadPrincipal | None:
+        try:
+            with self._db.transaction() as cur:
+                cur.execute(
+                    """
+                    SELECT uid, status, role, allowed_sirap_ids, administered_sirap_ids
+                    FROM users
+                    WHERE uid = %s
+                    """,
+                    (uid,),
+                )
+                row = cur.fetchone()
+        except BrokerError:
+            raise
+        except Exception:
+            raise BrokerError(
+                503,
+                "account_lookup_failed",
+                "The account record could not be read.",
+            ) from None
+        if row is None:
+            return None
+        allowed = tuple(decode_string_list(row.get("allowed_sirap_ids")))
+        administered = tuple(decode_string_list(row.get("administered_sirap_ids")))
+        return DownloadPrincipal(
+            uid=str(row["uid"]),
+            status=str(row.get("status") or ""),
+            role=read_app_role(row.get("role"), allowed, administered),
+            allowed_sirap_ids=allowed,
+        )
 
 
 class FirestoreUserDirectory:

@@ -6,7 +6,7 @@ export const environment = {
   production: true,
   defaultLanguage,
   firebase: {
-    enabled: true,
+    enabled: false,
     config: {
       apiKey: '',
       authDomain: '',

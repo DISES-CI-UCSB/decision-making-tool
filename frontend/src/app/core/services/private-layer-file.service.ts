@@ -3,7 +3,7 @@ import esriConfig from '@arcgis/core/config';
 import { environment } from '../../../environments/environment';
 import { toPublicFileUrl } from '../config/public-file-url';
 import { VERCEL_BLOB_HOST } from '../config/runtime-manifest.constants';
-import { FirebaseClientService } from './firebase-client.service';
+import { BackendSessionService } from './backend-session.service';
 
 /** Why the Blob URL Signing Service gave no link, in the terms the layer panel explains to the person. */
 export type PrivateFileRefusalReason =
@@ -63,7 +63,7 @@ export function objectKeyFromBucketUrl(url: string, bucketUrl: string): string {
  */
 @Injectable({ providedIn: 'root' })
 export class PrivateLayerFileService {
-  private readonly firebase = inject(FirebaseClientService);
+  private readonly backendSession = inject(BackendSessionService);
   private readonly bucketUrl: string = environment.privateLayerBucketUrl;
   private readonly proxyPath: string = environment.privateFileProxyPath;
   private readonly signingServiceUrl = `${environment.metricsApiBaseUrl.replace(/\/$/, '')}/downloads/signed-url`;
@@ -123,7 +123,7 @@ export class PrivateLayerFileService {
   }
 
   private currentLink(objectKey: string): Promise<SignedLink> {
-    const uid = this.firebase.currentUser?.uid ?? null;
+    const uid = this.backendSession.currentUser?.uid ?? null;
     const cached = this.linksByObjectKey.get(objectKey);
     if (cached && cached.uid === uid && Date.now() < cached.renewAtMs) {
       return Promise.resolve(cached);
@@ -143,8 +143,9 @@ export class PrivateLayerFileService {
   }
 
   private async requestSignedLink(objectKey: string): Promise<SignedLink> {
-    const user = this.firebase.currentUser;
-    if (!user) {
+    const user = this.backendSession.currentUser;
+    const token = user ? await this.backendSession.getAccessToken() : null;
+    if (!user || !token) {
       throw new PrivateFileRefusal('needs-sign-in', null);
     }
     let response: Response;
@@ -153,7 +154,7 @@ export class PrivateLayerFileService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${await user.getIdToken()}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ object_name: objectKey }),
       });

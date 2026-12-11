@@ -4,16 +4,17 @@ import hashlib
 import json
 import logging
 import os
-import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Iterator, TypeVar
+from typing import Any, Callable, TypeVar
 
+import psycopg
+
+from .db.database import Database, DatabaseError
 
 TERMINAL_STATUSES = {"complete", "failed", "cancelled"}
 JobCalculator = Callable[[dict[str, Any], Callable[[], bool]], dict[str, Any]]
@@ -44,9 +45,11 @@ class JobSnapshot:
 
 
 class DetailedSpeciesJobQueue:
+    """PostgreSQL-backed asynchronous queue for custom AOI species coverage jobs."""
+
     def __init__(
         self,
-        database_path: Path,
+        database: Database,
         calculator: JobCalculator,
         *,
         max_queued_jobs: int = 10,
@@ -58,7 +61,7 @@ class DetailedSpeciesJobQueue:
             raise ValueError("Storage retry delays must be positive.")
         if storage_failure_unhealthy_threshold < 1:
             raise ValueError("Storage failure threshold must be at least one.")
-        self.database_path = database_path
+        self.database = database
         self.calculator = calculator
         self.max_queued_jobs = max_queued_jobs
         self.storage_retry_initial_seconds = storage_retry_initial_seconds
@@ -70,20 +73,18 @@ class DetailedSpeciesJobQueue:
         self._storage_healthy = True
 
     def start(self) -> None:
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize_database()
-        with self._connect() as connection:
-            connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 UPDATE detailed_species_jobs
                 SET status = 'queued', started_at = NULL
                 WHERE status = 'running' AND cancel_requested = 0
                 """
             )
-            connection.execute(
+            cur.execute(
                 """
                 UPDATE detailed_species_jobs
-                SET status = 'cancelled', completed_at = ?
+                SET status = 'cancelled', completed_at = %s
                 WHERE status = 'running' AND cancel_requested = 1
                 """,
                 (time.time(),),
@@ -118,69 +119,79 @@ class DetailedSpeciesJobQueue:
             payload,
             sort_keys=True,
             separators=(",", ":"),
+            ensure_ascii=False,
         )
         work_key = hashlib.sha256(canonical_payload.encode()).hexdigest()
         now = time.time()
-        with self._connect() as connection:
-            existing = connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 SELECT job_id
                 FROM detailed_species_jobs
-                WHERE work_key = ? AND status IN ('queued', 'running', 'complete')
+                WHERE work_key = %s AND status IN ('queued', 'running', 'complete')
                 ORDER BY created_at DESC
                 LIMIT 1
                 """,
                 (work_key,),
-            ).fetchone()
-            if existing is not None:
-                return self.get(str(existing["job_id"])), True
-
-            queued_count = connection.execute(
-                """
-                SELECT COUNT(*) AS count
-                FROM detailed_species_jobs
-                WHERE status = 'queued'
-                """
-            ).fetchone()["count"]
-            if int(queued_count) >= self.max_queued_jobs:
-                raise JobQueueFullError("detailed_species_queue_full")
-
-            job_id = str(uuid.uuid4())
-            connection.execute(
-                """
-                INSERT INTO detailed_species_jobs (
-                    job_id, work_key, status, payload_json, created_at,
-                    cancel_requested
-                ) VALUES (?, ?, 'queued', ?, ?, 0)
-                """,
-                (job_id, work_key, canonical_payload, now),
             )
+            existing = cur.fetchone()
+            if existing is not None:
+                existing_id = str(existing["job_id"])
+            else:
+                existing_id = None
+
+            if existing_id is None:
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS count
+                    FROM detailed_species_jobs
+                    WHERE status = 'queued'
+                    """
+                )
+                queued_row = cur.fetchone()
+                queued_count = int(queued_row["count"]) if queued_row else 0
+                if queued_count >= self.max_queued_jobs:
+                    raise JobQueueFullError("detailed_species_queue_full")
+
+                job_id = str(uuid.uuid4())
+                cur.execute(
+                    """
+                    INSERT INTO detailed_species_jobs (
+                        job_id, work_key, status, payload_json, created_at,
+                        cancel_requested
+                    ) VALUES (%s, %s, 'queued', %s, %s, 0)
+                    """,
+                    (job_id, work_key, canonical_payload, now),
+                )
+        if existing_id is not None:
+            return self.get(existing_id), True
         with self._condition:
             self._condition.notify()
         return self.get(job_id), False
 
     def get(self, job_id: str) -> JobSnapshot:
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM detailed_species_jobs WHERE job_id = ?",
+        with self.database.transaction() as cur:
+            cur.execute(
+                "SELECT * FROM detailed_species_jobs WHERE job_id = %s",
                 (job_id,),
-            ).fetchone()
+            )
+            row = cur.fetchone()
             if row is None:
                 raise KeyError(job_id)
             position = None
             estimated_wait = None
             if row["status"] == "queued":
-                position = int(
-                    connection.execute(
-                        """
-                        SELECT COUNT(*) AS count
-                        FROM detailed_species_jobs
-                        WHERE status = 'queued' AND created_at < ?
-                        """,
-                        (row["created_at"],),
-                    ).fetchone()["count"]
-                ) + 1
-                duration_row = connection.execute(
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS count
+                    FROM detailed_species_jobs
+                    WHERE status = 'queued' AND created_at < %s
+                    """,
+                    (row["created_at"],),
+                )
+                pos_row = cur.fetchone()
+                position = (int(pos_row["count"]) if pos_row else 0) + 1
+                cur.execute(
                     """
                     SELECT AVG(compute_ms) AS average_ms
                     FROM (
@@ -189,10 +200,11 @@ class DetailedSpeciesJobQueue:
                         WHERE status = 'complete' AND compute_ms IS NOT NULL
                         ORDER BY completed_at DESC
                         LIMIT 20
-                    )
+                    ) AS recent_jobs
                     """
-                ).fetchone()
-                average_ms = duration_row["average_ms"]
+                )
+                duration_row = cur.fetchone()
+                average_ms = duration_row["average_ms"] if duration_row else None
                 if average_ms is not None:
                     estimated_wait = (float(average_ms) / 1000.0) * position
             result = (
@@ -231,52 +243,53 @@ class DetailedSpeciesJobQueue:
 
     def cancel(self, job_id: str) -> JobSnapshot:
         now = time.time()
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT status FROM detailed_species_jobs WHERE job_id = ?",
+        with self.database.transaction() as cur:
+            cur.execute(
+                "SELECT status FROM detailed_species_jobs WHERE job_id = %s",
                 (job_id,),
-            ).fetchone()
+            )
+            row = cur.fetchone()
             if row is None:
                 raise KeyError(job_id)
             if row["status"] == "queued":
-                connection.execute(
+                cur.execute(
                     """
                     UPDATE detailed_species_jobs
-                    SET status = 'cancelled', cancel_requested = 1, completed_at = ?
-                    WHERE job_id = ?
+                    SET status = 'cancelled', cancel_requested = 1, completed_at = %s
+                    WHERE job_id = %s
                     """,
                     (now, job_id),
                 )
             elif row["status"] == "running":
-                connection.execute(
+                cur.execute(
                     """
                     UPDATE detailed_species_jobs
                     SET cancel_requested = 1
-                    WHERE job_id = ?
+                    WHERE job_id = %s
                     """,
                     (job_id,),
                 )
         return self.get(job_id)
 
     def metrics(self) -> dict[str, Any]:
-        with self._connect() as connection:
-            counts = {
-                str(row["status"]): int(row["count"])
-                for row in connection.execute(
-                    """
-                    SELECT status, COUNT(*) AS count
-                    FROM detailed_species_jobs
-                    GROUP BY status
-                    """
-                )
-            }
-            oldest = connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
+                """
+                SELECT status, COUNT(*) AS count
+                FROM detailed_species_jobs
+                GROUP BY status
+                """
+            )
+            counts = {str(row["status"]): int(row["count"]) for row in cur.fetchall()}
+            cur.execute(
                 """
                 SELECT MIN(created_at) AS created_at
                 FROM detailed_species_jobs
                 WHERE status = 'queued'
                 """
-            ).fetchone()["created_at"]
+            )
+            oldest_row = cur.fetchone()
+            oldest = oldest_row["created_at"] if oldest_row else None
         return {
             "worker_healthy": self.is_available(),
             "queue_depth": counts.get("queued", 0),
@@ -375,7 +388,7 @@ class DetailedSpeciesJobQueue:
         while not self._stop.is_set():
             try:
                 result = operation()
-            except sqlite3.OperationalError:
+            except (psycopg.OperationalError, DatabaseError):
                 consecutive_failures += 1
                 if (
                     consecutive_failures
@@ -404,41 +417,41 @@ class DetailedSpeciesJobQueue:
         return self._stop.wait(retry_seconds)
 
     def _claim_next(self) -> tuple[str, dict[str, Any]] | None:
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 SELECT job_id, payload_json
                 FROM detailed_species_jobs
                 WHERE status = 'queued' AND cancel_requested = 0
                 ORDER BY created_at
                 LIMIT 1
+                FOR UPDATE SKIP LOCKED
                 """
-            ).fetchone()
+            )
+            row = cur.fetchone()
             if row is None:
-                connection.commit()
                 return None
-            connection.execute(
+            cur.execute(
                 """
                 UPDATE detailed_species_jobs
-                SET status = 'running', started_at = ?
-                WHERE job_id = ?
+                SET status = 'running', started_at = %s
+                WHERE job_id = %s
                 """,
                 (time.time(), row["job_id"]),
             )
-            connection.commit()
             return str(row["job_id"]), json.loads(row["payload_json"])
 
     def _is_cancel_requested(self, job_id: str) -> bool:
-        with self._connect() as connection:
-            row = connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 SELECT cancel_requested
                 FROM detailed_species_jobs
-                WHERE job_id = ?
+                WHERE job_id = %s
                 """,
                 (job_id,),
-            ).fetchone()
+            )
+            row = cur.fetchone()
         return row is None or bool(row["cancel_requested"])
 
     def _finish_complete(
@@ -447,13 +460,13 @@ class DetailedSpeciesJobQueue:
         result: dict[str, Any],
         compute_ms: float,
     ) -> None:
-        with self._connect() as connection:
-            connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 UPDATE detailed_species_jobs
-                SET status = 'complete', result_json = ?, completed_at = ?,
-                    compute_ms = ?
-                WHERE job_id = ?
+                SET status = 'complete', result_json = %s, completed_at = %s,
+                    compute_ms = %s
+                WHERE job_id = %s
                 """,
                 (
                     json.dumps(result, separators=(",", ":"), ensure_ascii=False),
@@ -469,76 +482,27 @@ class DetailedSpeciesJobQueue:
         error_code: str,
         compute_ms: float,
     ) -> None:
-        with self._connect() as connection:
-            connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 UPDATE detailed_species_jobs
-                SET status = 'failed', error_code = ?, completed_at = ?,
-                    compute_ms = ?
-                WHERE job_id = ?
+                SET status = 'failed', error_code = %s, completed_at = %s,
+                    compute_ms = %s
+                WHERE job_id = %s
                 """,
                 (error_code, time.time(), compute_ms, job_id),
             )
 
     def _finish_cancelled(self, job_id: str) -> None:
-        with self._connect() as connection:
-            connection.execute(
+        with self.database.transaction() as cur:
+            cur.execute(
                 """
                 UPDATE detailed_species_jobs
-                SET status = 'cancelled', completed_at = ?
-                WHERE job_id = ?
+                SET status = 'cancelled', completed_at = %s
+                WHERE job_id = %s
                 """,
                 (time.time(), job_id),
             )
-
-    def _initialize_database(self) -> None:
-        with self._connect() as connection:
-            connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS detailed_species_jobs (
-                    job_id TEXT PRIMARY KEY,
-                    work_key TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    payload_json TEXT NOT NULL,
-                    result_json TEXT,
-                    error_code TEXT,
-                    created_at REAL NOT NULL,
-                    started_at REAL,
-                    completed_at REAL,
-                    compute_ms REAL,
-                    cancel_requested INTEGER NOT NULL DEFAULT 0
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE INDEX IF NOT EXISTS detailed_species_jobs_status_created
-                ON detailed_species_jobs(status, created_at)
-                """
-            )
-            connection.execute(
-                """
-                CREATE INDEX IF NOT EXISTS detailed_species_jobs_work_key
-                ON detailed_species_jobs(work_key, status)
-                """
-            )
-
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        # A sqlite3 connection's own context manager commits or rolls back but never closes.
-        connection = sqlite3.connect(
-            self.database_path,
-            timeout=5,
-            isolation_level=None,
-        )
-        try:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA busy_timeout = 5000")
-            with connection:
-                yield connection
-        finally:
-            connection.close()
 
 
 def _runtime_metrics() -> dict[str, Any]:
@@ -563,7 +527,6 @@ def _runtime_metrics() -> dict[str, Any]:
     try:
         load_average_1m = os.getloadavg()[0]
     except (AttributeError, OSError):
-        # os.getloadavg does not exist on Windows.
         load_average_1m = None
     return {
         "process_rss_mb": process_rss_mb,

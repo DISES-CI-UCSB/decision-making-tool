@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { FirebaseClientService } from './firebase-client.service';
+import { BackendSessionService } from './backend-session.service';
 import {
   PrivateFileRefusal,
   PrivateLayerFileService,
@@ -35,14 +35,17 @@ function signingRequestKeys(fetchMock: ReturnType<typeof vi.fn>): string[] {
 }
 
 describe('PrivateLayerFileService', () => {
-  const firebase = {
-    currentUser: null as { uid: string; getIdToken: () => Promise<string> } | null,
+  const backendSession = {
+    currentUser: null as { uid: string } | null,
+    getAccessToken: vi.fn(async () =>
+      backendSession.currentUser ? `token-${backendSession.currentUser.uid}` : null,
+    ),
   };
   let fetchMock: ReturnType<typeof vi.fn>;
   let service: PrivateLayerFileService;
 
   const signInAs = (uid: string) => {
-    firebase.currentUser = { uid, getIdToken: async () => `token-${uid}` };
+    backendSession.currentUser = { uid };
   };
 
   beforeEach(() => {
@@ -57,7 +60,7 @@ describe('PrivateLayerFileService', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     TestBed.configureTestingModule({
-      providers: [{ provide: FirebaseClientService, useValue: firebase }],
+      providers: [{ provide: BackendSessionService, useValue: backendSession }],
     });
     service = TestBed.inject(PrivateLayerFileService);
   });
@@ -149,7 +152,7 @@ describe('PrivateLayerFileService', () => {
   });
 
   it('refuses without a request when nobody is signed in', async () => {
-    firebase.currentUser = null;
+    backendSession.currentUser = null;
 
     await expect(service.downloadUrl(savannasUrl)).rejects.toMatchObject({
       reason: 'needs-sign-in',

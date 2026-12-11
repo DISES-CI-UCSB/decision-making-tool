@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import psycopg
 import pytest
 import rasterio
 from fastapi.testclient import TestClient
@@ -1119,7 +1119,7 @@ def test_detailed_species_enqueue_storage_failure_returns_retryable_503(
             return None
 
         def enqueue(self, payload):
-            raise sqlite3.OperationalError("storage unavailable")
+            raise psycopg.OperationalError("storage unavailable")
 
     state = ArtifactState(
         required=True,
@@ -1226,11 +1226,10 @@ def test_detailed_species_grid_mismatch_still_enqueues(
 
 
 def test_detailed_species_endpoint_reports_dead_worker_unavailable(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        tmp_path / "jobs.sqlite3",
+        SimpleNamespace(),  # type: ignore[arg-type]
         lambda payload, _is_cancelled: payload,
     )
     monkeypatch.setattr(main_module, "_DETAILED_SPECIES_QUEUE", queue)
@@ -1266,13 +1265,13 @@ def test_detailed_species_read_routes_translate_storage_failures_to_503(
             return None
 
         def get(self, job_id: str):
-            raise sqlite3.OperationalError("storage unavailable")
+            raise psycopg.OperationalError("storage unavailable")
 
         def cancel(self, job_id: str):
-            raise sqlite3.OperationalError("storage unavailable")
+            raise psycopg.OperationalError("storage unavailable")
 
         def metrics(self):
-            raise sqlite3.OperationalError("storage unavailable")
+            raise psycopg.OperationalError("storage unavailable")
 
     monkeypatch.setattr(
         main_module,

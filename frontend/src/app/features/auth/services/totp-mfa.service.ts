@@ -1,28 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import {
-  FactorId,
-  TotpMultiFactorGenerator,
-  getMultiFactorResolver,
-  multiFactor,
-  type Auth,
-  type AuthError,
-  type MultiFactorError,
-  type MultiFactorInfo,
-  type MultiFactorResolver,
-  type TotpSecret,
-  type User,
-  type UserCredential,
-} from 'firebase/auth';
-import { environment } from '../../../../environments/environment';
-import { shouldRunTotpEnrollmentDiagnostic } from './totp-enrollment-diagnostic';
-import {
-  emitTotpProbeEvent,
-  enrollmentConfirmedFromProbe,
-  enrollResultFromThrown,
-  persistenceLookupEvent,
-  probeEnrollmentPersistence,
-  summarizeLocalFactorCheck,
-} from './totp-enrollment-probe';
+  BackendApiError,
+  BackendSessionService,
+  type BackendUserRecord,
+} from '@core/services/backend-session.service';
 import { QrCodeService } from './qr-code.service';
 
 export const AUTH_ERROR_MFA_REQUIRED = 'auth/multi-factor-auth-required';
@@ -59,10 +40,6 @@ export interface TotpOtpauthInput {
 export function buildTotpOtpauthUri(input: TotpOtpauthInput): string {
   const issuer = input.issuer.trim() || TOTP_ISSUER;
   const accountName = input.accountName.trim() || 'unknownuser';
-  // Duo Mobile splits a path on ":" and then drops a percent-encoded issuer
-  // prefix, so "Issuer:email" shows only the email. The visible label is
-  // "Eco Plan Tool (email)" with no colon. The issuer query still names the
-  // product for other authenticator apps. otpauth has no logo Duo will use.
   const label = totpAccountLabel(accountName, issuer);
   const query = [
     ['secret', input.secretKey],
@@ -76,13 +53,6 @@ export function buildTotpOtpauthUri(input: TotpOtpauthInput): string {
   return `otpauth://totp/${encodeURIComponent(label)}?${query}`;
 }
 
-/**
- * Reuse the in-memory enrollment for this uid, including after
- * `enrollmentCompletionDeadline`. Submit still rejects an expired secret and
- * moves the modal into recovery; only `forgetOpenEnrollment` drops the cache
- * so a replacement QR can be minted. A different uid never receives another
- * user's session. A full page reload drops this cache. The secret is not persisted.
- */
 export function reuseOpenEnrollment<T>(
   cached: { uid: string; session: T } | null,
   uid: string,
@@ -155,7 +125,7 @@ export class TotpMfaError extends Error {
 }
 
 export interface TotpEnrollmentSession {
-  readonly secret: TotpSecret;
+  readonly factorId: string;
   readonly qrCodeUrl: string;
   readonly qrCodeDataUrl: string;
   readonly secretKey: string;
@@ -167,13 +137,13 @@ export interface TotpEnrollmentSession {
 }
 
 export interface TotpChallengeSession {
-  readonly resolver: MultiFactorResolver;
-  readonly hint: MultiFactorInfo;
+  readonly challengeToken: string;
+  readonly factorId: string;
   readonly email?: string;
   readonly hintDisplayName?: string | null;
 }
 
-export function isAuthError(error: unknown): error is AuthError {
+export function isAuthError(error: unknown): error is { code: string; message?: string } {
   return (
     typeof error === 'object' &&
     error !== null &&
@@ -182,7 +152,7 @@ export function isAuthError(error: unknown): error is AuthError {
   );
 }
 
-export function isMultiFactorAuthRequired(error: unknown): error is MultiFactorError {
+export function isMultiFactorAuthRequired(error: unknown): boolean {
   return isAuthError(error) && error.code === AUTH_ERROR_MFA_REQUIRED;
 }
 
@@ -192,7 +162,6 @@ export function isTotpMfaError(error: unknown): error is TotpMfaError {
 
 const TOTP_SUPPORT_CODE_PATTERN = /^(auth|totp)\/[a-z0-9-]+$/;
 
-/** Firebase or app error code safe to show in the enrollment banner. */
 export function totpSupportCode(code: string | null | undefined): string | null {
   if (!code || !TOTP_SUPPORT_CODE_PATTERN.test(code)) {
     return null;
@@ -216,26 +185,6 @@ export function requireSixDigitTotpCode(otp: string): string {
   return code;
 }
 
-export function hasTotpFactor(factors: readonly MultiFactorInfo[]): boolean {
-  return factors.some((factor) => factor.factorId === FactorId.TOTP);
-}
-
-/** Cached ID token only. Never force-refresh. */
-export async function hasTotpSecondFactorClaim(user: {
-  getIdTokenResult: (forceRefresh?: boolean) => Promise<{ signInSecondFactor?: string | null }>;
-}): Promise<boolean> {
-  try {
-    const result = await user.getIdTokenResult(false);
-    return result.signInSecondFactor === 'totp';
-  } catch {
-    return false;
-  }
-}
-
-export function selectTotpHint(hints: readonly MultiFactorInfo[]): MultiFactorInfo | null {
-  return hints.find((hint) => hint.factorId === FactorId.TOTP) ?? null;
-}
-
 export function classifyTotpErrorCode(code: string): TotpErrorKind {
   if (code === TOTP_ENROLLMENT_UNCONFIRMED_CODE || code === TOTP_ENROLLMENT_EXPIRED_CODE) {
     return 'recover';
@@ -249,7 +198,7 @@ export function classifyTotpErrorCode(code: string): TotpErrorKind {
   ) {
     return 'retry';
   }
-  if (code === AUTH_ERROR_USER_TOKEN_EXPIRED) {
+  if (code === AUTH_ERROR_USER_TOKEN_EXPIRED || code === 'token_expired') {
     return 'restart';
   }
   return 'restart';
@@ -259,7 +208,7 @@ export function totpErrorMessage(code: string, kind: TotpErrorKind): string {
   if (code === AUTH_ERROR_REQUIRES_RECENT_LOGIN) {
     return TOTP_RECENT_LOGIN_FAILED_MESSAGE;
   }
-  if (code === AUTH_ERROR_USER_TOKEN_EXPIRED) {
+  if (code === AUTH_ERROR_USER_TOKEN_EXPIRED || code === 'token_expired') {
     return TOTP_USER_TOKEN_EXPIRED_MESSAGE;
   }
   if (code === TOTP_ENROLLMENT_UNCONFIRMED_CODE) {
@@ -271,12 +220,19 @@ export function totpErrorMessage(code: string, kind: TotpErrorKind): string {
   if (code === TOTP_INVALID_FORMAT_CODE) {
     return TOTP_FORMAT_MESSAGE;
   }
+  if (code === TOTP_ALREADY_ENROLLED_CODE) {
+    return TOTP_ALREADY_ENROLLED_MESSAGE;
+  }
   return kind === 'retry' ? TOTP_RETRY_MESSAGE : TOTP_RESTART_MESSAGE;
 }
 
 export function toTotpMfaError(error: unknown): TotpMfaError {
   if (error instanceof TotpMfaError) {
     return error;
+  }
+  if (error instanceof BackendApiError) {
+    const kind = classifyTotpErrorCode(error.code);
+    return new TotpMfaError(kind, error.code, error.message || totpErrorMessage(error.code, kind));
   }
   const code = isAuthError(error) ? error.code : 'auth/internal-error';
   const kind = classifyTotpErrorCode(code);
@@ -313,84 +269,13 @@ export function requireVisibleTotpEnrollment(enrolledAfterRefresh: boolean): voi
   }
 }
 
-/**
- * Confirmed enrollment clears the open session. Unconfirmed enrollment stays
- * locked. A development diagnostic cannot change either result.
- */
-export async function applyTotpEnrollmentResult(input: {
-  production: boolean;
-  enrolledAfterRefresh: boolean;
-  diagnoseUnconfirmed: () => Promise<void>;
-  forgetEnrollment: () => void;
-}): Promise<void> {
-  if (shouldRunTotpEnrollmentDiagnostic(input.production, input.enrolledAfterRefresh)) {
-    try {
-      await input.diagnoseUnconfirmed();
-    } catch {
-      // A diagnostic failure must not change the locked enrollment result.
-    }
-  }
-  requireVisibleTotpEnrollment(input.enrolledAfterRefresh);
-  input.forgetEnrollment();
-}
-
-export async function hasEnrolledTotpAfterFactorRefresh(
-  forceRefreshIdToken: () => Promise<void>,
-  reload: () => Promise<void>,
-  hasEnrolledTotp: () => boolean,
-): Promise<boolean> {
-  await forceRefreshIdToken();
-  await reload();
-  return hasEnrolledTotp();
-}
-
-/**
- * Successful `enroll()` updates user tokens and revokes existing refresh
- * tokens. Confirm from the SDK factor list first, then `reload()` with that
- * new ID token. Do not call `getIdToken(true)` here.
- */
-export async function hasEnrolledTotpAfterEnrollment(
-  hasEnrolledTotp: () => boolean,
-  reload: () => Promise<void>,
-): Promise<boolean> {
-  if (hasEnrolledTotp()) {
-    return true;
-  }
-  await reload();
-  return hasEnrolledTotp();
-}
-
-export function createTotpChallengeSession(
-  resolver: MultiFactorResolver,
-  email?: string,
-): TotpChallengeSession {
-  const hint = selectTotpHint(resolver.hints);
-  if (!hint) {
-    throw new TotpMfaError('restart', AUTH_ERROR_MISSING_MFA_INFO, TOTP_NO_HINT_MESSAGE);
-  }
-  return {
-    resolver,
-    hint,
-    email,
-    hintDisplayName: hint.displayName,
-  };
-}
-
 @Injectable({ providedIn: 'root' })
 export class TotpMfaService {
   private readonly qrCode = inject(QrCodeService);
-  /**
-   * In-memory open enrollment for this app session. Deadline expiry does not
-   * clear it. A full page reload does, and the secret is never persisted.
-   */
+  private readonly backendSession = inject(BackendSessionService);
   private openEnrollment: { uid: string; session: TotpEnrollmentSession } | null = null;
   private unconfirmedEnrollmentUid: string | null = null;
   private enrollmentInProgressUid: string | null = null;
-  private factorReadFlights = new Map<string, Promise<boolean>>();
-
-  hasEnrolledTotp(user: User | null): boolean {
-    return user !== null && hasTotpFactor(multiFactor(user).enrolledFactors);
-  }
 
   markEnrollmentInProgress(uid: string): void {
     this.enrollmentInProgressUid = uid;
@@ -406,54 +291,13 @@ export class TotpMfaService {
     return this.enrollmentInProgressUid === uid || this.openEnrollment?.uid === uid;
   }
 
-  async userHasEnrolledTotp(user: User): Promise<boolean> {
-    // Returning-user and admin-removed-factor reads cannot trust the cached
-    // list. Force a token refresh, reload, then read. Concurrent callers for
-    // the same uid share one in-flight refresh.
-    const existing = this.factorReadFlights.get(user.uid);
-    if (existing) {
-      return existing;
-    }
-    const flight = hasEnrolledTotpAfterFactorRefresh(
-      async () => {
-        await user.getIdToken(true);
-      },
-      () => user.reload(),
-      () => this.hasEnrolledTotp(user),
-    );
-    const tracked = flight.finally(() => {
-      if (this.factorReadFlights.get(user.uid) === tracked) {
-        this.factorReadFlights.delete(user.uid);
-      }
-    });
-    this.factorReadFlights.set(user.uid, tracked);
-    return tracked;
+  async userHasEnrolledTotp(): Promise<boolean> {
+    const me = await this.backendSession.fetchMe();
+    return Boolean(me?.hasActiveTotpFactor);
   }
 
-  async confirmEnrolledTotp(user: User): Promise<boolean> {
-    return hasEnrolledTotpAfterEnrollment(
-      () => this.hasEnrolledTotp(user),
-      () => user.reload(),
-    );
-  }
-
-  createAssertionSession(auth: Auth, error: MultiFactorError): TotpChallengeSession {
-    return createTotpChallengeSession(getMultiFactorResolver(auth, error), error.customData.email);
-  }
-
-  async completeChallenge(session: TotpChallengeSession, otp: string): Promise<UserCredential> {
-    const code = requireSixDigitTotpCode(otp);
-    try {
-      return await session.resolver.resolveSignIn(
-        TotpMultiFactorGenerator.assertionForSignIn(session.hint.uid, code),
-      );
-    } catch (error) {
-      throw toTotpMfaError(error);
-    }
-  }
-
-  openEnrollmentFor(user: User): TotpEnrollmentSession | null {
-    return reuseOpenEnrollment(this.openEnrollment, user.uid);
+  openEnrollmentFor(uid: string): TotpEnrollmentSession | null {
+    return reuseOpenEnrollment(this.openEnrollment, uid);
   }
 
   forgetOpenEnrollment(uid?: string): void {
@@ -466,8 +310,8 @@ export class TotpMfaService {
     this.clearEnrollmentInProgress(uid);
   }
 
-  rememberOpenEnrollment(user: User, session: TotpEnrollmentSession): void {
-    this.openEnrollment = { uid: user.uid, session };
+  rememberOpenEnrollment(uid: string, session: TotpEnrollmentSession): void {
+    this.openEnrollment = { uid, session };
   }
 
   markEnrollmentUnconfirmed(uid: string): void {
@@ -479,83 +323,63 @@ export class TotpMfaService {
   }
 
   async beginEnrollment(
-    user: User,
-    accountName: string,
-    options?: { skipEnrolledCheck?: boolean },
+    user: Pick<BackendUserRecord, 'uid' | 'email' | 'displayName'>,
+    _accountName: string,
+    options?: { skipEnrolledCheck?: boolean; replace?: boolean },
   ): Promise<TotpEnrollmentSession> {
     this.markEnrollmentInProgress(user.uid);
-    if (
-      !options?.skipEnrolledCheck &&
-      !canBeginTotpEnrollment(await this.userHasEnrolledTotp(user))
-    ) {
-      this.forgetOpenEnrollment(user.uid);
-      throw new TotpMfaError('restart', TOTP_ALREADY_ENROLLED_CODE, TOTP_ALREADY_ENROLLED_MESSAGE);
-    }
-    const existing = this.openEnrollmentFor(user);
-    if (existing) {
-      return existing;
-    }
-    const rawAccount = accountName.trim();
-    const secret = await TotpMultiFactorGenerator.generateSecret(
-      await multiFactor(user).getSession(),
-    );
-    const qrCodeUrl = buildTotpOtpauthUri({
-      issuer: TOTP_ISSUER,
-      accountName: rawAccount,
-      secretKey: secret.secretKey,
-      algorithm: secret.hashingAlgorithm,
-      digits: secret.codeLength,
-      periodSeconds: secret.codeIntervalSeconds,
-    });
-    const session: TotpEnrollmentSession = {
-      secret,
-      qrCodeUrl,
-      qrCodeDataUrl: this.qrCode.toDataUrl(qrCodeUrl),
-      secretKey: secret.secretKey,
-      accountName: rawAccount,
-      issuer: TOTP_ISSUER,
-      enrollmentCompletionDeadline: secret.enrollmentCompletionDeadline,
-      codeLength: secret.codeLength,
-      codeIntervalSeconds: secret.codeIntervalSeconds,
-    };
-    this.openEnrollment = { uid: user.uid, session };
-    return session;
-  }
-
-  async completeEnrollment(user: User, session: TotpEnrollmentSession, otp: string): Promise<void> {
-    requireOpenEnrollmentDeadline(session.enrollmentCompletionDeadline);
-    const code = requireSixDigitTotpCode(otp);
-    const production = environment.production;
-    emitTotpProbeEvent(production, { event: 'enroll-start' });
-    try {
-      await multiFactor(user).enroll(
-        TotpMultiFactorGenerator.assertionForEnrollment(session.secret, code),
-        TOTP_DISPLAY_NAME,
-      );
-    } catch (error) {
-      emitTotpProbeEvent(production, enrollResultFromThrown(error));
-      if (isAuthError(error) && error.code === AUTH_ERROR_SECOND_FACTOR_ALREADY_ENROLLED) {
-        if (await this.userHasEnrolledTotp(user)) {
-          this.forgetOpenEnrollment(user.uid);
-          return;
-        }
+    if (!options?.replace) {
+      const existing = this.openEnrollmentFor(user.uid);
+      if (existing) {
+        return existing;
       }
+    }
+    try {
+      const started = await this.backendSession.startTotpEnrollment(Boolean(options?.replace));
+      const session: TotpEnrollmentSession = {
+        factorId: started.factorId,
+        qrCodeUrl: started.qrCodeUrl,
+        qrCodeDataUrl: this.qrCode.toDataUrl(started.qrCodeUrl),
+        secretKey: started.secretKey,
+        accountName: started.accountName,
+        issuer: started.issuer,
+        enrollmentCompletionDeadline: started.enrollmentCompletionDeadline,
+        codeLength: started.codeLength,
+        codeIntervalSeconds: started.codeIntervalSeconds,
+      };
+      this.openEnrollment = { uid: user.uid, session };
+      return session;
+    } catch (error) {
       throw toTotpMfaError(error);
     }
-    emitTotpProbeEvent(production, { event: 'enroll-result', outcome: 'ok' });
-    const localEnrolled = await this.confirmEnrolledTotp(user);
-    emitTotpProbeEvent(production, summarizeLocalFactorCheck(multiFactor(user).enrolledFactors));
-    const lookup = await probeEnrollmentPersistence({
-      apiKey: environment.firebase.config.apiKey,
-      currentUid: user.uid,
-      getIdToken: (forceRefresh) => user.getIdToken(forceRefresh),
-    });
-    emitTotpProbeEvent(production, persistenceLookupEvent(lookup));
-    await applyTotpEnrollmentResult({
-      production,
-      enrolledAfterRefresh: enrollmentConfirmedFromProbe(production, localEnrolled, lookup),
-      diagnoseUnconfirmed: async () => undefined,
-      forgetEnrollment: () => this.forgetOpenEnrollment(user.uid),
-    });
+  }
+
+  async completeEnrollment(
+    uid: string,
+    session: TotpEnrollmentSession,
+    otp: string,
+  ): Promise<BackendUserRecord> {
+    requireOpenEnrollmentDeadline(session.enrollmentCompletionDeadline);
+    const code = requireSixDigitTotpCode(otp);
+    try {
+      const result = await this.backendSession.confirmTotpEnrollment(session.factorId, code);
+      this.forgetOpenEnrollment(uid);
+      return result.user;
+    } catch (error) {
+      throw toTotpMfaError(error);
+    }
+  }
+
+  async completeChallenge(
+    session: TotpChallengeSession,
+    otp: string,
+  ): Promise<BackendUserRecord> {
+    const code = requireSixDigitTotpCode(otp);
+    try {
+      const result = await this.backendSession.verifyTotpChallenge(session.challengeToken, code);
+      return result.user;
+    } catch (error) {
+      throw toTotpMfaError(error);
+    }
   }
 }

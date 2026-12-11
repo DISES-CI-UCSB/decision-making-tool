@@ -33,19 +33,25 @@ const TEST_SITE_FIREBASE_WEB_CONFIG = {
 };
 const firebaseFallback = process.argv.includes('--test-site') ? TEST_SITE_FIREBASE_WEB_CONFIG : {};
 
-// FIREBASE_* values always win. Without --test-site there is no fallback: a missing value fails the build
-// instead of silently using another project's settings.
+// Sign-in runs through the backend's Postgres + Google OAuth + TOTP auth; Firebase stays off unless FIREBASE_ENABLED=true.
+const firebaseEnabled = readBooleanEnv('FIREBASE_ENABLED', false);
+
+// FIREBASE_* values always win. With Firebase enabled and no --test-site, a missing value fails the build
+// instead of silently using another project's settings. With Firebase disabled, missing values stay empty.
+const readFirebaseEnv = firebaseEnabled
+  ? readRequiredEnv
+  : (key, fallback = '') => readOptionalEnv(key) || fallback;
 const firebaseConfig = {
-  apiKey: readRequiredEnv('FIREBASE_API_KEY', firebaseFallback.apiKey),
-  authDomain: readRequiredEnv('FIREBASE_AUTH_DOMAIN', firebaseFallback.authDomain),
-  projectId: readRequiredEnv('FIREBASE_PROJECT_ID', firebaseFallback.projectId),
+  apiKey: readFirebaseEnv('FIREBASE_API_KEY', firebaseFallback.apiKey),
+  authDomain: readFirebaseEnv('FIREBASE_AUTH_DOMAIN', firebaseFallback.authDomain),
+  projectId: readFirebaseEnv('FIREBASE_PROJECT_ID', firebaseFallback.projectId),
   storageBucket:
     readOptionalEnv('FIREBASE_STORAGE_BUCKET') || (firebaseFallback.storageBucket ?? ''),
-  messagingSenderId: readRequiredEnv(
+  messagingSenderId: readFirebaseEnv(
     'FIREBASE_MESSAGING_SENDER_ID',
     firebaseFallback.messagingSenderId,
   ),
-  appId: readRequiredEnv('FIREBASE_APP_ID', firebaseFallback.appId),
+  appId: readFirebaseEnv('FIREBASE_APP_ID', firebaseFallback.appId),
   measurementId:
     readOptionalEnv('FIREBASE_MEASUREMENT_ID') || (firebaseFallback.measurementId ?? ''),
 };
@@ -58,7 +64,7 @@ export const environment = {
   production: true,
   defaultLanguage,
   firebase: {
-    enabled: true,
+    enabled: ${firebaseEnabled},
     config: ${toTsObjectLiteral(firebaseConfig, 4)},
   },
   googleClientId: ${toTsString(readOptionalEnv('GOOGLE_CLIENT_ID'))},
@@ -86,7 +92,7 @@ export type AppEnvironment = typeof environment;
 
 await writeFile(productionEnvironmentPath, environmentFile, 'utf-8');
 console.log(
-  `[write-production-environment] wrote Firebase-enabled Angular production environment (Firebase project ${firebaseConfig.projectId})`,
+  `[write-production-environment] wrote the Angular production environment (Firebase ${firebaseEnabled ? `enabled, project ${firebaseConfig.projectId}` : 'disabled'})`,
 );
 
 async function loadLocalEnvIfPresent(envPath) {
