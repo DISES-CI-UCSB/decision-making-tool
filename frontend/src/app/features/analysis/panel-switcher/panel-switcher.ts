@@ -617,6 +617,7 @@ export class PanelSwitcherComponent {
   private readonly goalsModalSpeciesViewport = viewChild<CdkVirtualScrollViewport>(
     'goalsModalSpeciesViewport',
   );
+  private readonly mecModalViewport = viewChild<CdkVirtualScrollViewport>('mecModalViewport');
   protected readonly customAoiSpeciesInventoryRequested = signal(false);
   protected readonly customAoiAreaProfileEnabled = FEATURE_FLAGS.customAoiAreaProfile;
   private readonly aoiSpeciesColorSlotByPalette: Record<ChartPaletteId, Record<string, number>> = {
@@ -1667,6 +1668,18 @@ export class PanelSwitcherComponent {
       }
     });
 
+    // The MEC list can be created before its dialog is shown. It then records a height of 0, draws too few
+    // rows and leaves blank space while scrolling, so it re-measures whenever its real size changes.
+    effect((onCleanup) => {
+      const viewport = this.mecModalViewport();
+      if (!viewport || typeof ResizeObserver === 'undefined') {
+        return;
+      }
+      const observer = new ResizeObserver(() => viewport.checkViewportSize());
+      observer.observe(viewport.elementRef.nativeElement);
+      onCleanup(() => observer.disconnect());
+    });
+
     this.destroyRef.onDestroy(() => {
       this.stopCustomAoiSpeciesLoadingStages();
       this.cancelGoalsModalPreparation();
@@ -2103,6 +2116,10 @@ export class PanelSwitcherComponent {
       tooltip.showPopover();
     }
 
+    this.positionMethodologyTooltip(trigger, tooltip);
+  }
+
+  private positionMethodologyTooltip(trigger: HTMLElement, tooltip: HTMLElement): void {
     const triggerRect = trigger.getBoundingClientRect();
     const tooltipRect = tooltip.getBoundingClientRect();
     const viewportPadding = 16;
@@ -2127,6 +2144,42 @@ export class PanelSwitcherComponent {
 
     if (tooltip?.matches(':popover-open')) {
       tooltip.hidePopover();
+    }
+  }
+
+  /** Keeps help open while the pointer or keyboard focus is on it, so its source link stays reachable. */
+  protected hideMethodologyTooltipUnlessInUse(event: Event, tooltipId: string): void {
+    const help = event.currentTarget as HTMLElement;
+    const inUse =
+      event.type === 'focusout'
+        ? help.contains((event as FocusEvent).relatedTarget as Node | null) ||
+          help.matches(':hover')
+        : help.matches(':focus-within');
+
+    if (!inUse) {
+      this.hideMethodologyTooltip(tooltipId);
+    }
+  }
+
+  /** Open help is placed against the viewport, so it has to be moved along with its icon on scroll. */
+  protected followScrolledMethodologyTooltips(event: Event): void {
+    const scroller = event.target as HTMLElement;
+    const visible = scroller.getBoundingClientRect();
+
+    for (const tooltip of scroller.querySelectorAll<HTMLElement>(
+      '.v3-methodology-tooltip-interactive',
+    )) {
+      const help = tooltip.parentElement;
+      if (!help || !tooltip.matches(':popover-open')) {
+        continue;
+      }
+
+      const helpRect = help.getBoundingClientRect();
+      if (helpRect.bottom < visible.top || helpRect.top > visible.bottom) {
+        tooltip.hidePopover();
+      } else {
+        this.positionMethodologyTooltip(help, tooltip);
+      }
     }
   }
 

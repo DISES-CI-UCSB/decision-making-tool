@@ -224,6 +224,10 @@ export const CONSERVATION_AREA_REFERENCE_LAYER_IDS = [
   'biosphere_reserves',
   'reservas_forestales_ley_2_1959',
 ] as const;
+/** Sidebar row IDs (`layer-<manifest id>`) of the conservation designations above. */
+export function isConservationAreaReferenceRowId(rowId: string): boolean {
+  return CONSERVATION_AREA_REFERENCE_LAYER_IDS.some((layerId) => rowId === `layer-${layerId}`);
+}
 export const MANIFEST_LAYER_ID_BY_OVERLAY_ROW_ID = Object.fromEntries(
   Object.entries(MANIFEST_OVERLAY_ROW_BY_LAYER_ID).map(([layerId, rowId]) => [rowId, layerId]),
 ) as Record<string, string>;

@@ -56,7 +56,7 @@
           </option>
           @for (group of speciesGroups(); track group; let index = $index) {
             <option [id]="'custom-aoi-species-inventory-group-option-' + index" [value]="group">
-              {{ group }}
+              {{ speciesGroupLabelKey(group) | translate }}
             </option>
           }
         </select>
@@ -365,7 +365,7 @@
                     class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600"
                   >
                     <span [id]="'custom-aoi-species-inventory-group-value-' + index">
-                      {{ record.group }}
+                      {{ speciesGroupLabelKey(record.group) | translate }}
                     </span>
                     <span
                       [id]="'custom-aoi-species-inventory-iucn-value-' + index"

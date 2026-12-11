@@ -87,7 +87,8 @@
     "regionalCorporationsTitle": "Regional autonomous corporations",
     "regionalCorporationsDescription": "Regional environmental authorities that can participate in the broader conservation planning collaboration.",
     "acknowledgementsTitle": "Acknowledgements",
-    "acknowledgementsDescription": "This tool was adapted from concepts originally developed for the Where to Work tool by the Nature Conservancy of Canada and Carleton University. The first iteration of this tool was developed by the UNDP Global Programme on Nature for Development, and with financial support from the Bezos Earth Fund. The most recent iteration has been developed by the ECOPLAN team, with financial support from NSF, UCSB, and CI. Data and modeling methods were developed by the Mesa Nacional de Prioridades de Conservación and other institutions and organizations listed above, and implemented by the ECOPLAN team."
+    "acknowledgementsDescription": "This tool was adapted from concepts originally developed for the Where to Work tool by the Nature Conservancy of Canada and Carleton University. The first iteration of this tool was developed by the UNDP Global Programme on Nature for Development, and with financial support from the Bezos Earth Fund. The most recent iteration has been developed by the ECOPLAN team, with financial support from NSF, UCSB, and CI. Data and modeling methods were developed by the Mesa Nacional de Prioridades de Conservación and other institutions and organizations listed above, and implemented by the ECOPLAN team.",
+    "acknowledgementsSpeciesModels": "We acknowledge support for the development of the species distribution models from the National Geographic Society through the “AI for Earth Innovation Grant” program (Grant NGS-86896T-21) and NASA (Grants 80NSSC18K0406 and 80NSSC21K1351)."
   },
   "guide": {
     "kicker": "User guide",
@@ -111,7 +112,76 @@
   },
   "auth": {
     "tierTwoPageTitle": "Tier 2 feature area",
-    "tierTwoPageDescription": "This route is accessible only to DecisionMaker and Manager accounts."
+    "tierTwoPageDescription": "This route is accessible only to DecisionMaker and Manager accounts.",
+    "modal": {
+      "close": "Close sign-in dialog",
+      "cancel": "Cancel",
+      "signInAgain": "Sign in with Google again",
+      "verifying": "Verifying…",
+      "codeLabel": "Authentication code",
+      "supportCode": "Support code: {{code}}",
+      "entry": {
+        "title": "Sign in with Google",
+        "requirementGoogle": "A Google account is required. Email and password sign-in is not available.",
+        "requirementAuthenticator": "Google sign-in creates your account. Then set up an authenticator app. SMS is not used, and an administrator does not have to approve the account.",
+        "continueWithGoogle": "Continue with Google",
+        "sessionNotice": "Sessions last 7 days. We don’t track you when you’re not signed in."
+      },
+      "scannerNotice": {
+        "title": "Your authenticator was removed",
+        "removed": "You set up an authenticator for this account, but it has since been removed. Your organization’s email security most likely removed it.",
+        "explanation": "After setup, you get an email with a link to undo the change. Some email security tools open every link in an email to check it, and opening that link removes the authenticator. You did nothing wrong.",
+        "stepsTitle": "What to do now",
+        "stepSetUpAgain": "Set up your authenticator again now. You don’t need to wait for the email or open it.",
+        "stepExcludeBeforeDomain": "Ask your IT team to exclude links to",
+        "stepExcludeAfterDomain": "from email link scanning. Until they do, this can happen again.",
+        "stepContactAdmin": "If your authenticator keeps disappearing, contact the DISES administrator.",
+        "setUpAgain": "Set up authenticator again"
+      },
+      "enroll": {
+        "title": "Set up authenticator",
+        "instructions": "Scan this QR code with an authenticator app, then enter the 6-digit code.",
+        "supportedApps": "Works with Duo Mobile, Google Authenticator, Authy, 1Password, or Microsoft Authenticator.",
+        "duoHintBeforeIssuer": "Duo Mobile lists this as a Third Party account named",
+        "qrAlt": "Authenticator QR code",
+        "cantScan": "Can’t scan? Enter this key instead",
+        "settingUp": "Setting up…",
+        "verifyAndContinue": "Verify and continue",
+        "newQrCode": "Create a new QR code"
+      },
+      "challenge": {
+        "title": "Enter authenticator code",
+        "instructions": "Open your authenticator app and enter the 6-digit code.",
+        "duoHintBeforeIssuer": "In Duo Mobile this is a Third Party account named",
+        "duoHintAfterIssuer": ". Use that entry — not a text message.",
+        "lost": "Lost your authenticator?",
+        "contactAdmin": "Contact your administrator",
+        "resetNext": "to reset MFA, then scan a new Eco Plan Tool QR.",
+        "verify": "Verify"
+      },
+      "errors": {
+        "signInFailed": "Google sign-in failed. Please try again.",
+        "signInUnfinished": "Google sign-in did not finish. Please try again.",
+        "signInCancelled": "Google sign-in was cancelled or could not be displayed.",
+        "popupBlocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site, then try again.",
+        "network": "Google sign-in could not reach the network. Check your connection and try again.",
+        "tooManyRequests": "Too many sign-in attempts. Wait a few minutes, then try again.",
+        "accountNotActive": "This Google account is not active. Contact an administrator for help."
+      },
+      "totpErrors": {
+        "retry": "That code was incorrect or expired. Try the current 6-digit code.",
+        "format": "Enter the 6-digit code from your authenticator app.",
+        "noAuthenticator": "This account needs an authenticator app. SMS is not supported.",
+        "restart": "This sign-in challenge expired. Sign in with Google again.",
+        "userTokenExpired": "This sign-in expired. Sign in with Google again to continue authenticator setup.",
+        "unconfirmed": "The authenticator code was not confirmed yet. Keep this QR code and enter the current 6-digit code again.",
+        "replaceWarning": "Creating a new QR code stops the Eco Plan Tool entry already in Duo Mobile from working.",
+        "replaceRequired": "This authenticator setup can no longer be confirmed. Create a new QR code to replace it.",
+        "recentLogin": "Google confirmed this sign-in. The same QR code is still valid. Enter the current 6-digit code.",
+        "recentLoginFailed": "Google needs a fresh sign-in before this authenticator can be saved. The same QR code is still valid. Try again, then enter the current code.",
+        "alreadyEnrolled": "This account already has an authenticator app. Continue signing in."
+      }
+    }
   },
   "shared": {
     "demoPanelTitle": "Shared Components Demo",

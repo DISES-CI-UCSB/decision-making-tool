@@ -87,7 +87,8 @@
     "regionalCorporationsTitle": "Corporaciones autónomas regionales",
     "regionalCorporationsDescription": "Autoridades ambientales regionales que pueden participar en la colaboración más amplia de planificación para la conservación.",
     "acknowledgementsTitle": "Agradecimientos",
-    "acknowledgementsDescription": "Esta herramienta se adaptó a partir de conceptos desarrollados originalmente para la herramienta Where to Work de Nature Conservancy of Canada y Carleton University. La primera iteración de esta herramienta fue desarrollada por el Programa Global sobre Naturaleza para el Desarrollo del PNUD, con el apoyo financiero del Bezos Earth Fund. La iteración más reciente ha sido desarrollada por el equipo ECOPLAN, con el apoyo financiero de NSF, UCSB y CI. Los datos y los métodos de modelación fueron desarrollados por la Mesa Nacional de Prioridades de Conservación y otras instituciones y organizaciones mencionadas arriba, e implementados por el equipo ECOPLAN."
+    "acknowledgementsDescription": "Esta herramienta se adaptó a partir de conceptos desarrollados originalmente para la herramienta Where to Work de Nature Conservancy of Canada y Carleton University. La primera iteración de esta herramienta fue desarrollada por el Programa Global sobre Naturaleza para el Desarrollo del PNUD, con el apoyo financiero del Bezos Earth Fund. La iteración más reciente ha sido desarrollada por el equipo ECOPLAN, con el apoyo financiero de NSF, UCSB y CI. Los datos y los métodos de modelación fueron desarrollados por la Mesa Nacional de Prioridades de Conservación y otras instituciones y organizaciones mencionadas arriba, e implementados por el equipo ECOPLAN.",
+    "acknowledgementsSpeciesModels": "Agradecimientos por el apoyo para el desarrollo de los modelos de distribución de especies a National Geographic Society a través de la convocatoria «AI for Earth Innovation Grant» (Grant NGS-86896T-21) y NASA (Grants 80NSSC18K0406 y 80NSSC21K1351)."
   },
   "guide": {
     "kicker": "Guía de uso",
@@ -111,7 +112,76 @@
   },
   "auth": {
     "tierTwoPageTitle": "Área de funcionalidades de Nivel 2",
-    "tierTwoPageDescription": "Esta ruta solo es accesible para cuentas DecisionMaker y Manager."
+    "tierTwoPageDescription": "Esta ruta solo es accesible para cuentas DecisionMaker y Manager.",
+    "modal": {
+      "close": "Cerrar el cuadro de inicio de sesión",
+      "cancel": "Cancelar",
+      "signInAgain": "Iniciar sesión con Google de nuevo",
+      "verifying": "Verificando…",
+      "codeLabel": "Código de autenticación",
+      "supportCode": "Código de soporte: {{code}}",
+      "entry": {
+        "title": "Iniciar sesión con Google",
+        "requirementGoogle": "Se necesita una cuenta de Google. No es posible iniciar sesión con correo electrónico y contraseña.",
+        "requirementAuthenticator": "Al iniciar sesión con Google se crea su cuenta. Después, configure una aplicación de autenticación. No se usan mensajes SMS y no es necesario que un administrador apruebe la cuenta.",
+        "continueWithGoogle": "Continuar con Google",
+        "sessionNotice": "Las sesiones duran 7 días. No le hacemos seguimiento cuando no ha iniciado sesión."
+      },
+      "scannerNotice": {
+        "title": "Se eliminó su autenticador",
+        "removed": "Usted configuró un autenticador para esta cuenta, pero después fue eliminado. Lo más probable es que lo haya eliminado el sistema de seguridad de correo de su organización.",
+        "explanation": "Después de la configuración, usted recibe un correo con un enlace para deshacer el cambio. Algunas herramientas de seguridad de correo abren todos los enlaces de un mensaje para revisarlos, y al abrir ese enlace se elimina el autenticador. Usted no hizo nada mal.",
+        "stepsTitle": "Qué hacer ahora",
+        "stepSetUpAgain": "Configure su autenticador de nuevo ahora. No necesita esperar el correo ni abrirlo.",
+        "stepExcludeBeforeDomain": "Pida a su equipo de TI que excluya los enlaces a",
+        "stepExcludeAfterDomain": "del análisis de enlaces del correo. Mientras no lo hagan, esto puede volver a ocurrir.",
+        "stepContactAdmin": "Si su autenticador sigue desapareciendo, contacte al administrador de DISES.",
+        "setUpAgain": "Configurar el autenticador de nuevo"
+      },
+      "enroll": {
+        "title": "Configurar autenticador",
+        "instructions": "Escanee este código QR con una aplicación de autenticación y luego ingrese el código de 6 dígitos.",
+        "supportedApps": "Funciona con Duo Mobile, Google Authenticator, Authy, 1Password o Microsoft Authenticator.",
+        "duoHintBeforeIssuer": "Duo Mobile la muestra como una cuenta de terceros (Third Party) llamada",
+        "qrAlt": "Código QR del autenticador",
+        "cantScan": "¿No puede escanearlo? Ingrese esta clave",
+        "settingUp": "Configurando…",
+        "verifyAndContinue": "Verificar y continuar",
+        "newQrCode": "Crear un código QR nuevo"
+      },
+      "challenge": {
+        "title": "Ingrese el código del autenticador",
+        "instructions": "Abra su aplicación de autenticación e ingrese el código de 6 dígitos.",
+        "duoHintBeforeIssuer": "En Duo Mobile es una cuenta de terceros (Third Party) llamada",
+        "duoHintAfterIssuer": ". Use esa entrada, no un mensaje de texto.",
+        "lost": "¿Perdió su autenticador?",
+        "contactAdmin": "Contacte a su administrador",
+        "resetNext": "para restablecer la autenticación multifactor (MFA) y luego escanee un nuevo código QR de Eco Plan Tool.",
+        "verify": "Verificar"
+      },
+      "errors": {
+        "signInFailed": "No se pudo iniciar sesión con Google. Inténtelo de nuevo.",
+        "signInUnfinished": "El inicio de sesión con Google no terminó. Inténtelo de nuevo.",
+        "signInCancelled": "El inicio de sesión con Google se canceló o no se pudo mostrar.",
+        "popupBlocked": "Su navegador bloqueó la ventana de inicio de sesión de Google. Permita las ventanas emergentes para este sitio e inténtelo de nuevo.",
+        "network": "El inicio de sesión con Google no pudo conectarse a la red. Revise su conexión e inténtelo de nuevo.",
+        "tooManyRequests": "Demasiados intentos de inicio de sesión. Espere unos minutos e inténtelo de nuevo.",
+        "accountNotActive": "Esta cuenta de Google no está activa. Contacte a un administrador para obtener ayuda."
+      },
+      "totpErrors": {
+        "retry": "Ese código era incorrecto o ya venció. Pruebe con el código actual de 6 dígitos.",
+        "format": "Ingrese el código de 6 dígitos de su aplicación de autenticación.",
+        "noAuthenticator": "Esta cuenta necesita una aplicación de autenticación. No se admiten mensajes SMS.",
+        "restart": "Esta verificación de inicio de sesión venció. Inicie sesión con Google de nuevo.",
+        "userTokenExpired": "Este inicio de sesión venció. Inicie sesión con Google de nuevo para continuar la configuración del autenticador.",
+        "unconfirmed": "Todavía no se confirmó el código del autenticador. Conserve este código QR e ingrese de nuevo el código actual de 6 dígitos.",
+        "replaceWarning": "Si crea un código QR nuevo, la entrada de Eco Plan Tool que ya está en Duo Mobile dejará de funcionar.",
+        "replaceRequired": "Esta configuración del autenticador ya no se puede confirmar. Cree un código QR nuevo para reemplazarla.",
+        "recentLogin": "Google confirmó este inicio de sesión. El mismo código QR sigue siendo válido. Ingrese el código actual de 6 dígitos.",
+        "recentLoginFailed": "Google necesita que inicie sesión de nuevo antes de guardar este autenticador. El mismo código QR sigue siendo válido. Inténtelo de nuevo y luego ingrese el código actual.",
+        "alreadyEnrolled": "Esta cuenta ya tiene una aplicación de autenticación. Continúe con el inicio de sesión."
+      }
+    }
   },
   "shared": {
     "demoPanelTitle": "Demostración de componentes compartidos",

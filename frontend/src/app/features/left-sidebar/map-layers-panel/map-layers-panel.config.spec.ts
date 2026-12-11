@@ -3,6 +3,7 @@ import {
   IAVH_ECOSYSTEM_BIOME_GROUPS,
 } from './map-layers-panel-ecosystem.config';
 import {
+  isConservationAreaReferenceRowId,
   MANIFEST_LAYER_ID_BY_OVERLAY_ROW_ID,
   MANIFEST_OVERLAY_ROW_BY_LAYER_ID,
   SIDEBAR_MANIFEST_CATEGORY_BINDINGS,
@@ -80,6 +81,19 @@ describe('map layer catalog invariants', () => {
     )) {
       expect(MANIFEST_LAYER_ID_BY_OVERLAY_ROW_ID[overlayRowId]).toBe(manifestLayerId);
     }
+  });
+
+  it('recognizes the conservation-designation rows by their sidebar row IDs', () => {
+    expect(
+      ['layer-ramsar', 'layer-biosphere_reserves', 'layer-reservas_forestales_ley_2_1959'].map(
+        isConservationAreaReferenceRowId,
+      ),
+    ).toEqual([true, true, true]);
+    expect(
+      ['ramsar', 'overlay-omecs', 'layer-omecs', 'layer-runap'].map(
+        isConservationAreaReferenceRowId,
+      ),
+    ).toEqual([false, false, false, false]);
   });
 
   it('maps every species-richness taxon row to its layer definition', () => {

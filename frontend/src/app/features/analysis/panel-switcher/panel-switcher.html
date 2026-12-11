@@ -204,7 +204,11 @@
                 </div>
               </div>
             </header>
-            <div id="right-sidebar-v3-overview-body" class="v3-panel-body">
+            <div
+              id="right-sidebar-v3-overview-body"
+              class="v3-panel-body"
+              (scroll)="followScrolledMethodologyTooltips($event)"
+            >
               <section
                 id="right-sidebar-v3-overview-goals-widget"
                 class="rounded-lg border border-emerald-200 bg-linear-to-b from-emerald-50 to-white p-3.5"
@@ -1576,6 +1580,34 @@
                                         entry.id
                                       "
                                       class="v3-methodology-help"
+                                      (mouseenter)="
+                                        showMethodologyTooltip(
+                                          $event,
+                                          'right-sidebar-v3-overview-ecosystem-services-methodology-tooltip-' +
+                                            entry.id
+                                        )
+                                      "
+                                      (mouseleave)="
+                                        hideMethodologyTooltipUnlessInUse(
+                                          $event,
+                                          'right-sidebar-v3-overview-ecosystem-services-methodology-tooltip-' +
+                                            entry.id
+                                        )
+                                      "
+                                      (focusin)="
+                                        showMethodologyTooltip(
+                                          $event,
+                                          'right-sidebar-v3-overview-ecosystem-services-methodology-tooltip-' +
+                                            entry.id
+                                        )
+                                      "
+                                      (focusout)="
+                                        hideMethodologyTooltipUnlessInUse(
+                                          $event,
+                                          'right-sidebar-v3-overview-ecosystem-services-methodology-tooltip-' +
+                                            entry.id
+                                        )
+                                      "
                                     >
                                       <button
                                         [id]="
@@ -1606,7 +1638,8 @@
                                           entry.id
                                         "
                                         role="tooltip"
-                                        class="v3-methodology-tooltip"
+                                        popover="manual"
+                                        class="v3-methodology-tooltip v3-methodology-tooltip-overlay v3-methodology-tooltip-interactive"
                                       >
                                         <span
                                           [id]="
@@ -7027,7 +7060,7 @@
                 @for (heading of expandedMecColumnHeadings; track heading.id) {
                   <th
                     [id]="'aoi-mec-modal-heading-' + heading.id"
-                    class="aoi-mec-modal-data-heading top-[31px]"
+                    class="aoi-mec-modal-data-heading"
                     scope="col"
                   >
                     <app-table-header-tooltip
@@ -7071,6 +7104,7 @@
                   [attr.colspan]="isExpandedMecState() ? 7 : 3"
                 >
                   <cdk-virtual-scroll-viewport
+                    #mecModalViewport
                     id="aoi-mec-modal-virtual-viewport"
                     class="block h-[48vh] max-h-120 min-h-40 w-full overflow-x-hidden! overflow-y-auto"
                     [itemSize]="mecModalVirtualRowSize"

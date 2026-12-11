@@ -340,6 +340,66 @@ describeInBrowser('MapLayersPanel Add responsiveness in Chromium', () => {
     ).toContain(detail);
   });
 
+  it('styles and removes a conservation-designation layer through its Displayed Layers row', async () => {
+    const fixture = TestBed.createComponent(MapLayersPanelComponent);
+    const component = fixture.componentInstance as unknown as {
+      manifestSidebarLayerGroups: { set: (groups: ManifestSidebarLayerGroup[]) => void };
+      reconcileManifestRows: (groups: ManifestSidebarLayerGroup[]) => void;
+      overlays: {
+        update: (
+          updater: (rows: { id: string; selected: boolean }[]) => { id: string; selected: boolean }[],
+        ) => void;
+      };
+    };
+    const manifestGroups = [ramsarManifestGroup()];
+    component.manifestSidebarLayerGroups.set(manifestGroups);
+    component.reconcileManifestRows(manifestGroups);
+    // Same row the Display button adds: these layers live in `overlays` but keep a `layer-` ID.
+    component.overlays.update((rows) =>
+      rows.map((row) =>
+        row.id === 'layer-ramsar' ? { ...row, selected: true, visible: true, expanded: true } : row,
+      ),
+    );
+    fixture.detectChanges();
+    await waitForPostPaintTask();
+
+    // The appearance popover is portaled out of the component, so look elements up on the whole document.
+    const rowElement = (id: string) => document.getElementById(id);
+    const fillChip = rowElement('map-layers-selected-layer-row-fill-chip-button-layer-ramsar');
+    expect(fillChip).not.toBeNull();
+    expect(rowElement('map-layers-selected-layer-row-border-chip-button-layer-ramsar')).not.toBeNull();
+
+    fillChip?.click();
+    const hatchId = 'map-layers-selected-layer-appearance-fill-style-hatch-button-layer-ramsar';
+    const dashedId = 'map-layers-selected-layer-appearance-border-style-dashed-button-layer-ramsar';
+    // The popover renders once it has positioned itself, a moment after the click.
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(rowElement(hatchId)).not.toBeNull();
+      expect(rowElement(dashedId)).not.toBeNull();
+    });
+    vi.clearAllMocks();
+    const hatch = rowElement(hatchId);
+    const dashed = rowElement(dashedId);
+    hatch?.click();
+    dashed?.click();
+    fixture.detectChanges();
+
+    await vi.waitFor(() =>
+      expect(manifestRasterSync).toHaveBeenLastCalledWith(
+        'layer-ramsar',
+        expect.objectContaining({ fillStyle: 'hatch', borderStyle: 'dashed' }),
+        { selected: true },
+      ),
+    );
+
+    rowElement('map-layers-selected-layer-row-remove-button-layer-ramsar')?.click();
+    fixture.detectChanges();
+    await waitForPostPaintTask();
+
+    expect(rowElement('map-layers-selected-layer-row-layer-ramsar')).toBeNull();
+  });
+
   it('filters the available catalog for a marine solution without clearing hidden selections', () => {
     TestBed.inject(TranslateService).setTranslation('en', {
       mapLayersPanel: {
@@ -521,6 +581,29 @@ function omecManifestGroup(): ManifestSidebarLayerGroup {
         rendering: { valueType: 'binary', renderMode: 'mask', selectedColor: '#c026d3' },
         hasDisplayAsset: true,
         isSpeciesCollection: false,
+      },
+    ],
+  };
+}
+
+function ramsarManifestGroup(): ManifestSidebarLayerGroup {
+  const group = omecManifestGroup();
+  return {
+    ...group,
+    sidebarCategoryId: 'ecosystems',
+    title: 'Ecosystems',
+    spanishLabel: 'Ecosistemas',
+    englishLabel: 'Ecosystems',
+    rows: [
+      {
+        ...group.rows[0],
+        id: 'ramsar',
+        name: 'Ramsar Wetlands',
+        spanishLabel: 'Humedales RAMSAR',
+        englishLabel: 'Ramsar Wetlands',
+        sidebarCategoryId: 'ecosystems',
+        dataRole: 'reference_layer',
+        displayUrl: '/ramsar.geojson',
       },
     ],
   };

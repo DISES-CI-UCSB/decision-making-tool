@@ -51,6 +51,20 @@ const isOrinoquiaFile = ({ objectKey }: FileRequestRecord) =>
 const isSignedBucketRead = ({ route }: FileRequestRecord) => route === 'bucket-signed';
 const loadedOk = ({ status, failure }: FileRequestRecord) => failure === null && (status === 200 || status === 206);
 
+/** A request that has neither a reply nor a failure yet is still loading. */
+const stillLoading = ({ status, failure }: { status: number | null; failure: string | null }) =>
+  status === null && failure === null;
+
+/**
+ * Waits up to `timeoutMs` for requests the page has already started to finish, so a file that is still
+ * loading when the layer reads as displayed is not counted as a failed request. Anything still loading
+ * after the wait is checked, and counted as failed, as before.
+ */
+async function waitForStartedRequests(isLoading: () => boolean, timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (isLoading() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+}
+
 function routeCounts(records: FileRequestRecord[]): string {
   const counts = new Map<string, number>();
   for (const { route } of records) counts.set(route, (counts.get(route) ?? 0) + 1);
@@ -99,6 +113,11 @@ test.describe('FBT-040', () => {
           await viewMap(page, whenServicesRespond);
           await displayLayer(page, 'Orinoquía Savannas', 'orinoquia_savannas.geojson', whenServicesRespond);
         });
+        await waitForStartedRequests(
+          () =>
+            orinoquiaRequests().some((record) => isSignedBucketRead(record) && stillLoading(record)) ||
+            signerCalls.some(stillLoading),
+        );
       } finally {
         await test.info().attach('live network summary', {
           body: JSON.stringify(networkSummary(), null, 2),
