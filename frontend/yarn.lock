@@ -5913,6 +5913,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"but-unzip@npm:^0.1.4":
+  version: 0.1.10
+  resolution: "but-unzip@npm:0.1.10"
+  checksum: 10c0/5463bfedbf22468d36d668d88c1f659a8b636556fadb2af398a3b072da0a65aa1fde5d521d8643049694749208ac109984c4c9b44b0d25ae27ef751f2fd16ce5
+  languageName: node
+  linkType: hard
+
 "bytes@npm:3.1.2, bytes@npm:^3.1.2, bytes@npm:~3.1.2":
   version: 3.1.2
   resolution: "bytes@npm:3.1.2"
@@ -7333,6 +7340,7 @@ __metadata:
     "@vercel/blob": "npm:^2.3.3"
     "@vitest/browser-playwright": "npm:4.1.11"
     angular-eslint: "npm:21.2.0"
+    but-unzip: "npm:^0.1.4"
     chart.js: "npm:^4.5.1"
     chartjs-plugin-datalabels: "npm:^2.2.0"
     eslint: "npm:^9.39.2"
@@ -7350,6 +7358,7 @@ __metadata:
     prettier: "npm:^3.8.1"
     qr: "npm:^0.7.0"
     rxjs: "npm:~7.8.0"
+    shpjs: "npm:^6.2.0"
     tailwindcss: "npm:^4.2.1"
     tslib: "npm:^2.3.0"
     typescript: "npm:~5.9.2"
@@ -10681,6 +10690,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"mgrs@npm:1.0.0":
+  version: 1.0.0
+  resolution: "mgrs@npm:1.0.0"
+  checksum: 10c0/a360853be5a3b4f4734dbf0a193851c08039ccb6077362ab0f890cccd170ef88b59585129757da9fea4d7a313d7dc3ee88f37f594fc1ae3e4e8efc5353144d77
+  languageName: node
+  linkType: hard
+
 "micromatch@npm:^4.0.8":
   version: 4.0.8
   resolution: "micromatch@npm:4.0.8"
@@ -11702,6 +11718,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"parsedbf@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "parsedbf@npm:2.0.0"
+  checksum: 10c0/83fbb36cd0f1707af0cd99b965b18b2c0155ecd9c42c82a2332c1ead52c1739ed6be873aa91e27016577f59b415bc304d0f0c8add1c79aec63717584df57aafb
+  languageName: node
+  linkType: hard
+
 "parseurl@npm:^1.3.3, parseurl@npm:~1.3.3":
   version: 1.3.3
   resolution: "parseurl@npm:1.3.3"
@@ -12096,6 +12119,21 @@ __metadata:
   version: 2.0.3
   resolution: "progress@npm:2.0.3"
   checksum: 10c0/1697e07cb1068055dbe9fe858d242368ff5d2073639e652b75a7eb1f2a1a8d4afd404d719de23c7b48481a6aa0040686310e2dac2f53d776daa2176d3f96369c
+  languageName: node
+  linkType: hard
+
+"proj4@npm:^2.1.4":
+  version: 2.23.0
+  resolution: "proj4@npm:2.23.0"
+  dependencies:
+    mgrs: "npm:1.0.0"
+    wkt-parser: "npm:^1.9.0"
+  peerDependencies:
+    geotiff: "*"
+  peerDependenciesMeta:
+    geotiff:
+      optional: true
+  checksum: 10c0/f7fef6991efcd6f1562691cd5bef261d4e641414a1dc8c3e2c65c7ac4e8a315916376ea563fae929e511bbf4d1f51a73ee4da781c62412d2137924e07836556f
   languageName: node
   linkType: hard
 
@@ -12957,6 +12995,17 @@ __metadata:
   version: 3.0.0
   resolution: "shebang-regex@npm:3.0.0"
   checksum: 10c0/1dbed0726dd0e1152a92696c76c7f06084eb32a90f0528d11acd764043aacf76994b2fb30aa1291a21bd019d6699164d048286309a278855ee7bec06cf6fb690
+  languageName: node
+  linkType: hard
+
+"shpjs@npm:^6.2.0":
+  version: 6.2.0
+  resolution: "shpjs@npm:6.2.0"
+  dependencies:
+    but-unzip: "npm:^0.1.4"
+    parsedbf: "npm:^2.0.0"
+    proj4: "npm:^2.1.4"
+  checksum: 10c0/5b5862ae186d4a2b8dafbf1d370bbf99c8be62bf2a3358bb256691fe549868a86c1846d32fe585bda5187cada2b9ec7c4e915b2821b58c5229ebc46a87ba102a
   languageName: node
   linkType: hard
 
@@ -14466,6 +14515,13 @@ __metadata:
     triple-beam: "npm:^1.3.0"
     winston-transport: "npm:^4.9.0"
   checksum: 10c0/341a8ccfb726120209d34e2466040e2ca72cadb1a3402c4fc90425facad002b81275675b4ab9b4432a624311bc47ef7c9fb7652c86fca454d2be2f2ee1882226
+  languageName: node
+  linkType: hard
+
+"wkt-parser@npm:^1.9.0":
+  version: 1.9.0
+  resolution: "wkt-parser@npm:1.9.0"
+  checksum: 10c0/5e82ec2f72e5978b3cb15ed3c4d798e401d142b0a810a970e996bf196c348e97099ca3a97a5523531003ff094a0d5b00cb99941a4c098535816ee200c54a41f0
   languageName: node
   linkType: hard
 

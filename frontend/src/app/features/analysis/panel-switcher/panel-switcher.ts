@@ -757,6 +757,9 @@ export class PanelSwitcherComponent {
   );
   protected readonly selectedAoi = this.appState.selectedAOI$;
   protected readonly customAoiGeometry = this.appState.customAOIGeometry$;
+  protected readonly customAoiUpload = this.appState.customAoiUpload$;
+  protected readonly isReadingCustomAoiUpload = signal(false);
+  protected readonly customAoiUploadErrorKey = signal<string | null>(null);
   protected readonly comparisonSolution = this.appState.comparisonSolution$;
   protected readonly comparisonCandidateName = computed(
     () =>
@@ -1657,6 +1660,13 @@ export class PanelSwitcherComponent {
   ];
 
   constructor() {
+    // A failed upload's message is stale once the user draws instead (from the card or the map button).
+    effect(() => {
+      if (this.customAoiDrawStatus() === 'drawing') {
+        this.customAoiUploadErrorKey.set(null);
+      }
+    });
+
     effect(() => {
       if (!this.customAoiSpeciesInventoryRequested()) {
         return;
@@ -2198,6 +2208,27 @@ export class PanelSwitcherComponent {
 
   protected requestCustomAoiDrawClear(): void {
     this.appState.requestCustomAoiDrawClear();
+  }
+
+  protected async uploadCustomAoiShapefile(input: HTMLInputElement): Promise<void> {
+    const files = Array.from(input.files ?? []);
+    input.value = ''; // so picking the same file again still fires (change)
+    if (files.length === 0 || !this.activeSolution()) {
+      return;
+    }
+
+    this.customAoiUploadErrorKey.set(null);
+    this.isReadingCustomAoiUpload.set(true);
+    try {
+      // Loaded on demand: most visitors never upload a file.
+      const { readShapefileAoi } = await import('@features/map/utils/shapefile-aoi');
+      this.appState.requestCustomAoiUpload(await readShapefileAoi(files));
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? 'unreadable';
+      this.customAoiUploadErrorKey.set(`analysis.aoi.selection.uploadErrors.${code}`);
+    } finally {
+      this.isReadingCustomAoiUpload.set(false);
+    }
   }
 
   protected hasOverviewMetricsCsvRows(): boolean {
