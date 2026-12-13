@@ -90,8 +90,6 @@ flowchart TD
 | `frontend/src/app/features/auth/services/admin-access-requests.service.ts` / `listPendingRequests()` | Lists pending requests for active admins. | Requires the current signed-in user to be an active admin in `users/{uid}`. |
 | `frontend/src/app/features/auth/services/admin-access-requests.service.ts` / `approveRequest()` | Batch writes the approved `users/{uid}` record and marks `accessRequests/{uid}` approved. | This is the main in-app approval path. |
 | `frontend/src/app/features/auth/services/admin-access-requests.service.ts` / `updateUserAccess()` | Updates tier/admin flags for an existing active user. | Used for post-approval role changes. |
-| `frontend/api/dev/manifest-style-publish.ts` / `publishManifestStyleRequest()` | Verifies a Firebase ID token server-side before protected manifest writes. | This is the current example of a trusted server boundary for higher-risk actions. |
-| `frontend/api/dev/manifest-style-publish.ts` / `hasManifestStylePublishAccess()` | Allows manifest publishing only for active Manager-tier, science publisher, admin, or `isAdmin` users. | This is the pattern to reuse for any future protected write. |
 
 ### Auth Ownership And Open Questions
 
@@ -136,18 +134,14 @@ flowchart TD
   I --> J
   J --> K["Angular UI reads asset URLs"]
   K --> L["Map and dashboards fetch rasters, metadata, metrics, and solutions from Blob or proxy"]
-  M["Manifest style editor publish API"] --> N["Verify Firebase ID token and user role"]
-  N --> O["Archive current manifest and put updated manifest with @vercel/blob"]
-  O --> J
 
   class A source
   class B storage
   class C,G scripts
   class D,H manifest
   class E local
-  class F,I,O publish
+  class F,I publish
   class J,K,L runtime
-  class M,N protected
 
   classDef source fill:#eff6ff,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
   classDef storage fill:#f8fafc,stroke:#475569,stroke-width:2px,color:#0f172a
@@ -156,7 +150,6 @@ flowchart TD
   classDef local fill:#fefce8,stroke:#ca8a04,stroke-width:2px,color:#713f12
   classDef publish fill:#ecfeff,stroke:#0891b2,stroke-width:2px,color:#164e63
   classDef runtime fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#14532d
-  classDef protected fill:#fef2f2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
 ```
 
 ### Function-Level Breakdown
@@ -176,9 +169,6 @@ flowchart TD
 | `frontend/src/app/core/services/layer-manifest.service.ts` / `loadManifestWithFallback()` | Loads the main manifest and falls back to local `/data/layer-manifest/manifest.json` if needed. | Adds cache busting for remote manifest requests. |
 | `frontend/src/app/core/services/layer-manifest.service.ts` / `getSpeciesManifest()` | Loads and caches the secondary species manifest. | The main manifest contains `speciesManifestUrl`; this function fetches that secondary file. |
 | `frontend/src/app/core/services/layer-manifest.service.ts` / `withProxiedBlobUrls()` | Rewrites public Blob URLs to a configured proxy path when `blobAssetProxyPath` is set. | Useful if Parques requires assets to be served through a controlled/proxied route. |
-| `frontend/api/dev/manifest-style-publish.ts` / `getBlobClient()` | Loads the `@vercel/blob` server client. | This API route performs server-side Blob writes, not browser-side writes. |
-| `frontend/api/dev/manifest-style-publish.ts` / `getCurrentManifestBlob()` | Lists the currently published manifest via `@vercel/blob`. | Uses the server-side `BLOB_READ_WRITE_TOKEN`. |
-| `frontend/api/dev/manifest-style-publish.ts` / `publishManifestStyleRequest()` | Verifies Firebase authorization, archives the current manifest, writes the updated manifest, and records the publish in Firestore. | This is the protected-write pattern for Blob-backed manifest updates. |
 
 ### Blob Ownership And Open Questions
 
@@ -186,7 +176,6 @@ flowchart TD
 - If public Blob URLs are not acceptable, should the app use a proxy path, private bucket, signed URLs, or institutional network controls?
 - Who should own and rotate `BLOB_READ_WRITE_TOKEN`?
 - What backup, retention, logging, and rollback policy should apply to `manifest/archive/` and species manifest archives?
-- Should manifest publish operations remain in Vercel serverless functions, or should Parques host the write path elsewhere?
 
 ## Meeting Questions For Andre And The Cloud Engineer
 
