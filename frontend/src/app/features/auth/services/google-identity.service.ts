@@ -39,11 +39,25 @@ interface GisCredentialResponse {
   credential: string;
 }
 
-interface GisPromptNotification {
-  isNotDisplayed?: () => boolean;
-  isSkippedMoment?: () => boolean;
-  isDismissedMoment?: () => boolean;
-  getDismissedReason?: () => string;
+export interface GoogleButtonOptions {
+  /** Language code for the button text, for example `en` or `es`. */
+  readonly locale: string;
+  /** Button width in pixels; Google accepts 200 to 400. */
+  readonly width: number;
+}
+
+/** Thrown when the Google button script fails to load or the button does not render in time. */
+export const GIS_BUTTON_UNAVAILABLE_MESSAGE = 'Google sign-in button could not be displayed.';
+export const GIS_BUTTON_RENDER_TIMEOUT_MS = 10_000;
+
+interface GisButtonConfig {
+  type: 'standard';
+  theme: 'outline';
+  size: 'large';
+  text: 'continue_with';
+  shape: 'rectangular';
+  width: number;
+  locale: string;
 }
 
 interface GisGlobal {
@@ -53,23 +67,9 @@ interface GisGlobal {
         client_id: string;
         callback: (response: GisCredentialResponse) => void;
       }): void;
-      prompt(listener?: (notification: GisPromptNotification) => void): void;
+      renderButton(parent: HTMLElement, options: GisButtonConfig): void;
     };
   };
-}
-
-export function isAbandonedGisPrompt(notification: unknown): boolean {
-  if (notification === null || typeof notification !== 'object') {
-    return false;
-  }
-  const prompt = notification as GisPromptNotification;
-  if (prompt.isNotDisplayed?.() === true || prompt.isSkippedMoment?.() === true) {
-    return true;
-  }
-  if (prompt.isDismissedMoment?.() === true) {
-    return prompt.getDismissedReason?.() !== 'credential_returned';
-  }
-  return false;
 }
 
 export function settleOnce<T>(
@@ -104,17 +104,31 @@ export class GoogleIdentityService {
   private readonly backendSession = inject(BackendSessionService);
   private scriptPromise: Promise<void> | null = null;
 
-  async signIn(): Promise<GoogleSignInResult> {
+  /**
+   * Finishes sign-in with a Google ID token. The token comes from Google's rendered button
+   * (via `renderButton`'s `onCredential`) or, in e2e builds only, from the test sign-in hook.
+   */
+  async signIn(credential?: string): Promise<GoogleSignInResult> {
     const testIdToken = testGoogleIdToken();
-    const googleProfile = testIdToken
-      ? this.decodeIdToken(testIdToken) ?? {
-          idToken: testIdToken,
-          name: 'Test User',
-          email: 'test@dmt-test.invalid',
-          avatarInitials: 'TU',
-          isStub: false,
-        }
-      : await this.signInWithGis();
+    let googleProfile: GoogleProfile;
+    if (testIdToken) {
+      googleProfile = this.decodeIdToken(testIdToken) ?? {
+        idToken: testIdToken,
+        name: 'Test User',
+        email: 'test@dmt-test.invalid',
+        avatarInitials: 'TU',
+        isStub: false,
+      };
+    } else {
+      if (!credential) {
+        throw new Error(GIS_SIGN_IN_CANCELLED_MESSAGE);
+      }
+      const decoded = this.decodeIdToken(credential);
+      if (!decoded) {
+        throw new Error('Could not decode Google ID token.');
+      }
+      googleProfile = decoded;
+    }
 
     const response = await this.backendSession.signInWithGoogleIdToken(googleProfile.idToken);
     if (response.status === 'mfa_required') {
@@ -148,42 +162,87 @@ export class GoogleIdentityService {
     };
   }
 
-  private async signInWithGis(): Promise<GoogleProfile> {
-    if (!environment.googleClientId) {
+  /**
+   * Renders Google's official "Sign in with Google" button into `container`. The button opens
+   * Google's popup account chooser, so it works with no Google session in the browser.
+   * `onCredential` receives the ID token. The returned promise settles once: it resolves when the
+   * button has rendered and rejects if the script fails to load or nothing renders in time.
+   */
+  async renderButton(
+    container: HTMLElement,
+    options: GoogleButtonOptions,
+    onCredential: (credential: string) => void,
+  ): Promise<void> {
+    const clientId = environment.googleClientId;
+    if (!clientId) {
       throw new Error('Google sign-in is not configured (googleClientId missing).');
     }
-    return this.realSignIn(environment.googleClientId);
-  }
-
-  private async realSignIn(clientId: string): Promise<GoogleProfile> {
-    await this.loadGisScript();
+    await this.withTimeout(this.loadGisScript());
     const gis = (window as GisWindow).google;
     if (!gis) {
       throw new Error('Google Identity Services did not initialise.');
     }
 
-    return new Promise<GoogleProfile>((resolve, reject) => {
-      const finish = settleOnce(resolve, reject);
+    return new Promise<void>((resolve, reject) => {
+      const finish = settleOnce<void>(resolve, reject);
+      const rendered = () => container.querySelector('iframe, [role="button"]') !== null;
+      const observer = new MutationObserver(() => {
+        if (rendered()) {
+          cleanup();
+          finish.resolve();
+        }
+      });
+      const timer = setTimeout(() => {
+        cleanup();
+        finish.reject(new Error(GIS_BUTTON_UNAVAILABLE_MESSAGE));
+      }, GIS_BUTTON_RENDER_TIMEOUT_MS);
+      const cleanup = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+      };
       try {
+        observer.observe(container, { childList: true, subtree: true });
         gis.accounts.id.initialize({
           client_id: clientId,
-          callback: (response) => {
-            const profile = this.decodeIdToken(response.credential);
-            if (!profile) {
-              finish.reject(new Error('Could not decode Google ID token.'));
-              return;
-            }
-            finish.resolve(profile);
-          },
+          callback: (response) => onCredential(response.credential),
         });
-        gis.accounts.id.prompt((notification) => {
-          if (isAbandonedGisPrompt(notification)) {
-            finish.reject(new Error(GIS_SIGN_IN_CANCELLED_MESSAGE));
-          }
+        gis.accounts.id.renderButton(container, {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          text: 'continue_with',
+          shape: 'rectangular',
+          width: options.width,
+          locale: options.locale,
         });
+        if (rendered()) {
+          cleanup();
+          finish.resolve();
+        }
       } catch (error) {
+        cleanup();
         finish.reject(error);
       }
+    });
+  }
+
+  private withTimeout<T>(work: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const finish = settleOnce(resolve, reject);
+      const timer = setTimeout(
+        () => finish.reject(new Error(GIS_BUTTON_UNAVAILABLE_MESSAGE)),
+        GIS_BUTTON_RENDER_TIMEOUT_MS,
+      );
+      work.then(
+        (value) => {
+          clearTimeout(timer);
+          finish.resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          finish.reject(error);
+        },
+      );
     });
   }
 
@@ -202,7 +261,11 @@ export class GoogleIdentityService {
       script.async = true;
       script.defer = true;
       script.onload = () => resolve();
-      script.onerror = () => reject(new Error('Failed to load Google Identity Services.'));
+      script.onerror = () => {
+        script.remove();
+        this.scriptPromise = null;
+        reject(new Error('Failed to load Google Identity Services.'));
+      };
       document.head.appendChild(script);
     });
     return this.scriptPromise;

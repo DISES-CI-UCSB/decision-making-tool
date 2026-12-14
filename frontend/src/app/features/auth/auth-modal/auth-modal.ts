@@ -19,10 +19,12 @@ import {
   BackendSessionService,
   type BackendUserRecord,
 } from '@core/services/backend-session.service';
-import { TranslatePipe } from '@ngx-translate/core';
+import { testGoogleIdToken } from '@core/services/test-sign-in-hook';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { environment } from '../../../../environments/environment';
 import {
   GIS_SIGN_IN_CANCELLED_MESSAGE,
+  GIS_BUTTON_UNAVAILABLE_MESSAGE,
   GoogleIdentityService,
   type GoogleProfile,
 } from '../services/google-identity.service';
@@ -55,6 +57,9 @@ export const ACCOUNT_NOT_ACTIVE_MESSAGE =
 
 const ACCOUNT_NOT_ACTIVE_KEY = 'auth.modal.errors.accountNotActive';
 const SIGN_IN_UNFINISHED_KEY = 'auth.modal.errors.signInUnfinished';
+const GOOGLE_BUTTON_UNAVAILABLE_KEY = 'auth.modal.errors.googleButtonUnavailable';
+const GOOGLE_BUTTON_MIN_WIDTH = 200;
+const GOOGLE_BUTTON_MAX_WIDTH = 400;
 const SIGN_IN_CANCELLED_KEY = 'auth.modal.errors.signInCancelled';
 
 const GOOGLE_ERROR_KEYS: Readonly<Record<string, string>> = {
@@ -85,6 +90,7 @@ export class AuthModalComponent implements OnDestroy {
   private readonly backendSession = inject(BackendSessionService);
   private readonly googleIdentity = inject(GoogleIdentityService);
   private readonly totpMfa = inject(TotpMfaService);
+  private readonly translate = inject(TranslateService);
   private readonly injector = inject(Injector);
   private readonly host = inject(ElementRef<HTMLElement>);
   private readonly backgroundInertElements: HTMLElement[] = [];
@@ -95,11 +101,26 @@ export class AuthModalComponent implements OnDestroy {
   @ViewChild('modalCard', { static: false })
   private readonly modalCardRef?: ElementRef<HTMLElement>;
 
+  /** Google's rendered button mounts here; set again whenever the entry view re-renders. */
+  @ViewChild('googleButtonHost')
+  protected set googleButtonHost(ref: ElementRef<HTMLElement> | undefined) {
+    const element = ref?.nativeElement ?? null;
+    if (element && element !== this.renderedButtonHost) {
+      this.renderedButtonHost = element;
+      void Promise.resolve().then(() => this.mountGoogleButton(element));
+    } else if (!element) {
+      this.renderedButtonHost = null;
+    }
+  }
+
+  private renderedButtonHost: HTMLElement | null = null;
+
   @ViewChild('totpCodeInput')
   private readonly totpCodeInputRef?: ElementRef<HTMLInputElement>;
 
   protected readonly state = signal<AuthModalState>('entry');
   protected readonly isSubmitting = signal(false);
+  protected readonly googleButtonLoading = signal(false);
   /** `loginError` and `totpError` hold translation keys, so open messages follow the language. */
   protected readonly loginError = signal<string | null>(null);
   protected readonly loginSupportCode = signal<string | null>(null);
@@ -174,8 +195,39 @@ export class AuthModalComponent implements OnDestroy {
     this.closeRequested.emit();
   }
 
+  /** Only e2e builds with the test sign-in hook use the custom button; everyone else gets Google's. */
+  protected useTestSignInButton(): boolean {
+    return testGoogleIdToken() !== null;
+  }
+
   protected async chooseGoogleFromEntry(): Promise<void> {
     await this.beginGoogleSignIn();
+  }
+
+  protected async onGoogleCredential(credential: string): Promise<void> {
+    await this.beginGoogleSignIn(credential);
+  }
+
+  private async mountGoogleButton(host: HTMLElement): Promise<void> {
+    this.googleButtonLoading.set(true);
+    const language = this.translate.getCurrentLang() || this.translate.getDefaultLang() || 'en';
+    const width = Math.min(
+      GOOGLE_BUTTON_MAX_WIDTH,
+      Math.max(GOOGLE_BUTTON_MIN_WIDTH, Math.round(host.clientWidth || GOOGLE_BUTTON_MAX_WIDTH)),
+    );
+    try {
+      await this.googleIdentity.renderButton(
+        host,
+        { locale: language.startsWith('es') ? 'es' : 'en', width },
+        (credential) => void this.onGoogleCredential(credential),
+      );
+    } catch {
+      if (this.renderedButtonHost === host) {
+        this.loginError.set(GOOGLE_BUTTON_UNAVAILABLE_KEY);
+      }
+    } finally {
+      this.googleButtonLoading.set(false);
+    }
   }
 
   protected updateTotpCode(value: string): void {
@@ -314,7 +366,7 @@ export class AuthModalComponent implements OnDestroy {
     this.state.set('entry');
   }
 
-  private async beginGoogleSignIn(): Promise<void> {
+  private async beginGoogleSignIn(credential?: string): Promise<void> {
     if (this.isSubmitting()) {
       return;
     }
@@ -323,7 +375,7 @@ export class AuthModalComponent implements OnDestroy {
     this.loginSupportCode.set(null);
     this.loginStatus.set(null);
     try {
-      const result = await this.googleIdentity.signIn();
+      const result = await this.googleIdentity.signIn(credential);
       if (result.kind === 'totp-assertion-required') {
         this.enterMfaChallenge(result.assertion);
         return;
@@ -728,6 +780,10 @@ export class AuthModalComponent implements OnDestroy {
     }
     if (error instanceof Error && error.message === GIS_SIGN_IN_CANCELLED_MESSAGE) {
       this.loginError.set(SIGN_IN_CANCELLED_KEY);
+      return;
+    }
+    if (error instanceof Error && error.message === GIS_BUTTON_UNAVAILABLE_MESSAGE) {
+      this.loginError.set(GOOGLE_BUTTON_UNAVAILABLE_KEY);
       return;
     }
     // BackendApiError carries the backend's error status (for example `account_inactive`) as its code.

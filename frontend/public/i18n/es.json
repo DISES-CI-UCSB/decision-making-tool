@@ -163,6 +163,7 @@
         "signInFailed": "No se pudo iniciar sesión con Google. Inténtelo de nuevo.",
         "signInUnfinished": "El inicio de sesión con Google no terminó. Inténtelo de nuevo.",
         "signInCancelled": "El inicio de sesión con Google se canceló o no se pudo mostrar.",
+        "googleButtonUnavailable": "No se pudo mostrar el inicio de sesión con Google. Revisa tu conexión, desactiva cualquier bloqueador de contenido para accounts.google.com, recarga la página e inténtalo de nuevo.",
         "popupBlocked": "Su navegador bloqueó la ventana de inicio de sesión de Google. Permita las ventanas emergentes para este sitio e inténtelo de nuevo.",
         "network": "El inicio de sesión con Google no pudo conectarse a la red. Revise su conexión e inténtelo de nuevo.",
         "tooManyRequests": "Demasiados intentos de inicio de sesión. Espere unos minutos e inténtelo de nuevo.",

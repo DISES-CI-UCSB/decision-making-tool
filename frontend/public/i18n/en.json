@@ -163,6 +163,7 @@
         "signInFailed": "Google sign-in failed. Please try again.",
         "signInUnfinished": "Google sign-in did not finish. Please try again.",
         "signInCancelled": "Google sign-in was cancelled or could not be displayed.",
+        "googleButtonUnavailable": "Google sign-in could not be displayed. Check your connection, disable any content blocker for accounts.google.com, then reload and try again.",
         "popupBlocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site, then try again.",
         "network": "Google sign-in could not reach the network. Check your connection and try again.",
         "tooManyRequests": "Too many sign-in attempts. Wait a few minutes, then try again.",

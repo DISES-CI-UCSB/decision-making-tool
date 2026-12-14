@@ -71,6 +71,7 @@ describe('AuthModalComponent', () => {
   };
   let googleIdentity: {
     signIn: ReturnType<typeof vi.fn>;
+    renderButton: ReturnType<typeof vi.fn>;
     profileFromBackendUser: ReturnType<typeof vi.fn>;
   };
   let totpMfa: {
@@ -105,6 +106,7 @@ describe('AuthModalComponent', () => {
         profile,
         authenticatorSetupRecorded: false,
       }),
+      renderButton: vi.fn().mockResolvedValue(undefined),
       profileFromBackendUser: vi.fn().mockReturnValue(profile),
     };
     let unconfirmedUid: string | null = null;
@@ -142,6 +144,39 @@ describe('AuthModalComponent', () => {
 
     fixture = TestBed.createComponent(AuthModalComponent);
     fixture.detectChanges();
+  });
+
+  it('renders Google\'s button in the dialog and signs in with its credential', async () => {
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const host = fixture.nativeElement.querySelector('#auth-modal-entry-google-button-container');
+    expect(host).not.toBeNull();
+    expect(googleIdentity.renderButton).toHaveBeenCalledOnce();
+    expect(googleIdentity.renderButton.mock.calls[0][0]).toBe(host);
+    expect(googleIdentity.renderButton.mock.calls[0][1]).toMatchObject({ locale: 'en' });
+
+    const onCredential = googleIdentity.renderButton.mock.calls[0][2] as (c: string) => void;
+    onCredential('jwt-from-button');
+    await fixture.whenStable();
+    expect(googleIdentity.signIn).toHaveBeenCalledWith('jwt-from-button');
+    expect((fixture.componentInstance as unknown as { state: () => string }).state()).toBe(
+      'mfaEnroll',
+    );
+  });
+
+  it('shows the error state, not a spinner, when the Google button cannot load', async () => {
+    googleIdentity.renderButton.mockRejectedValue(new Error('timeout'));
+    fixture = TestBed.createComponent(AuthModalComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('#auth-modal-entry-error')).not.toBeNull();
+    });
+    expect(el.querySelector('#auth-modal-entry-error')?.textContent).toContain(
+      'auth.modal.errors.googleButtonUnavailable',
+    );
+    expect(el.querySelector('#auth-modal-entry-google-spinner')).toBeNull();
   });
 
   it('starts TOTP enrollment after first Google sign-in and closes once verified', async () => {

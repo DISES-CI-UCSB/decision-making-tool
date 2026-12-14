@@ -1,22 +1,106 @@
 import { TestBed } from '@angular/core/testing';
 import { BackendSessionService } from '@core/services/backend-session.service';
+import { environment } from '../../../../environments/environment';
 import {
+  GIS_BUTTON_RENDER_TIMEOUT_MS,
+  GIS_BUTTON_UNAVAILABLE_MESSAGE,
   GIS_SIGN_IN_CANCELLED_MESSAGE,
   GoogleIdentityService,
-  isAbandonedGisPrompt,
   settleOnce,
 } from './google-identity.service';
 
 describe('GoogleIdentityService', () => {
-  it('fails when Google client ID is not configured', async () => {
+  const buttonOptions = { locale: 'es', width: 320 };
+
+  function stubGoogle(overrides?: { renderButton?: (el: HTMLElement) => void }) {
+    let callback: ((r: { credential: string }) => void) | undefined;
+    const initialize = vi.fn((config: { callback: (r: { credential: string }) => void }) => {
+      callback = config.callback;
+    });
+    const renderButton = vi.fn(
+      overrides?.renderButton ??
+        ((el: HTMLElement) => {
+          el.appendChild(document.createElement('iframe'));
+        }),
+    );
+    (window as unknown as { google: unknown }).google = { accounts: { id: { initialize, renderButton } } };
+    document.head.appendChild(Object.assign(document.createElement('script'), { id: 'google-accounts-id' }));
+    return { initialize, renderButton, fire: (credential: string) => callback?.({ credential }) };
+  }
+
+  afterEach(() => {
+    delete (window as { google?: unknown }).google;
+    document.getElementById('google-accounts-id')?.remove();
+    vi.useRealTimers();
+  });
+
+  it('renders the Google button with the configured client id and locale', async () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: BackendSessionService, useValue: { signInWithGoogleIdToken: vi.fn() } },
       ],
     });
+    const gis = stubGoogle();
+    const host = document.createElement('div');
+    const onCredential = vi.fn();
 
+    await TestBed.inject(GoogleIdentityService).renderButton(host, buttonOptions, onCredential);
+
+    expect(gis.initialize.mock.calls[0][0]).toMatchObject({ client_id: environment.googleClientId });
+    expect(gis.renderButton).toHaveBeenCalledWith(
+      host,
+      expect.objectContaining({ type: 'standard', text: 'continue_with', locale: 'es', width: 320 }),
+    );
+    gis.fire('jwt-1');
+    expect(onCredential).toHaveBeenCalledWith('jwt-1');
+  });
+
+  it('rejects instead of hanging when the button never renders', async () => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: BackendSessionService, useValue: { signInWithGoogleIdToken: vi.fn() } },
+      ],
+    });
+    stubGoogle({ renderButton: () => undefined });
+    const result = TestBed.inject(GoogleIdentityService).renderButton(
+      document.createElement('div'),
+      buttonOptions,
+      vi.fn(),
+    );
+    const assertion = expect(result).rejects.toThrow(GIS_BUTTON_UNAVAILABLE_MESSAGE);
+    await vi.advanceTimersByTimeAsync(GIS_BUTTON_RENDER_TIMEOUT_MS + 1);
+    await assertion;
+  });
+
+  it('rejects when the Google script fails to load', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: BackendSessionService, useValue: { signInWithGoogleIdToken: vi.fn() } },
+      ],
+    });
+    const append = vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+      queueMicrotask(() => (node as HTMLScriptElement).onerror?.(new Event('error')));
+      return node;
+    });
+    await expect(
+      TestBed.inject(GoogleIdentityService).renderButton(
+        document.createElement('div'),
+        buttonOptions,
+        vi.fn(),
+      ),
+    ).rejects.toThrow('Failed to load Google Identity Services.');
+    append.mockRestore();
+  });
+
+  it('refuses to sign in without a credential', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: BackendSessionService, useValue: { signInWithGoogleIdToken: vi.fn() } },
+      ],
+    });
     await expect(TestBed.inject(GoogleIdentityService).signIn()).rejects.toThrow(
-      'Google sign-in is not configured',
+      GIS_SIGN_IN_CANCELLED_MESSAGE,
     );
   });
 
@@ -45,16 +129,10 @@ describe('GoogleIdentityService', () => {
     });
 
     const service = TestBed.inject(GoogleIdentityService);
-    const gisSpy = vi.spyOn(service as unknown as { signInWithGis: () => Promise<unknown> }, 'signInWithGis')
-      .mockResolvedValue({
-        idToken: 'google-jwt',
-        name: 'Ada',
-        email: 'ada@example.com',
-        avatarInitials: 'AD',
-        isStub: false,
-      });
+    const payload = btoa(JSON.stringify({ name: 'Ada', email: 'ada@example.com' }));
+    const credential = `h.${payload}.s`;
 
-    await expect(service.signIn()).resolves.toEqual({
+    await expect(service.signIn(credential)).resolves.toEqual({
       kind: 'totp-assertion-required',
       assertion: {
         challengeToken: 'chal-1',
@@ -63,20 +141,10 @@ describe('GoogleIdentityService', () => {
         hintDisplayName: 'Authenticator app',
       },
     });
-    expect(signInWithGoogleIdToken).toHaveBeenCalledWith('google-jwt');
-    gisSpy.mockRestore();
+    expect(signInWithGoogleIdToken).toHaveBeenCalledWith(credential);
   });
 
-  it('detects abandoned GIS prompts and settles promises once', () => {
-    expect(GIS_SIGN_IN_CANCELLED_MESSAGE).toContain('Google sign-in');
-    expect(isAbandonedGisPrompt({ isNotDisplayed: () => true })).toBe(true);
-    expect(isAbandonedGisPrompt({ isSkippedMoment: () => true })).toBe(true);
-    expect(
-      isAbandonedGisPrompt({
-        isDismissedMoment: () => true,
-        getDismissedReason: () => 'credential_returned',
-      }),
-    ).toBe(false);
+  it('settles promises once', () => {
 
     const resolve = vi.fn();
     const reject = vi.fn();

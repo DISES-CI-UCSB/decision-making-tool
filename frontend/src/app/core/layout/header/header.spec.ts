@@ -291,7 +291,7 @@ describe('HeaderComponent auth state', () => {
     loginButton.click();
     fixture.detectChanges();
 
-    expect(document.activeElement?.id).toBe('auth-modal-entry-google-btn');
+    expect(document.activeElement?.id).toBe('auth-modal-close-button');
 
     const closeButton = fixture.nativeElement.querySelector('#auth-modal-close-button');
     if (!(closeButton instanceof HTMLButtonElement)) {
