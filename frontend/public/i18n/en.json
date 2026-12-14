@@ -402,6 +402,11 @@
         "targetUnknown": "Target pending",
         "loading": "Loading target breakdown...",
         "unavailable": "Target breakdown is not available for this scenario yet.",
+        "ecosystemServices": "Ecosystem services",
+        "services": {
+          "carbono": "Carbon storage",
+          "agua_dulce": "Groundwater recharge"
+        },
         "strategicEcosystems": "Strategic ecosystems",
         "ecosystems": "Ecosystems",
         "species": "Species",
@@ -469,6 +474,7 @@
         "rangeCoverageAriaLabel": "{{reached17}} of {{total}} features reached 17% coverage; {{reached30}} reached 30% coverage.",
         "modal": {
           "title": "Conservation feature breakdown",
+          "nationalEcosystemServicesTitle": "National ecosystem services coverage breakdown",
           "nationalStrategicEcosystemsTitle": "National strategic ecosystems coverage breakdown",
           "nationalEcosystemsTitle": "National ecosystems coverage breakdown",
           "nationalSpeciesTitle": "National species coverage breakdown",
@@ -548,6 +554,7 @@
           "totalCoverage": "Total scenario coverage of ecosystem type in AOI",
           "nationalPreExistingCoverage": "Existing conservation-area coverage of ecosystem area",
           "nationalNewSolutionCoverage": "Candidate conservation-area coverage of ecosystem area",
+          "serviceTotalCoverage": "Total scenario coverage of the service",
           "nationalTotalCoverage": "Total scenario coverage of ecosystem area",
           "nationalModeledRange": "National modeled range",
           "nationalRangeGroup": "National range",
@@ -599,6 +606,7 @@
             "sirapEcosystemAreaShare": "What percentage of this SIRAP’s valid reporting area is this ecosystem type?",
             "nationalPreExistingCoverage": "What percentage and area of this ecosystem is within existing conservation areas nationally?",
             "nationalNewSolutionCoverage": "What percentage and area of this ecosystem is within candidate conservation areas nationally?",
+            "serviceTotalCoverage": "What percentage of this ecosystem service is covered by the scenario nationally?",
             "nationalTotalCoverage": "What percentage and area of this ecosystem is covered by the scenario nationally?",
             "sirapPreExistingCoverage": "What percentage and area of this ecosystem within the SIRAP are within existing conservation areas?",
             "sirapNewSolutionCoverage": "What percentage and area of this ecosystem within the SIRAP are within candidate conservation areas?",
@@ -1760,6 +1768,7 @@
       "speciesBiodiversity": "Species & Biodiversity",
       "ecosystems": "Ecosystems",
       "marineEcosystems": "Marine Ecosystems",
+      "environmentalServices": "Environmental Services",
       "culturalEthnicTerritories": "Collective territories and peasant reserve zones",
       "costs": "Human Activity and Land Use"
     },

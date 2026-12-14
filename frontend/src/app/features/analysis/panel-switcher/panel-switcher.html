@@ -5224,7 +5224,9 @@
                               [id]="'conservation-goals-modal-planning-grid-note-' + rowIndex"
                               class="text-[10px] font-normal text-slate-500"
                             >
-                              {{ 'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate }}
+                              {{
+                                'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                              }}
                             </span>
                           }
                           @if (isSirapPrimaryGoalsModal() && row.remainingRelativeHeld !== null) {
@@ -5320,7 +5322,9 @@
                             [id]="'conservation-goals-modal-planning-grid-note-' + rowIndex"
                             class="w-full text-[10px] font-normal text-slate-500"
                           >
-                            {{ 'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate }}
+                            {{
+                              'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                            }}
                           </span>
                         }
                       </span>
@@ -5820,7 +5824,9 @@
                               [id]="'conservation-goals-modal-planning-grid-note-' + rowIndex"
                               class="text-[10px] font-normal text-slate-500"
                             >
-                              {{ 'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate }}
+                              {{
+                                'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                              }}
                             </span>
                           }
                         </span>
@@ -6129,8 +6135,18 @@
                     >
                       <app-table-header-tooltip
                         idBase="conservation-goals-modal-heading-coverage"
-                        labelKey="analysis.overview.goalsWidget.modal.nationalTotalCoverage"
-                        questionKey="analysis.overview.goalsWidget.modal.columnQuestions.nationalTotalCoverage"
+                        [labelKey]="
+                          'analysis.overview.goalsWidget.modal.' +
+                          (domain.featureType === 'other'
+                            ? 'serviceTotalCoverage'
+                            : 'nationalTotalCoverage')
+                        "
+                        [questionKey]="
+                          'analysis.overview.goalsWidget.modal.columnQuestions.' +
+                          (domain.featureType === 'other'
+                            ? 'serviceTotalCoverage'
+                            : 'nationalTotalCoverage')
+                        "
                         align="start"
                       ></app-table-header-tooltip>
                     </th>
@@ -6299,12 +6315,14 @@
                           >
                             {{ formatGoalsModalPercent(row.relativeHeld) }}
                           </strong>
-                          <span
-                            [id]="'conservation-goals-modal-coverage-area-' + $index"
-                            class="text-[10px] text-slate-500"
-                          >
-                            {{ formatMecEcosystemArea(row.solutionCoverageAreaKm2) }}
-                          </span>
+                          @if (domain.featureType !== 'other') {
+                            <span
+                              [id]="'conservation-goals-modal-coverage-area-' + $index"
+                              class="text-[10px] text-slate-500"
+                            >
+                              {{ formatMecEcosystemArea(row.solutionCoverageAreaKm2) }}
+                            </span>
+                          }
                         </span>
                       } @else {
                         <div
@@ -6333,19 +6351,22 @@
                             >
                               {{ formatGoalsModalPercent(row.relativeHeld) }}
                             </strong>
-                            <span
-                              [id]="'conservation-goals-modal-coverage-area-' + $index"
-                              class="text-[10px] text-slate-500"
-                            >
-                              {{ formatMecEcosystemArea(row.solutionCoverageAreaKm2) }}
-                            </span>
+                            @if (domain.featureType !== 'other') {
+                              <span
+                                [id]="'conservation-goals-modal-coverage-area-' + $index"
+                                class="text-[10px] text-slate-500"
+                              >
+                                {{ formatMecEcosystemArea(row.solutionCoverageAreaKm2) }}
+                              </span>
+                            }
                             @if (row.notOnPlanningGrid) {
                               <span
                                 [id]="'conservation-goals-modal-planning-grid-note-' + $index"
                                 class="text-[10px] font-normal text-slate-500"
                               >
                                 {{
-                                  'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                                  'analysis.overview.goalsWidget.modal.notOnPlanningGrid'
+                                    | translate
                                 }}
                               </span>
                             }

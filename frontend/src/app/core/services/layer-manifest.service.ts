@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
+import { withEcosystemServiceLayers } from '@core/models/ecosystem-service-layers';
 import {
   buildManifestSidebarLayerGroups,
   groupManifestLayersBySidebarCategory,
@@ -194,6 +195,7 @@ export class LayerManifestService {
   private readonly resolvedCatalogReleaseIndexUrl = this.resolveCatalogReleaseIndexUrl();
   private readonly resolvedSirapManifestUrl = this.resolveSirapManifestUrl();
   private readonly manifest$ = this.loadRuntimeManifest().pipe(
+    map(withEcosystemServiceLayers),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 

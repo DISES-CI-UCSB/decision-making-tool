@@ -216,6 +216,7 @@ import {
   type SpeciesReferenceSplit,
   type SpeciesReferenceSummary,
 } from './overview-metrics.utils';
+import { isEcosystemServiceFeatureId } from '@core/models/ecosystem-service-layers';
 import { classifyOverviewTargetDomains } from './overview-target-domains.utils';
 import {
   CustomAoiSpeciesInventoryComponent,
@@ -259,6 +260,12 @@ interface OverviewMetricDisplayEntry {
   referenceSplit?: SpeciesReferenceSplit | null;
   conditional: boolean;
   unavailable: boolean;
+}
+
+function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureRow[] {
+  return document.features.other.filter(
+    (feature) => feature.relativeTarget !== null && isEcosystemServiceFeatureId(feature.featureId),
+  );
 }
 
 interface OverviewGoalsDomainEntry {
@@ -1117,6 +1124,13 @@ export class PanelSwitcherComponent {
     }
     if (domain.featureType === 'species') {
       return this.goalsModalSpeciesRows();
+    }
+
+    if (domain.featureType === 'other') {
+      return ecosystemServiceGoalRows(document).map((feature) => ({
+        ...this.toGoalsModalRow(feature),
+        name: this.translate.instant(`analysis.overview.goalsWidget.services.${feature.featureId}`),
+      }));
     }
 
     return document.features[domain.featureType].map((feature) => this.toGoalsModalRow(feature));
@@ -2496,6 +2510,9 @@ export class PanelSwitcherComponent {
     const ecosystemTotalCount =
       ecosystemSummary.totalCount || (this.hasSirapMecCoverageBreakdown() ? 1 : 0);
 
+    // Solver rows exist only when the scenario targeted these services.
+    const ecosystemServices = ecosystemServiceGoalRows(document);
+
     const entries: OverviewGoalsDomainEntry[] = [
       {
         id: 'strategic-ecosystems',
@@ -2557,6 +2574,24 @@ export class PanelSwitcherComponent {
                 reached30Count: speciesGoalsSummary.reached30Count,
               }
             : this.countRangeCoverageCheckpoints(document.features.species)),
+      },
+      {
+        id: 'ecosystem-services',
+        featureType: 'other',
+        labelKey: 'analysis.overview.goalsWidget.ecosystemServices',
+        targeted: true,
+        targetLabel: this.formatGoalsRelativeTargetLabel(
+          document.targetContext.relativeTargetsByType['other'],
+        ),
+        metCount: ecosystemServices.filter((feature) => feature.met).length,
+        totalCount: ecosystemServices.length,
+        pctMet:
+          ecosystemServices.length > 0
+            ? (ecosystemServices.filter((feature) => feature.met).length /
+                ecosystemServices.length) *
+              100
+            : null,
+        ...this.countRangeCoverageCheckpoints(ecosystemServices),
       },
     ];
 
@@ -3445,6 +3480,8 @@ export class PanelSwitcherComponent {
         return namedKnownAoi
           ? 'analysis.overview.goalsWidget.modal.aoiSpeciesTitle'
           : 'analysis.overview.goalsWidget.modal.speciesCoverageTitle';
+      case 'other':
+        return 'analysis.overview.goalsWidget.modal.nationalEcosystemServicesTitle';
       default:
         return 'analysis.overview.goalsWidget.modal.title';
     }
