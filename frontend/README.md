@@ -54,7 +54,21 @@ Open `http://localhost:4200/`. Firebase Auth is tied to `localhost`; `127.0.0.1`
 
 Copy `.env.example` → `.env.production.local` for local builds; in CI, set the same names as build variables. Every value is optional; empty values keep the committed production Firebase config and catalog defaults.
 
-**Which catalog the app shows** is one pointer: `CATALOG_RELEASE_INDEX_BLOB_URL` for production builds, and `catalogReleaseIndexBlobUrl` in `src/environments/environment.ts` for `yarn start`. Keep the two in sync unless you are deliberately previewing another catalog. The backend repository publishes the catalogs and explains how they fit together ("What 'the catalog' is" in its README).
+**Which catalog the app shows** is one setting: `CATALOG_RELEASE_INDEX_BLOB_URL`, the address of a Runtime Catalog Release Index (`catalog-release-index.json`). Empty uses the default release in `shared/runtime-manifest.constants.mjs`, for production builds and `yarn start` alike. To preview another catalog with `yarn start`, set `catalogReleaseIndexBlobUrl` in `src/environments/environment.ts` without committing it. The backend repository publishes the catalogs and explains how they fit together ("What 'the catalog' is" in its README).
+
+**Where files load from:** every file the catalog lists loads from the address the selected release gives it; the app does not rewrite addresses. The few public files the app addresses itself (department, municipality and SIRAP boundaries, identify layers, the species and ecosystem lookup tables, user guides) load from `PUBLIC_FILE_HOST_URL`, which defaults to the public GCS bucket. Regional files load through signed links, over the `/private-files/` rewrite unless `PRIVATE_FILE_PROXY_PATH` is set to empty.
+
+### Rolling back a catalog release
+
+1. Find the address the site runs now: `curl <site>/version.json` (`catalogReleaseIndexUrl`; written by `yarn build:test`), or the build's `CATALOG_RELEASE_INDEX_BLOB_URL` and, if unset, the default in `shared/runtime-manifest.constants.mjs`.
+2. Choose the previous release index. Published releases live at `https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/<release>/catalog-release-index.json`. Check it answers: `curl -I <address>`.
+3. Set the release, then redeploy:
+   - **Vercel:** set the build variable `CATALOG_RELEASE_INDEX_BLOB_URL` for that environment and redeploy. Removing the variable returns to the default.
+   - **GTIC test site:** `yarn build:test` pins the address in `package.json`; change it there and redeploy.
+4. Verify in the browser's network panel that the site requests that `catalog-release-index.json`, open a scenario, and, with a regional account, open a regional scenario.
+5. The signing service only signs files listed in its Signable File Registry. If the previous release has regional files at other object paths, rebuild the registry from both releases first (backend `metrics-api-vm-runbook.md`, "Build the Signable File Registry").
+
+A release loads files from the hosts it lists. A release published before the GCS migration (for example `3.7.1` or `3.8.0`) lists Vercel Blob addresses, so rolling back to it loads those files from Vercel Blob, and needs the Vercel copies to still exist.
 
 **Known exception:** if a catalog release introduces a layer ID the left sidebar hasn't seen before, also update `LAYER_ID_SYNONYM_GROUPS` in `src/app/features/left-sidebar/map-layers-panel/map-layers-panel.utils.ts`. That alias table is hardcoded, not manifest-driven.
 

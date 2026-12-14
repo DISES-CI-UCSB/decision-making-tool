@@ -1,12 +1,12 @@
-import {
-  PUBLIC_BLOB_HOST,
-  VERCEL_BLOB_HOST,
-} from '../../../../shared/runtime-manifest.constants.mjs';
+import { PUBLIC_BLOB_HOST } from '../../../../shared/runtime-manifest.constants.mjs';
 import { serviceConfig } from './service-config.ts';
 
+/** The old public Vercel Blob host. Older releases name it, and its copies stay readable until they are deleted. */
+export const VERCEL_BLOB_HOST = 'https://aagibolq28slyfof.public.blob.vercel-storage.com';
+
 /**
- * Prefixes of a public file address. The published Runtime Catalog still names the Vercel host.
- * The web app reads the public file bucket. An environment override is included when it differs.
+ * Prefixes of a public file address. Older Runtime Catalog releases name the Vercel host.
+ * The default release names the public file bucket. An environment override is included when it differs.
  */
 export function publicFilePrefixes(): string[] {
   return [

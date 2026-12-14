@@ -20,6 +20,7 @@ export const environment = {
   googleClientId: '',
   manifestBlobUrl: '',
   catalogReleaseIndexBlobUrl: '',
+  publicFileHostUrl: '',
   sirapManifestBlobUrl: '',
   blobAssetProxyPath: '',
   solutionCapabilityOverrides: {},

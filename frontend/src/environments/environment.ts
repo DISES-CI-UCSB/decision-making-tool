@@ -18,10 +18,10 @@ export const environment = {
     },
   },
   googleClientId: '',
-  manifestBlobUrl:
-    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/releases/catalog-v3-8-0-test-site-stage-b/manifest.json',
-  catalogReleaseIndexBlobUrl:
-    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json',
+  // Empty uses the defaults in shared/runtime-manifest.constants.mjs, the same ones a production build uses.
+  manifestBlobUrl: '',
+  catalogReleaseIndexBlobUrl: '',
+  publicFileHostUrl: '',
   sirapManifestBlobUrl: '',
   blobAssetProxyPath: '',
   solutionCapabilityOverrides: {

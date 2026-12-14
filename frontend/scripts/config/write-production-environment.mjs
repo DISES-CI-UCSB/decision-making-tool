@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
-  RUNTIME_MANIFEST_BLOB_URL,
 } from '../../shared/runtime-manifest.constants.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -62,10 +61,11 @@ export const environment = {
     config: ${toTsObjectLiteral(firebaseConfig, 4)},
   },
   googleClientId: ${toTsString(readOptionalEnv('GOOGLE_CLIENT_ID'))},
-  manifestBlobUrl: ${toTsString(readOptionalEnv('MANIFEST_BLOB_URL') || RUNTIME_MANIFEST_BLOB_URL)},
+  manifestBlobUrl: ${toTsString(readOptionalEnv('MANIFEST_BLOB_URL'))},
   catalogReleaseIndexBlobUrl: ${toTsString(
     readOptionalEnv('CATALOG_RELEASE_INDEX_BLOB_URL') || RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
   )},
+  publicFileHostUrl: ${toTsString(readOptionalEnv('PUBLIC_FILE_HOST_URL'))},
   sirapManifestBlobUrl: ${toTsString(readOptionalEnv('SIRAP_MANIFEST_BLOB_URL'))},
   blobAssetProxyPath: ${toTsString(readOptionalEnv('BLOB_ASSET_PROXY_PATH'))},
   solutionCapabilityOverrides: {},
