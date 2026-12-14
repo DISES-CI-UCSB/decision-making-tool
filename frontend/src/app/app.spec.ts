@@ -1,5 +1,4 @@
 import { Component } from '@angular/core';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
@@ -64,7 +63,6 @@ describe('App', () => {
           { path: 'guide', component: GuideRouteStubComponent },
           { path: 'auth/action', component: AuthActionRouteStubComponent },
         ]),
-        provideNoopAnimations(),
       ],
     }).compileComponents();
   });
