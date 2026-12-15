@@ -357,17 +357,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@angular/animations@npm:^21.2.1":
-  version: 21.2.1
-  resolution: "@angular/animations@npm:21.2.1"
-  dependencies:
-    tslib: "npm:^2.3.0"
-  peerDependencies:
-    "@angular/core": 21.2.1
-  checksum: 10c0/d12c4416b181e22311791bbe7ee3f38b9d44de5d4129fa9cd02608921309066193467c315f385e9098ce62092329453d2b415eba0b53885c64e0686891ee3c60
-  languageName: node
-  linkType: hard
-
 "@angular/build@npm:^21.2.0":
   version: 21.2.0
   resolution: "@angular/build@npm:21.2.0"
@@ -7312,7 +7301,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "eco-plan@workspace:."
   dependencies:
-    "@angular/animations": "npm:^21.2.1"
     "@angular/build": "npm:^21.2.0"
     "@angular/cdk": "npm:^21.2.14"
     "@angular/cli": "npm:^21.2.0"
