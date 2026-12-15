@@ -12,7 +12,7 @@ La aplicación activa es una aplicación de página única de Angular alojada en
 
 |                                                                    | Protección actual                                                                                                                    |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Escrituras privilegiadas (publicación de manifiestos, cambios de roles en Firestore) | Autorización del lado del servidor: verificación del token de ID de Firebase + comprobación del rol en Firestore + indicadores explícitos de despliegue. |
+| Escrituras privilegiadas (publicación de manifiestos, cambios de roles en Firestore) | Publicación de manifiestos: scripts ejecutados por un operador con `BLOB_READ_WRITE_TOKEN`, sin endpoint web. Cambios de roles: inicio de sesión de Firebase + reglas de seguridad de Firestore. |
 | Lecturas (activos geoespaciales, métricas de polígonos personalizados)              | Se puede acceder sin autenticación de la aplicación; solo están protegidas por no figurar en listados, no mediante una comprobación de acceso.          |
 
 TI de Parques debe decidir si este modelo de datos de investigación con lectura pública es aceptable o si los datos y el cálculo deben restringirse a usuarios aprobados.
@@ -27,7 +27,6 @@ flowchart TB
     Firestore["Registros de acceso de Cloud Firestore"]
     Blob["Activos de lectura pública de Vercel Blob"]
     Metrics["Servicio de métricas de FastAPI para áreas personalizadas"]
-    Publish["Endpoint protegido para la publicación de manifiestos"]
 
     User --> Vercel
     User --> Firebase
@@ -35,9 +34,6 @@ flowchart TB
     User --> Blob
     User -->|"Solicitar métricas de un área personalizada"| Vercel
     Vercel --> Metrics
-    User -->|"Solicitud autenticada de un administrador"| Publish
-    Publish --> Firestore
-    Publish --> Blob
 ```
 
 ## Controles confirmados en el repositorio
@@ -45,7 +41,6 @@ flowchart TB
 - El inicio de sesión con Google mediante Firebase proporciona la identidad del usuario; los registros de usuarios de Firestore determinan el nivel de la aplicación y los privilegios administrativos. (El servicio de inicio de sesión con Google también contiene una ruta alternativa de demostración/simulación que se usa únicamente cuando Firebase está deshabilitado; esa ruta alternativa no es la ruta de producción y no debe citarse como evidencia de una autenticación real).
 - Las reglas de seguridad de Firestore validan la estructura de los registros protegidos y deniegan de forma predeterminada todo acceso que no coincida.
 - Toda cuenta nueva debe configurar un autenticador (TOTP, un código de 6 dígitos basado en el tiempo) antes de obtener acceso más allá del producto público. Nadie puede aprobar su propia solicitud SIRAP, ni siquiera los administradores, y solo los super-admins cambian los roles y el estado de las cuentas.
-- El endpoint de publicación de manifiestos verifica un token de identidad de Firebase, comprueba el rol correspondiente en Firestore y exige indicadores explícitos de despliegue antes de permitir una escritura.
 - Se espera que las credenciales privilegiadas de Blob y del servidor de Firebase se suministren mediante variables de entorno y se excluyan del control de código fuente. Las credenciales y otros valores de configuración confidenciales nunca deben copiarse en la documentación de la entrega técnica.
 - La publicación de manifiestos crea versiones archivadas que permiten revertir el manifiesto activo.
 - Las solicitudes al backend utilizan validación tipada y rechazan los tipos de geometría no admitidos y los identificadores de métricas desconocidos.
@@ -88,7 +83,6 @@ Cada hallazgo que aparece a continuación combina lo que se encontró, por qué 
 - Integración del cliente de Firebase: `frontend/src/app/core/services/firebase-client.service.ts`
 - Flujo de identidad de Google (ruta de producción; también contiene una ruta alternativa de demostración/simulación que se usa únicamente cuando Firebase está deshabilitado): `frontend/src/app/features/auth/services/google-identity.service.ts`
 - Política de autorización de Firestore: `firestore.rules`
-- Endpoint protegido para la publicación de manifiestos: `frontend/api/dev/manifest-style-publish.ts`
 - Validación y reversión de manifiestos: `frontend/layer-manifest/validate-manifest.mjs`, `frontend/layer-manifest/rollback-manifest.mjs`
 - Enrutamiento del frontend al servicio de métricas: `frontend/vercel.json`
 - Punto de entrada de FastAPI y política de CORS: `backend/app/main.py`
