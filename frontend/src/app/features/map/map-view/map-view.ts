@@ -30,7 +30,7 @@ import ScaleBar from '@arcgis/core/widgets/ScaleBar';
 import SketchViewModel from '@arcgis/core/widgets/Sketch/SketchViewModel';
 import type Widget from '@arcgis/core/widgets/Widget';
 import { PUBLIC_BLOB_HOST } from '@core/config/runtime-manifest.constants';
-import type { Solution } from '@core/models';
+import type { CustomAoiUpload, Solution } from '@core/models';
 import { AppStateService } from '@core/services/app-state.service';
 import { AdminBoundaryService } from '@features/map/services/admin-boundary.service';
 import { LayerRendererService } from '@features/map/services/layer-renderer.service';
@@ -213,6 +213,15 @@ type SwipeInstance = {
   trailingLayers?: SwipeLayerCollection;
 } & Widget;
 type SwipeConstructor = new (properties: Record<string, unknown>) => SwipeInstance;
+const CUSTOM_AOI_SYMBOL = {
+  type: 'simple-fill',
+  color: [14, 165, 233, 45],
+  outline: {
+    color: [2, 132, 199, 255],
+    width: 2,
+  },
+};
+
 interface SketchCreateEvent {
   state: 'start' | 'active' | 'complete' | 'cancel';
   graphic?: InstanceType<typeof Graphic> | null;
@@ -367,6 +376,14 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
         return;
       }
       untracked(() => this.clearCustomAoiDrawing());
+    });
+
+    effect(() => {
+      const upload = this.appState.customAoiUpload$();
+      if (!upload) {
+        return;
+      }
+      untracked(() => this.showUploadedCustomAoi(upload));
     });
 
     // Mirror every vector-overlay sidebar state (visibility, opacity, color)
@@ -817,14 +834,7 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     this.customAoiSketchViewModel = new SketchViewModel({
       view: this.view,
       layer: this.customAoiGraphicsLayer,
-      polygonSymbol: {
-        type: 'simple-fill',
-        color: [14, 165, 233, 45],
-        outline: {
-          color: [2, 132, 199, 255],
-          width: 2,
-        },
-      } as never,
+      polygonSymbol: CUSTOM_AOI_SYMBOL as never,
       updateOnGraphicClick: false,
     });
     this.customAoiSketchCreateHandle = this.customAoiSketchViewModel.on('create', (event) =>
@@ -876,6 +886,31 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     });
     this.appState.setRightSidebarMode('aoi');
     this.adminBoundaries.highlightAoiGeometry(polygon);
+  }
+
+  private showUploadedCustomAoi(upload: CustomAoiUpload): void {
+    if (!this.activeSolution() || !this.view || !this.customAoiGraphicsLayer) {
+      return;
+    }
+
+    const polygon = new Polygon({ rings: upload.rings, spatialReference: { wkid: 4326 } });
+    this.customAoiSketchViewModel?.cancel();
+    this.isCustomAoiDrawActive.set(false);
+    this.customAoiGraphicsLayer.removeAll();
+    this.customAoiGraphicsLayer.add(
+      new Graphic({ geometry: polygon, symbol: CUSTOM_AOI_SYMBOL as never }),
+    );
+    this.hasCustomAoiDrawing.set(true);
+    this.appState.selectCustomAOI(upload.geometry, {
+      id: 'custom:uploaded-polygon',
+      name: upload.name,
+      subtype: 'Uploaded shapefile',
+      areaKm2: this.calculateAreaKm2(polygon),
+    });
+    this.appState.setRightSidebarMode('aoi');
+    this.adminBoundaries.highlightAoiGeometry(polygon);
+    // A file can be anywhere, unlike a drawing, so bring it on screen.
+    void this.view.goTo(polygon.extent!.clone().expand(1.4)).catch(() => undefined);
   }
 
   private removeMapWidgets(): void {
