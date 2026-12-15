@@ -188,6 +188,13 @@
       "name": "About page acknowledgements",
       "lifecycle": "active",
       "lifecycleChange": null
+    },
+    {
+      "id": "F-720",
+      "featureSetId": "FS-700",
+      "name": "Browser tab icon",
+      "lifecycle": "active",
+      "lifecycleChange": null
     }
   ],
   "criticalCoreAreas": [],
@@ -1139,6 +1146,25 @@
       "durationBudgetMs": 15000,
       "fast": false,
       "sourceFile": "tests/features/FS-700-project-information/F-710-about-page-acknowledgements/behavior/FBT-055.deterministic.spec.ts"
+    },
+    {
+      "id": "FBT-057",
+      "name": "The browser tab shows the Prioritizing Nature icon, not the Angular default.",
+      "methodology": "A signed-out visitor opens this checkout's app. What it checks: the page declares an SVG icon and an ICO icon, both load, the SVG uses the app's canopy green (#2f7d3d), the ICO holds 16, 32 and 48 px images, and the ICO is not the Angular-default file the app shipped before UCS-414. Real: this checkout's app served locally and its icon files, in desktop Chromium. Stood in for: outside services such as file storage and the basemap get empty replies. Not checked: the exact artwork, Chrome's real tab strip, or the deployed site.",
+      "category": "feature-behavior",
+      "owner": "F-720",
+      "additionalFeatureAssociations": [],
+      "scope": "integration",
+      "environment": "browser",
+      "browserMode": "deterministic",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 15000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-700-project-information/F-720-browser-tab-icon/behavior/FBT-057.deterministic.spec.ts"
     },
     {
       "id": "FBT-056",
