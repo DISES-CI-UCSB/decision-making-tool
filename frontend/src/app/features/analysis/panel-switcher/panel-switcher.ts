@@ -2600,9 +2600,13 @@ export class PanelSwitcherComponent {
           ? {}
           : { methodLabelKey: 'analysis.overview.goalsWidget.ecosystemServicesMetricsMethod' }),
         targeted: servicesTargeted,
-        targetLabel: this.formatGoalsRelativeTargetLabel(
-          document.targetContext.relativeTargetsByType['other'],
-        ),
+        // Not relativeTargetsByType['other']: that also covers non-service rows, and
+        // the solver writes 17% as both 0.17 and 0.17000000000000004.
+        targetLabel: this.formatGoalsRelativeTargetLabel([
+          ...new Set(
+            targetedServiceRows.map((feature) => Number((feature.relativeTarget ?? 0).toFixed(4))),
+          ),
+        ]),
         metCount: serviceRows.filter((row) => row.met).length,
         totalCount: serviceRows.length,
         pctMet: null,

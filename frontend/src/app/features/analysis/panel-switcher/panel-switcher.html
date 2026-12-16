@@ -379,15 +379,18 @@
                         }
                       </section>
                     } @else if (targetProgressGoalsDomains().length > 0) {
-                      <div id="right-sidebar-v3-overview-goals-target-section" class="grid gap-2.5">
+                      <div
+                        id="right-sidebar-v3-overview-goals-target-section"
+                        class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-2.5"
+                      >
                         @for (domain of targetProgressGoalsDomains(); track domain.id) {
                           <article
                             [id]="'right-sidebar-v3-overview-goals-domain-' + domain.id"
-                            class="grid gap-1"
+                            class="col-span-full grid grid-cols-subgrid gap-y-1 *:col-span-full"
                           >
                             <div
                               [id]="'right-sidebar-v3-overview-goals-domain-header-' + domain.id"
-                              class="flex items-baseline justify-between gap-2.5 text-xs text-slate-800"
+                              class="grid grid-cols-subgrid items-baseline text-xs text-slate-800"
                             >
                               <span
                                 [id]="'right-sidebar-v3-overview-goals-domain-label-' + domain.id"
@@ -448,13 +451,13 @@
                               </span>
                               <span
                                 [id]="'right-sidebar-v3-overview-goals-domain-target-' + domain.id"
-                                class="text-[11px] whitespace-nowrap text-slate-700"
+                                class="text-right text-[11px] whitespace-nowrap text-slate-700"
                               >
                                 {{ domain.targetLabel }}
                               </span>
                               <strong
                                 [id]="'right-sidebar-v3-overview-goals-domain-count-' + domain.id"
-                                class="text-xs font-extrabold whitespace-nowrap text-slate-900"
+                                class="text-right text-xs font-extrabold whitespace-nowrap text-slate-900"
                               >
                                 {{ formatGoalsCount(domain.metCount, domain.totalCount) }}
                               </strong>
