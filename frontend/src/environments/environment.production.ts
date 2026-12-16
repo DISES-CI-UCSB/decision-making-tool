@@ -22,7 +22,6 @@ export const environment = {
   catalogReleaseIndexBlobUrl: '',
   publicFileHostUrl: '',
   sirapManifestBlobUrl: '',
-  blobAssetProxyPath: '',
   solutionCapabilityOverrides: {},
   metricsApiBaseUrl: '/metrics-api',
   privateLayerBucketUrl: 'https://storage.googleapis.com/pnn-priorizando-la-naturaleza/',

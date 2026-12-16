@@ -23,7 +23,6 @@ export const environment = {
   catalogReleaseIndexBlobUrl: '',
   publicFileHostUrl: '',
   sirapManifestBlobUrl: '',
-  blobAssetProxyPath: '',
   solutionCapabilityOverrides: {
     eco17_estr17_esprep17_runap_omec_iheh2030: { aoiCoverageMetrics: 'v2' },
   },

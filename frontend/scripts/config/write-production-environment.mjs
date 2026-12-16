@@ -67,7 +67,6 @@ export const environment = {
   )},
   publicFileHostUrl: ${toTsString(readOptionalEnv('PUBLIC_FILE_HOST_URL'))},
   sirapManifestBlobUrl: ${toTsString(readOptionalEnv('SIRAP_MANIFEST_BLOB_URL'))},
-  blobAssetProxyPath: ${toTsString(readOptionalEnv('BLOB_ASSET_PROXY_PATH'))},
   solutionCapabilityOverrides: {},
   metricsApiBaseUrl: ${toTsString(readOptionalEnv('METRICS_API_BASE_URL') || '/metrics-api')},
   privateLayerBucketUrl: ${toTsString(
