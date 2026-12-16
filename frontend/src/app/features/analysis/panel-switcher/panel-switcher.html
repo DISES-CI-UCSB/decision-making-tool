@@ -266,6 +266,36 @@
                                 | translate
                             }}
                           </p>
+                        } @else {
+                          <p
+                            id="right-sidebar-v3-overview-sirap-target-summary"
+                            class="m-0 flex items-baseline justify-between gap-3 text-xs"
+                          >
+                            <strong
+                              id="right-sidebar-v3-overview-sirap-target-summary-met"
+                              class="text-sm text-slate-900"
+                            >
+                              {{
+                                'analysis.overview.goalsWidget.sirap.summary.met'
+                                  | translate
+                                    : {
+                                        met: sirapTargetSummary().met,
+                                        total: sirapTargetSummary().total,
+                                      }
+                              }}
+                            </strong>
+                            @if (sirapTargetSummary().notMet > 0) {
+                              <span
+                                id="right-sidebar-v3-overview-sirap-target-summary-not-met"
+                                class="shrink-0 font-bold text-amber-700"
+                              >
+                                {{
+                                  'analysis.overview.goalsWidget.sirap.summary.notMet'
+                                    | translate: { count: sirapTargetSummary().notMet }
+                                }}
+                              </span>
+                            }
+                          </p>
                         }
                         @for (group of sirapOverviewTargetGroups(); track group.id) {
                           <article
@@ -296,8 +326,16 @@
                                 [id]="
                                   'right-sidebar-v3-overview-sirap-target-group-target-' + group.id
                                 "
-                                class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"
+                                class="flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"
                               >
+                                <span
+                                  [id]="
+                                    'right-sidebar-v3-overview-sirap-target-group-target-marker-' +
+                                    group.id
+                                  "
+                                  class="h-2.5 w-0.5 bg-slate-900"
+                                  aria-hidden="true"
+                                ></span>
                                 {{
                                   'analysis.overview.goalsWidget.sirap.targetLabel'
                                     | translate
@@ -330,8 +368,22 @@
                                       '-' +
                                       feature.id
                                     "
-                                    class="flex items-baseline justify-between gap-3 text-xs"
+                                    class="flex items-center gap-2 text-xs"
                                   >
+                                    <span
+                                      [id]="
+                                        'right-sidebar-v3-overview-sirap-target-feature-icon-' +
+                                        group.id +
+                                        '-' +
+                                        feature.id
+                                      "
+                                      class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] leading-none font-bold text-white"
+                                      [class.bg-emerald-600]="feature.met"
+                                      [class.bg-amber-600]="!feature.met"
+                                      aria-hidden="true"
+                                    >
+                                      {{ feature.met ? '✓' : '✕' }}
+                                    </span>
                                     @if (
                                       group.features.length > 1 && feature.label !== group.label
                                     ) {
@@ -354,10 +406,43 @@
                                         '-' +
                                         feature.id
                                       "
-                                      class="font-extrabold tabular-nums text-slate-900"
+                                      class="ml-auto font-extrabold tabular-nums text-slate-900"
                                     >
                                       {{ formatSirapFeatureProgress(feature) }}
                                     </strong>
+                                  </div>
+                                  <div
+                                    [id]="
+                                      'right-sidebar-v3-overview-sirap-target-feature-bar-' +
+                                      group.id +
+                                      '-' +
+                                      feature.id
+                                    "
+                                    class="relative h-1.5 rounded-full bg-slate-200"
+                                    aria-hidden="true"
+                                  >
+                                    <div
+                                      [id]="
+                                        'right-sidebar-v3-overview-sirap-target-feature-bar-fill-' +
+                                        group.id +
+                                        '-' +
+                                        feature.id
+                                      "
+                                      class="h-full rounded-full"
+                                      [class.bg-emerald-600]="feature.met"
+                                      [class.bg-amber-600]="!feature.met"
+                                      [style.width.%]="clampSirapBarPercent(feature.achievedPercent)"
+                                    ></div>
+                                    <div
+                                      [id]="
+                                        'right-sidebar-v3-overview-sirap-target-feature-bar-target-' +
+                                        group.id +
+                                        '-' +
+                                        feature.id
+                                      "
+                                      class="absolute -top-[3px] h-3 w-0.5 -translate-x-1/2 bg-slate-900"
+                                      [style.left.%]="clampSirapBarPercent(feature.targetPercent)"
+                                    ></div>
                                   </div>
                                   <span
                                     [id]="
@@ -367,6 +452,7 @@
                                       feature.id
                                     "
                                     class="text-[11px] font-semibold"
+                                    [class.sr-only]="feature.met"
                                     [class.text-emerald-700]="feature.met"
                                     [class.text-amber-700]="!feature.met"
                                   >

@@ -892,6 +892,11 @@ export class PanelSwitcherComponent {
         : [];
     });
   });
+  protected readonly sirapTargetSummary = computed(() => {
+    const features = this.sirapOverviewTargetGroups().flatMap((group) => group.features);
+    const met = features.filter((feature) => feature.met).length;
+    return { met, total: features.length, notMet: features.length - met };
+  });
   protected readonly sirapOverviewEcosystemMetrics = computed<SirapOverviewMetricEntry[]>(() =>
     this.buildSirapOverviewMetricEntries([
       ['iavh-total', 'ecosystem_coverage', 'analysis.overview.goalsWidget.sirap.ecosystems.iavh'],
@@ -2355,6 +2360,10 @@ export class PanelSwitcherComponent {
     return this.translate.instant('analysis.overview.goalsWidget.sirap.status.shortfall', {
       percent: this.getSirapProgressPercentLabel(feature.shortfallPercent),
     });
+  }
+
+  protected clampSirapBarPercent(percent: number): number {
+    return Math.min(100, Math.max(0, percent));
   }
 
   protected getSirapProgressPercentLabel(pctMet: number | null): string {

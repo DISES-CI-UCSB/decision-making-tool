@@ -414,6 +414,10 @@
           "targetProgressTitle": "Avance de las metas seleccionadas",
           "targetProgressUnavailable": "El avance autoritativo de las metas no está disponible para este escenario regional.",
           "targetLabel": "Meta {{percent}}",
+          "summary": {
+            "met": "{{met}} de {{total}} metas alcanzadas",
+            "notMet": "{{count}} sin alcanzar"
+          },
           "targets": {
             "strategic-ecosystems": "Ecosistemas estratégicos",
             "dry-forest": "Bosque seco tropical",
