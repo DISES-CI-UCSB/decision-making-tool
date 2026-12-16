@@ -11,6 +11,12 @@ const CANOPY_GREEN = '#2f7d3d';
 const STOOD_IN = [
   'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/',
   'https://js.arcgis.com/',
+  // The map may start loading its basemap before the test ends.
+  'https://services.arcgisonline.com/',
+  'https://cdn.arcgis.com/',
+  'https://basemaps.arcgis.com/',
+  'https://basemaps-api.arcgis.com/',
+  'https://www.arcgis.com/',
   'https://fonts.googleapis.com/',
   'https://cdnjs.cloudflare.com/',
 ];
