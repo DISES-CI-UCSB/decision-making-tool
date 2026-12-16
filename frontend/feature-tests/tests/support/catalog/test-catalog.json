@@ -1253,6 +1253,25 @@
       "durationBudgetMs": 180000,
       "fast": false,
       "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/behavior/FBT-057.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-059",
+      "name": "The map shows a loading card while a layer file is downloading, and removes it once the layer is drawn or fails.",
+      "methodology": "A signed-out visitor opens this branch's app, loads the default scenario, and hides the scenario colors. What it checks: with the Law 2 Forest Reserves file held back, the card stays and nothing is drawn; once the file is let through, the card leaves and the layer is on the map. With the Ramsar Wetlands download then cut off, the card also leaves. Real: the app, the map, and the published layer files. Test-only: permission headers that let a local page read the public files, and holding or cutting off those two downloads. Not checked: the deployed site, signed-in users, Spanish, the Marine view, boundary or scenario layers, or an error message for the failed download.",
+      "category": "feature-behavior",
+      "owner": "F-810",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-415",
+      "rootCauseAnalysis": "Symptom: the sidebar and legend listed a layer while the map was still empty, with no loading card. Cause: the card listened only to flags set by particular map services, and the GeoJSON and boundary layer services set none. Triage: if a new kind of layer loads without the card, check that the first-draw tracker sees it.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 90000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-810-displayed-layer-controls/behavior/FBT-059.live-local.spec.ts"
     }
   ]
 }
