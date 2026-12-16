@@ -85,6 +85,13 @@ export interface GoalFeatureRow {
   evaluationSource?: string;
   totalAmountKm2?: number | null;
   absoluteHeldKm2?: number | null;
+  /**
+   * Held planning cells split by solution category (raster value 2 = pre-existing,
+   * 1 = new Prioritizr), same unit as `absoluteHeld`. Together they equal
+   * `absoluteHeld`, so pre-existing + candidate coverage adds up to `relativeHeld`.
+   */
+  absolutePreExisting?: number | null;
+  absoluteNewPrioritizr?: number | null;
   /** Friendly display label for strategic ecosystem features (e.g. "Páramos"). */
   label?: string;
   taxonClass?: string | null;
