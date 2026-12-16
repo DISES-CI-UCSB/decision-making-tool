@@ -3,6 +3,7 @@ import type Extent from '@arcgis/core/geometry/Extent';
 import { DEFAULT_CHART_PALETTE_ID, type ChartPaletteId } from '@core/models/chart-palette.model';
 import {
   type AOI,
+  type CustomAoiUpload,
   type CustomPolygonMetricsGeometry,
   type LayerConfig,
   type RuntimeLayerManifestRenderingConfig,
@@ -209,6 +210,7 @@ export class AppStateService {
   readonly customAoiDrawCancelRequest$ = signal(0);
   readonly customAoiDrawClearRequest$ = signal(0);
   readonly customAoiDrawStatus$ = signal<CustomAoiDrawStatus>('idle');
+  readonly customAoiUpload$ = signal<CustomAoiUpload | null>(null);
   readonly selectedLegendLayers$ = signal<MapLegendLayerEntry[]>([]);
   readonly selectSolutionButtonHoverFx$ = signal<SelectSolutionButtonHoverFxMode>(
     readStoredSelectSolutionHoverFx(),
@@ -271,7 +273,7 @@ export class AppStateService {
 
   selectCustomAOI(
     geometry: CustomPolygonMetricsGeometry,
-    options: { id?: string; name?: string; areaKm2?: number } = {},
+    options: { id?: string; name?: string; subtype?: string; areaKm2?: number } = {},
   ): void {
     this.customAOIGeometry$.set(geometry);
     this.customAoiDrawStatus$.set('selected');
@@ -279,7 +281,7 @@ export class AppStateService {
       id: options.id ?? 'custom:drawn-polygon',
       name: options.name ?? 'Custom drawn AOI',
       type: 'custom',
-      subtype: 'Custom polygon',
+      subtype: options.subtype ?? 'Custom polygon',
       geometryUrl: 'custom-polygon://drawn-aoi',
       areaKm2: options.areaKm2,
     });
@@ -301,6 +303,10 @@ export class AppStateService {
 
   requestCustomAoiDrawClear(): void {
     this.customAoiDrawClearRequest$.update((requestCount) => requestCount + 1);
+  }
+
+  requestCustomAoiUpload(upload: CustomAoiUpload): void {
+    this.customAoiUpload$.set(upload);
   }
 
   setCustomAoiDrawStatus(status: CustomAoiDrawStatus): void {

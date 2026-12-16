@@ -23,6 +23,13 @@ import {
   TotpMfaService,
 } from '../services/totp-mfa.service';
 import { AuthModalComponent } from './auth-modal';
+import {
+  provideTranslateLoader,
+  provideTranslateService,
+  TranslateNoOpLoader,
+  TranslateService,
+} from '@ngx-translate/core';
+import englishTranslations from '../../../../../public/i18n/en.json';
 
 describe('AuthModalComponent launch authentication', () => {
   const profile = {
@@ -139,8 +146,15 @@ describe('AuthModalComponent launch authentication', () => {
         { provide: GoogleIdentityService, useValue: googleIdentity },
         { provide: TotpMfaService, useValue: totpMfa },
         { provide: FirebaseClientService, useValue: firebase },
+        provideTranslateService({
+          lang: 'en',
+          fallbackLang: 'en',
+          loader: provideTranslateLoader(TranslateNoOpLoader),
+        }),
       ],
     }).compileComponents();
+    // UCS-401 translated the dialog; load the real English strings so the assertions see the shipped text.
+    TestBed.inject(TranslateService).setTranslation('en', englishTranslations);
     fixture = TestBed.createComponent(AuthModalComponent);
     fixture.detectChanges();
   });

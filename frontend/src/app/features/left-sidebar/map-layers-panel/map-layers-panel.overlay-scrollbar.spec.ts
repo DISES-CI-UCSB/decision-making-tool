@@ -2,7 +2,6 @@ import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
   provideTranslateLoader,
   provideTranslateService,
@@ -28,7 +27,6 @@ describe('MapLayersPanel overlay scrollbar', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideNoopAnimations(),
         provideTranslateService({
           lang: 'en',
           fallbackLang: 'en',
