@@ -262,6 +262,18 @@ interface OverviewMetricDisplayEntry {
   unavailable: boolean;
 }
 
+/** National groundwater recharge zone on the 1 km planning grid. The metrics release
+ * publishes the selected recharge area but no percent-of-national value. */
+const NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2 = 291_623;
+
+interface EcosystemServiceCoverageRow {
+  id: string;
+  labelKey: string;
+  relativeHeld: number;
+  /** Null when the scenario did not target the service. */
+  met: boolean | null;
+}
+
 function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureRow[] {
   return document.features.other.filter(
     (feature) => feature.relativeTarget !== null && isEcosystemServiceFeatureId(feature.featureId),
@@ -269,6 +281,8 @@ function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureR
 }
 
 interface OverviewGoalsDomainEntry {
+  /** Set when the card lists each feature inline instead of offering a breakdown. */
+  serviceRows?: EcosystemServiceCoverageRow[];
   id: string;
   featureType: GoalFeatureType;
   labelKey: string;
@@ -1124,13 +1138,6 @@ export class PanelSwitcherComponent {
     }
     if (domain.featureType === 'species') {
       return this.goalsModalSpeciesRows();
-    }
-
-    if (domain.featureType === 'other') {
-      return ecosystemServiceGoalRows(document).map((feature) => ({
-        ...this.toGoalsModalRow(feature),
-        name: this.translate.instant(`analysis.overview.goalsWidget.services.${feature.featureId}`),
-      }));
     }
 
     return document.features[domain.featureType].map((feature) => this.toGoalsModalRow(feature));
@@ -2510,8 +2517,18 @@ export class PanelSwitcherComponent {
     const ecosystemTotalCount =
       ecosystemSummary.totalCount || (this.hasSirapMecCoverageBreakdown() ? 1 : 0);
 
-    // Solver rows exist only when the scenario targeted these services.
-    const ecosystemServices = ecosystemServiceGoalRows(document);
+    // Solver rows exist only when the scenario targeted these services; otherwise
+    // report what the scenario covers anyway from its published metrics.
+    const targetedServiceRows = ecosystemServiceGoalRows(document);
+    const servicesTargeted = targetedServiceRows.length > 0;
+    const serviceRows: EcosystemServiceCoverageRow[] = servicesTargeted
+      ? targetedServiceRows.map((feature) => ({
+          id: feature.featureId,
+          labelKey: `analysis.overview.goalsWidget.services.${feature.featureId}`,
+          relativeHeld: feature.relativeHeld ?? 0,
+          met: feature.met,
+        }))
+      : this.untargetedEcosystemServiceRows();
 
     const entries: OverviewGoalsDomainEntry[] = [
       {
@@ -2579,19 +2596,19 @@ export class PanelSwitcherComponent {
         id: 'ecosystem-services',
         featureType: 'other',
         labelKey: 'analysis.overview.goalsWidget.ecosystemServices',
-        targeted: true,
+        ...(servicesTargeted
+          ? {}
+          : { methodLabelKey: 'analysis.overview.goalsWidget.ecosystemServicesMetricsMethod' }),
+        targeted: servicesTargeted,
         targetLabel: this.formatGoalsRelativeTargetLabel(
           document.targetContext.relativeTargetsByType['other'],
         ),
-        metCount: ecosystemServices.filter((feature) => feature.met).length,
-        totalCount: ecosystemServices.length,
-        pctMet:
-          ecosystemServices.length > 0
-            ? (ecosystemServices.filter((feature) => feature.met).length /
-                ecosystemServices.length) *
-              100
-            : null,
-        ...this.countRangeCoverageCheckpoints(ecosystemServices),
+        metCount: serviceRows.filter((row) => row.met).length,
+        totalCount: serviceRows.length,
+        pctMet: null,
+        reached17Count: 0,
+        reached30Count: 0,
+        serviceRows,
       },
     ];
 
@@ -2599,6 +2616,34 @@ export class PanelSwitcherComponent {
       ? entries.filter((entry) => entry.featureType === 'ecosystems')
       : entries;
     return visibleEntries.filter((entry) => entry.totalCount > 0);
+  }
+
+  private untargetedEcosystemServiceRows(): EcosystemServiceCoverageRow[] {
+    // SIRAP reporting excludes percent-of-national carbon.
+    if (this.isSirapScopedSolution()) {
+      return [];
+    }
+    const carbonPct = displayableMetricValue(this.findOverviewMetric('carbon_pct_of_national'));
+    const rechargeKm2 = displayableMetricValue(this.findOverviewMetric('water_regulation_area'));
+    return [
+      { id: 'carbono', relativeHeld: carbonPct === null ? null : carbonPct / 100 },
+      {
+        id: 'agua_dulce',
+        relativeHeld:
+          rechargeKm2 === null ? null : rechargeKm2 / NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2,
+      },
+    ].flatMap(({ id, relativeHeld }) =>
+      relativeHeld === null
+        ? []
+        : [
+            {
+              id,
+              labelKey: `analysis.overview.goalsWidget.services.${id}`,
+              relativeHeld,
+              met: null,
+            },
+          ],
+    );
   }
 
   /** Counts, from real measured relativeHeld values, how many features reached each
@@ -3480,8 +3525,6 @@ export class PanelSwitcherComponent {
         return namedKnownAoi
           ? 'analysis.overview.goalsWidget.modal.aoiSpeciesTitle'
           : 'analysis.overview.goalsWidget.modal.speciesCoverageTitle';
-      case 'other':
-        return 'analysis.overview.goalsWidget.modal.nationalEcosystemServicesTitle';
       default:
         return 'analysis.overview.goalsWidget.modal.title';
     }

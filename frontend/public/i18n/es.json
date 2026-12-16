@@ -403,6 +403,7 @@
         "loading": "Cargando desglose de metas...",
         "unavailable": "El desglose de metas todavía no está disponible para este escenario.",
         "ecosystemServices": "Servicios ecosistémicos",
+        "ecosystemServicesMetricsMethod": "Proporción del total nacional de cada servicio dentro de este escenario, según sus métricas publicadas. Puede diferir en cerca de 1 punto de la cifra usada cuando el servicio es una meta.",
         "services": {
           "carbono": "Almacenamiento de carbono",
           "agua_dulce": "Recarga de aguas subterráneas"
@@ -474,7 +475,6 @@
         "rangeCoverageAriaLabel": "{{reached17}} de {{total}} elementos alcanzaron 17% de cobertura; {{reached30}} alcanzaron 30%.",
         "modal": {
           "title": "Desglose de elementos de conservación",
-          "nationalEcosystemServicesTitle": "Cobertura nacional de servicios ecosistémicos",
           "nationalStrategicEcosystemsTitle": "Desglose de cobertura nacional de ecosistemas estratégicos",
           "nationalEcosystemsTitle": "Desglose de cobertura nacional de ecosistemas",
           "nationalSpeciesTitle": "Desglose de cobertura nacional de especies",
@@ -554,7 +554,6 @@
           "totalCoverage": "Cobertura total del escenario del tipo de ecosistema en el AOI",
           "nationalPreExistingCoverage": "Cobertura preexistente del escenario del área del ecosistema",
           "nationalNewSolutionCoverage": "Cobertura recién priorizada del escenario del área del ecosistema",
-          "serviceTotalCoverage": "Cobertura total del escenario del servicio",
           "nationalTotalCoverage": "Cobertura total del escenario del área del ecosistema",
           "nationalModeledRange": "Rango modelado nacional",
           "nationalRangeGroup": "Rango nacional",
@@ -606,7 +605,6 @@
             "sirapEcosystemAreaShare": "¿Qué porcentaje del área válida de reporte de este SIRAP corresponde a este tipo de ecosistema?",
             "nationalPreExistingCoverage": "¿Qué porcentaje y área de este ecosistema está cubierto por áreas preexistentes del escenario a nivel nacional?",
             "nationalNewSolutionCoverage": "¿Qué porcentaje y área de este ecosistema está cubierto por áreas recién priorizadas del escenario a nivel nacional?",
-            "serviceTotalCoverage": "¿Qué porcentaje de este servicio ecosistémico está cubierto por el escenario a nivel nacional?",
             "nationalTotalCoverage": "¿Qué porcentaje y área de este ecosistema está cubierto por el escenario a nivel nacional?",
             "sirapPreExistingCoverage": "¿Qué porcentaje y área de este ecosistema dentro del SIRAP están cubiertos por áreas de conservación existentes?",
             "sirapNewSolutionCoverage": "¿Qué porcentaje y área de este ecosistema dentro del SIRAP están cubiertos por áreas recién priorizadas?",
