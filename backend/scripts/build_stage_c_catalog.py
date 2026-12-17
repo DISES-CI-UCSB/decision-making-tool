@@ -1,0 +1,329 @@
+"""Publish a Stage C Runtime Catalog release: a Stage B release whose manifests are small.
+
+A Stage B national batch manifest (for example releases/catalog-v3-8-0-test-site-stage-b/manifest.json)
+is about 69 MB, and about 99% of that is solutions[].finderInputs.structuredTargets. Each solution carries
+its own copy of its target lists: 8,123 species rows for a 17% or 30% species target, about 8,000 rows
+for national responsibility, and hundreds of ecosystem rows. Across the 172 national solutions there
+are only 16 distinct lists.
+
+Stage C changes how the manifests are stored, not what they say:
+
+* Target lists are stored once. Each batch manifest gets a top-level "targetSets" object
+  ({id: list}), and every non-empty list in a solution's structuredTargets is replaced by an entry in
+  structuredTargets.targetSetIds ({field: id}). An ID is "<field>-<first 12 hex chars of the list's
+  SHA-256>", so the same list always gets the same ID. The web app expands the IDs back into lists
+  when it loads a batch (LayerManifestService). Empty lists stay inline.
+* Every file is uploaded gzip-compressed (Content-Encoding: gzip). The bucket sends compressed bytes
+  to browsers and decompresses for clients that do not accept gzip.
+* The species manifest the national manifest names is copied the same way, compressed, because the
+  app preloads it when a solution opens.
+
+Every other file (metrics, goals, rasters, GeoJSON, private files) keeps its Stage B address. A Stage C object's key is its Stage B key with "-stage-b" at the end of the parent folder replaced by
+"-<suffix>" (default "stage-c"); a parent folder without it gets "-<suffix>" appended. The release
+index follows the same rule: catalog-releases/3.8.0-test-site-stage-b/ becomes
+catalog-releases/3.8.0-test-site-stage-c/.
+
+Before anything is uploaded, every rewritten manifest is expanded back and compared with its Stage B
+source. The only allowed difference is the species manifest address. Nothing is overwritten or
+deleted: uploads use if_generation_match=0, and a target that already exists is accepted only when
+its stored bytes match.
+
+Needs the backend virtual environment (google-cloud-storage, requests). Reading uses public HTTPS,
+so a --dry-run needs no credentials:
+    backend/.venv/Scripts/python.exe backend/scripts/build_stage_c_catalog.py \\
+        --source-index-key catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json \\
+        --release-id catalog-v3-8-0-test-site-stage-c --work-dir <folder> --dry-run
+A real run adds --credentials <service-account-key.json> and drops --dry-run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import copy
+import gzip
+import hashlib
+import json
+import re
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+import requests
+
+PUBLIC_BUCKET = "pnn-priorizando-la-naturaleza-public"
+PUBLIC_HOST = f"https://storage.googleapis.com/{PUBLIC_BUCKET}"
+CACHE_CONTROL = "public, max-age=3600"
+DEFAULT_SUFFIX = "stage-c"
+SOURCE_SUFFIX = "-stage-b"
+TARGET_SETS_FORMAT = "shared-target-sets-v1"
+
+
+class StageCError(Exception):
+    pass
+
+
+@dataclass
+class PlannedObject:
+    key: str
+    data: bytes
+    gzipped: bytes
+    note: str
+
+
+def object_key_of(url: str) -> str:
+    prefix = f"{PUBLIC_HOST}/"
+    if not url.startswith(prefix):
+        raise StageCError(f"{url} is not on the public bucket {PUBLIC_HOST}")
+    return unquote(urlsplit(url).path.removeprefix(f"/{PUBLIC_BUCKET}/"))
+
+
+def public_url_of(key: str) -> str:
+    return f"{PUBLIC_HOST}/{quote(key)}"
+
+
+def stage_c_key(key: str, suffix: str) -> str:
+    parent, _, name = key.rpartition("/")
+    if not parent:
+        raise StageCError(f"{key} has no parent folder")
+    folders = parent.split("/")
+    last = folders[-1]
+    folders[-1] = (
+        last.removesuffix(SOURCE_SUFFIX) + f"-{suffix}"
+        if last.endswith(SOURCE_SUFFIX)
+        else f"{last}-{suffix}"
+    )
+    return "/".join(folders) + "/" + name
+
+
+def release_index_key(source_index_key: str, suffix: str) -> str:
+    match = re.fullmatch(r"catalog-releases/(.+)-stage-b/catalog-release-index\.json", source_index_key)
+    if not match:
+        raise StageCError(f"{source_index_key} is not a Stage B catalog release index key")
+    return f"catalog-releases/{match.group(1)}-{suffix}/catalog-release-index.json"
+
+
+def fetch_json_bytes(url: str) -> bytes:
+    response = requests.get(url, timeout=600)
+    response.raise_for_status()
+    return response.content
+
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def serialize(value: object) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def gzip_bytes(data: bytes) -> bytes:
+    return gzip.compress(data, compresslevel=9, mtime=0)
+
+
+def share_target_sets(manifest: dict) -> int:
+    """Moves every non-empty structuredTargets list into manifest["targetSets"]; returns the set count."""
+    target_sets: dict[str, list] = {}
+    for solution in manifest.get("solutions") or []:
+        targets = (solution.get("finderInputs") or {}).get("structuredTargets")
+        if not isinstance(targets, dict):
+            continue
+        if "targetSetIds" in targets:
+            raise StageCError(f"solution {solution.get('id')} already has targetSetIds")
+        ids: dict[str, str] = {}
+        for field, value in list(targets.items()):
+            if not isinstance(value, list) or not value:
+                continue
+            set_id = f"{field}-{hashlib.sha256(canonical(value)).hexdigest()[:12]}"
+            existing = target_sets.get(set_id)
+            if existing is not None and canonical(existing) != canonical(value):
+                raise StageCError(f"target set ID collision: {set_id}")
+            target_sets[set_id] = value
+            ids[field] = set_id
+            del targets[field]
+        if ids:
+            targets["targetSetIds"] = ids
+    if target_sets:
+        if "targetSets" in manifest:
+            raise StageCError("manifest already has targetSets")
+        manifest["targetSetsFormat"] = TARGET_SETS_FORMAT
+        manifest["targetSets"] = target_sets
+    return len(target_sets)
+
+
+def expand_target_sets(manifest: dict) -> dict:
+    """The inverse of share_target_sets, as the web app does it; used to verify a rewrite."""
+    expanded = copy.deepcopy(manifest)
+    target_sets = expanded.pop("targetSets", {})
+    expanded.pop("targetSetsFormat", None)
+    for solution in expanded.get("solutions") or []:
+        targets = (solution.get("finderInputs") or {}).get("structuredTargets")
+        if not isinstance(targets, dict) or "targetSetIds" not in targets:
+            continue
+        for field, set_id in targets.pop("targetSetIds").items():
+            if set_id not in target_sets:
+                raise StageCError(f"solution {solution.get('id')} names unknown target set {set_id}")
+            targets[field] = target_sets[set_id]
+    return expanded
+
+
+def replace_strings(value: object, replacements: dict[str, str]) -> object:
+    if isinstance(value, str):
+        return replacements.get(value, value)
+    if isinstance(value, list):
+        return [replace_strings(item, replacements) for item in value]
+    if isinstance(value, dict):
+        return {key: replace_strings(item, replacements) for key, item in value.items()}
+    return value
+
+
+def species_manifest_urls(manifest: dict) -> list[str]:
+    urls = []
+    for layer in manifest.get("layers") or []:
+        url = layer.get("speciesManifestUrl")
+        if isinstance(url, str) and url.startswith(f"{PUBLIC_HOST}/"):
+            urls.append(url)
+    return sorted(set(urls))
+
+
+def plan_release(source_index_key: str, release_id: str, suffix: str, work_dir: Path) -> list[PlannedObject]:
+    source_index = json.loads(fetch_json_bytes(public_url_of(source_index_key)))
+    if source_index.get("format") != "runtime-catalog-release-v1":
+        raise StageCError(f"{source_index_key} is not a runtime-catalog-release-v1 index")
+    planned: list[PlannedObject] = []
+    copied_species: dict[str, str] = {}
+    new_index = copy.deepcopy(source_index)
+    shared_total = 0
+
+    for batch in new_index["batches"]:
+        source_key = object_key_of(batch["manifestUrl"])
+        print(f"reading {source_key}", flush=True)
+        source_bytes = fetch_json_bytes(batch["manifestUrl"])
+        source = json.loads(source_bytes)
+        manifest = copy.deepcopy(source)
+
+        replacements: dict[str, str] = {}
+        for url in species_manifest_urls(manifest):
+            if url not in copied_species:
+                species_key = object_key_of(url)
+                new_species_key = stage_c_key(species_key, suffix)
+                print(f"reading {species_key}", flush=True)
+                species = json.loads(fetch_json_bytes(url))
+                data = serialize(species)
+                planned.append(PlannedObject(new_species_key, data, gzip_bytes(data), "species manifest, compressed"))
+                copied_species[url] = public_url_of(new_species_key)
+            replacements[url] = copied_species[url]
+        manifest = replace_strings(manifest, replacements)
+
+        set_count = share_target_sets(manifest)
+        shared_total += set_count
+        expected = replace_strings(source, replacements)
+        if canonical(expand_target_sets(manifest)) != canonical(expected):
+            raise StageCError(f"{source_key}: the Stage C manifest does not expand back to its source")
+
+        new_key = stage_c_key(source_key, suffix)
+        data = serialize(manifest)
+        note = f"batch {batch['id']}, {set_count} shared target sets" if set_count else f"batch {batch['id']}"
+        planned.append(PlannedObject(new_key, data, gzip_bytes(data), note))
+        batch["manifestUrl"] = public_url_of(new_key)
+        (work_dir / Path(new_key).name.replace(".json", f".{batch['id']}.json")).write_bytes(data)
+        print(f"  {len(source_bytes) / 1048576:.2f} MB -> {len(data) / 1048576:.2f} MB "
+              f"({len(gzip_bytes(data)) / 1048576:.2f} MB compressed)", flush=True)
+
+    new_index["releaseId"] = release_id
+    new_index["generatedAt"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    new_index["stageC"] = {
+        "sourceIndex": source_index_key,
+        "sharedTargetSetCount": shared_total,
+        "targetSetsFormat": TARGET_SETS_FORMAT,
+        "contentEncoding": "gzip",
+    }
+    index_key = release_index_key(source_index_key, suffix)
+    data = json.dumps(new_index, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+    planned.append(PlannedObject(index_key, data, gzip_bytes(data), "catalog release index"))
+    (work_dir / "catalog-release-index.json").write_bytes(data)
+    return planned
+
+
+def md5_of(data: bytes) -> str:
+    return base64.b64encode(hashlib.md5(data).digest()).decode()
+
+
+def upload(bucket, item: PlannedObject) -> str:
+    from google.api_core.exceptions import PreconditionFailed
+
+    existing = bucket.get_blob(item.key)
+    if existing is not None:
+        if existing.md5_hash == md5_of(item.gzipped):
+            return "already present"
+        raise StageCError(f"{item.key} already exists with different content; refusing to overwrite.")
+    blob = bucket.blob(item.key)
+    blob.cache_control = CACHE_CONTROL
+    blob.content_encoding = "gzip"
+    try:
+        blob.upload_from_string(item.gzipped, content_type="application/json", if_generation_match=0, timeout=900)
+    except PreconditionFailed as error:
+        raise StageCError(f"{item.key} appeared during the upload; refusing to overwrite.") from error
+    return "uploaded"
+
+
+def verify_published(item: PlannedObject) -> None:
+    """Reads the object back the way a browser does and the way a plain client does."""
+    url = public_url_of(item.key)
+    compressed = requests.get(url, headers={"Accept-Encoding": "gzip"}, timeout=600, stream=True)
+    compressed.raise_for_status()
+    raw = compressed.raw.read(decode_content=False)
+    if compressed.headers.get("Content-Encoding") != "gzip" or gzip.decompress(raw) != item.data:
+        raise StageCError(f"{url} is not served gzip-compressed with the planned bytes")
+    plain = requests.get(url, headers={"Accept-Encoding": "identity"}, timeout=600)
+    plain.raise_for_status()
+    if plain.content != item.data:
+        raise StageCError(f"{url} does not decompress to the planned bytes for clients without gzip")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--source-index-key", required=True)
+    parser.add_argument("--release-id", required=True)
+    parser.add_argument("--suffix", default=DEFAULT_SUFFIX)
+    parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--credentials", type=Path)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    if not args.dry_run and not args.credentials:
+        parser.error("--credentials is required unless --dry-run is given")
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+
+    planned = plan_release(args.source_index_key, args.release_id, args.suffix, args.work_dir)
+    print("\nplanned objects:")
+    for item in planned:
+        exists = requests.head(public_url_of(item.key), timeout=60).status_code == 200
+        print(f"  {item.key}\n    {len(item.data) / 1048576:.2f} MB, {len(item.gzipped) / 1048576:.2f} MB compressed; "
+              f"{item.note}; {'ALREADY EXISTS' if exists else 'new'}")
+    (args.work_dir / "plan.json").write_text(
+        json.dumps([{"key": i.key, "bytes": len(i.data), "gzippedBytes": len(i.gzipped), "note": i.note} for i in planned], indent=2),
+        encoding="utf-8",
+    )
+    if args.dry_run:
+        print("\ndry run: nothing uploaded.")
+        return 0
+
+    from google.cloud import storage
+
+    bucket = storage.Client.from_service_account_json(str(args.credentials)).bucket(PUBLIC_BUCKET)
+    # The index goes last, so a release is never visible before its manifests are.
+    for item in planned:
+        print(f"{upload(bucket, item)}: {item.key}", flush=True)
+        verify_published(item)
+    print("\nverified: every object is served compressed and decompresses to the planned bytes.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except StageCError as error:
+        print(f"error: {error}", file=sys.stderr)
+        sys.exit(1)
