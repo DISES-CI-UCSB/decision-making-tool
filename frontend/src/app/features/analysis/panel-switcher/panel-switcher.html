@@ -267,92 +267,83 @@
                             }}
                           </p>
                         } @else {
-                          <p
+                          <div
                             id="right-sidebar-v3-overview-sirap-target-summary"
-                            class="m-0 flex items-baseline justify-between gap-3 text-xs"
+                            class="flex items-center justify-between gap-3 text-xs leading-5"
                           >
-                            <strong
-                              id="right-sidebar-v3-overview-sirap-target-summary-met"
-                              class="text-sm text-slate-900"
+                            <p
+                              id="right-sidebar-v3-overview-sirap-target-summary-counts"
+                              class="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2"
                             >
-                              {{
-                                'analysis.overview.goalsWidget.sirap.summary.met'
-                                  | translate
-                                    : {
-                                        met: sirapTargetSummary().met,
-                                        total: sirapTargetSummary().total,
-                                      }
-                              }}
-                            </strong>
-                            @if (sirapTargetSummary().notMet > 0) {
-                              <span
-                                id="right-sidebar-v3-overview-sirap-target-summary-not-met"
-                                class="shrink-0 font-bold text-amber-700"
+                              <strong
+                                id="right-sidebar-v3-overview-sirap-target-summary-met"
+                                class="text-sm text-slate-900"
                               >
                                 {{
-                                  'analysis.overview.goalsWidget.sirap.summary.notMet'
-                                    | translate: { count: sirapTargetSummary().notMet }
+                                  'analysis.overview.goalsWidget.sirap.summary.met'
+                                    | translate
+                                      : {
+                                          met: sirapTargetSummary().met,
+                                          total: sirapTargetSummary().total,
+                                        }
                                 }}
-                              </span>
+                              </strong>
+                              @if (sirapTargetSummary().notMet > 0) {
+                                <span
+                                  id="right-sidebar-v3-overview-sirap-target-summary-not-met"
+                                  class="font-bold text-amber-700"
+                                >
+                                  {{
+                                    'analysis.overview.goalsWidget.sirap.summary.notMet'
+                                      | translate: { count: sirapTargetSummary().notMet }
+                                  }}
+                                </span>
+                              }
+                            </p>
+                            @if (sirapSharedTargetPercent(); as sharedTargetPercent) {
+                              <ng-container
+                                [ngTemplateOutlet]="sirapTargetBadge"
+                                [ngTemplateOutletContext]="{
+                                  percent: sharedTargetPercent,
+                                  id: 'right-sidebar-v3-overview-sirap-target-shared-target',
+                                }"
+                              />
                             }
-                          </p>
+                          </div>
                         }
                         @for (group of sirapOverviewTargetGroups(); track group.id) {
                           <article
                             [id]="'right-sidebar-v3-overview-sirap-target-group-' + group.id"
                             class="grid gap-2 rounded-md border border-emerald-200 bg-white/80 p-2.5"
                           >
-                            <div
-                              [id]="
-                                'right-sidebar-v3-overview-sirap-target-group-header-' + group.id
-                              "
-                              class="flex items-center justify-between gap-3"
-                            >
+                            @if (group.features.length > 1) {
                               <div
                                 [id]="
-                                  'right-sidebar-v3-overview-sirap-target-group-copy-' + group.id
+                                  'right-sidebar-v3-overview-sirap-target-group-header-' + group.id
                                 "
-                                class="flex min-w-0 items-center gap-2"
+                                class="flex items-center justify-between gap-3"
                               >
-                                @if (group.features.length === 1) {
-                                  <ng-container
-                                    [ngTemplateOutlet]="sirapTargetStatusIcon"
-                                    [ngTemplateOutletContext]="{
-                                      met: group.features[0].met,
-                                      id:
-                                        'right-sidebar-v3-overview-sirap-target-feature-icon-' +
-                                        group.id +
-                                        '-' +
-                                        group.features[0].id,
-                                    }"
-                                  />
-                                }
                                 <h6
                                   [id]="
                                     'right-sidebar-v3-overview-sirap-target-group-title-' + group.id
                                   "
-                                  class="m-0 text-xs leading-4 font-bold text-slate-900"
+                                  class="m-0 text-xs leading-5 font-bold text-slate-900"
                                 >
                                   {{ group.label }}
                                 </h6>
+                                @if (sirapSharedTargetPercent() === null) {
+                                  <ng-container
+                                    [ngTemplateOutlet]="sirapTargetBadge"
+                                    [ngTemplateOutletContext]="{
+                                      percent: group.targetPercent,
+                                      id:
+                                        'right-sidebar-v3-overview-sirap-target-group-target-' +
+                                        group.id,
+                                    }"
+                                  />
+                                }
                               </div>
-                              <span
-                                [id]="
-                                  'right-sidebar-v3-overview-sirap-target-group-target-' + group.id
-                                "
-                                class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] leading-4 font-bold text-emerald-800"
-                              >
-                                {{
-                                  'analysis.overview.goalsWidget.sirap.targetLabel'
-                                    | translate
-                                      : {
-                                          percent: getSirapProgressPercentLabel(
-                                            group.targetPercent
-                                          ),
-                                        }
-                                }}
-                              </span>
-                            </div>
+                            }
                             <div
                               [id]="'right-sidebar-v3-overview-sirap-target-features-' + group.id"
                               class="grid gap-2"
@@ -365,7 +356,10 @@
                                     '-' +
                                     feature.id
                                   "
-                                  class="grid gap-1.5 border-t border-slate-100 pt-2"
+                                  class="grid gap-1.5"
+                                  [class.border-t]="group.features.length > 1"
+                                  [class.border-slate-100]="group.features.length > 1"
+                                  [class.pt-2]="group.features.length > 1"
                                 >
                                   <div
                                     [id]="
@@ -374,9 +368,9 @@
                                       '-' +
                                       feature.id
                                     "
-                                    class="flex items-center gap-2 text-xs leading-4"
+                                    class="flex items-start gap-2 text-xs leading-5"
                                   >
-                                    @if (group.features.length > 1) {
+                                    <span class="flex h-5 shrink-0 items-center">
                                       <ng-container
                                         [ngTemplateOutlet]="sirapTargetStatusIcon"
                                         [ngTemplateOutletContext]="{
@@ -388,10 +382,37 @@
                                             feature.id,
                                         }"
                                       />
-                                    }
-                                    @if (
-                                      group.features.length > 1 && feature.label !== group.label
-                                    ) {
+                                    </span>
+                                    @if (group.features.length === 1) {
+                                      <div
+                                        [id]="
+                                          'right-sidebar-v3-overview-sirap-target-group-copy-' +
+                                          group.id
+                                        "
+                                        class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+                                      >
+                                        <h6
+                                          [id]="
+                                            'right-sidebar-v3-overview-sirap-target-group-title-' +
+                                            group.id
+                                          "
+                                          class="m-0 text-xs leading-5 font-normal text-slate-700"
+                                        >
+                                          {{ group.label }}
+                                        </h6>
+                                        @if (sirapSharedTargetPercent() === null) {
+                                          <ng-container
+                                            [ngTemplateOutlet]="sirapTargetBadge"
+                                            [ngTemplateOutletContext]="{
+                                              percent: group.targetPercent,
+                                              id:
+                                                'right-sidebar-v3-overview-sirap-target-group-target-' +
+                                                group.id,
+                                            }"
+                                          />
+                                        }
+                                      </div>
+                                    } @else if (feature.label !== group.label) {
                                       <span
                                         [id]="
                                           'right-sidebar-v3-overview-sirap-target-feature-label-' +
@@ -468,6 +489,17 @@
                             </div>
                           </article>
                         }
+                        <ng-template #sirapTargetBadge let-percent="percent" let-id="id">
+                          <span
+                            [id]="id"
+                            class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] leading-4 font-bold whitespace-nowrap text-emerald-800"
+                          >
+                            {{
+                              'analysis.overview.goalsWidget.sirap.targetLabel'
+                                | translate: { percent: getSirapProgressPercentLabel(percent) }
+                            }}
+                          </span>
+                        </ng-template>
                         <ng-template #sirapTargetStatusIcon let-met="met" let-id="id">
                           <span
                             [id]="id"

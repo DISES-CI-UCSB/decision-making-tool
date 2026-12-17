@@ -897,6 +897,11 @@ export class PanelSwitcherComponent {
     const met = features.filter((feature) => feature.met).length;
     return { met, total: features.length, notMet: features.length - met };
   });
+  /** The one target every SIRAP group shares, shown once by the summary; null when groups differ. */
+  protected readonly sirapSharedTargetPercent = computed<number | null>(() => {
+    const targets = new Set(this.sirapOverviewTargetGroups().map((group) => group.targetPercent));
+    return targets.size === 1 ? [...targets][0] : null;
+  });
   protected readonly sirapOverviewEcosystemMetrics = computed<SirapOverviewMetricEntry[]>(() =>
     this.buildSirapOverviewMetricEntries([
       ['iavh-total', 'ecosystem_coverage', 'analysis.overview.goalsWidget.sirap.ecosystems.iavh'],
