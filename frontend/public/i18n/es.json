@@ -467,9 +467,11 @@
           "dryForest": "Bosque seco tropical",
           "mangroves": "Manglares"
         },
-        "legend17": "Alcanzó 17% de cobertura",
-        "legend30": "Alcanzó 30% de cobertura",
+        "legend17": "17% de cobertura",
+        "legend30": "30% de cobertura",
         "below17": "Por debajo de 17% de cobertura",
+        "reached17": "Alcanzó 17% de cobertura",
+        "reached30": "Alcanzó 30% de cobertura",
         "ofTotal": "de {{total}}",
         "rangeCoverageAriaLabel": "{{reached17}} de {{total}} elementos alcanzaron 17% de cobertura; {{reached30}} alcanzaron 30%.",
         "modal": {

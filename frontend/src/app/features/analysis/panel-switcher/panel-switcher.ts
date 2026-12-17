@@ -2405,6 +2405,11 @@ export class PanelSwitcherComponent {
       : `${percent} (${this.formatMecEcosystemArea(feature.achievedAreaKm2)})`;
   }
 
+  /** True for the 17% and 30% checkpoints, which the coverage bars always mark. */
+  protected isCoverageCheckpoint(percent: number): boolean {
+    return Math.abs(percent - 17) < 0.01 || Math.abs(percent - 30) < 0.01;
+  }
+
   protected clampSirapBarPercent(percent: number): number {
     return Math.min(100, Math.max(0, percent));
   }

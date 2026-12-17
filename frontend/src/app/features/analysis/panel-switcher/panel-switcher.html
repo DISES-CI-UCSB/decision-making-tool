@@ -232,6 +232,38 @@
                         {{ getGoalsTargetRuleLabel() }}
                       </p>
                     }
+                    @if (
+                      !isGoalsLoading() &&
+                      (isSirapScopedSolution() || overviewGoalsDomains().length > 0)
+                    ) {
+                      <div
+                        id="right-sidebar-v3-overview-goals-additional-legend"
+                        class="mt-2 flex items-center gap-4 text-[10px] font-bold tracking-wide text-slate-500 uppercase"
+                      >
+                        <span
+                          id="right-sidebar-v3-overview-goals-additional-legend-17"
+                          class="inline-flex items-center gap-1.5"
+                        >
+                          <span
+                            id="right-sidebar-v3-overview-goals-additional-legend-17-swatch"
+                            aria-hidden="true"
+                            class="h-2 w-2 rounded-full bg-green-300"
+                          ></span>
+                          {{ 'analysis.overview.goalsWidget.legend17' | translate }}
+                        </span>
+                        <span
+                          id="right-sidebar-v3-overview-goals-additional-legend-30"
+                          class="inline-flex items-center gap-1.5"
+                        >
+                          <span
+                            id="right-sidebar-v3-overview-goals-additional-legend-30-swatch"
+                            aria-hidden="true"
+                            class="h-2 w-2 rounded-full bg-green-700"
+                          ></span>
+                          {{ 'analysis.overview.goalsWidget.legend30' | translate }}
+                        </span>
+                      </div>
+                    }
                   </div>
                 </div>
 
@@ -459,16 +491,17 @@
                                       [class.bg-amber-600]="!feature.met"
                                       [style.width.%]="clampSirapBarPercent(feature.achievedPercent)"
                                     ></div>
-                                    <div
-                                      [id]="
-                                        'right-sidebar-v3-overview-sirap-target-feature-bar-target-' +
-                                        group.id +
-                                        '-' +
-                                        feature.id
-                                      "
-                                      class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900"
-                                      [style.left.%]="clampSirapBarPercent(feature.targetPercent)"
-                                    ></div>
+                                    <ng-container
+                                      [ngTemplateOutlet]="coverageCheckpointMarks"
+                                      [ngTemplateOutletContext]="{
+                                        id:
+                                          'right-sidebar-v3-overview-sirap-target-feature-bar-mark-' +
+                                          group.id +
+                                          '-' +
+                                          feature.id,
+                                        target: feature.targetPercent,
+                                      }"
+                                    />
                                   </div>
                                   <span
                                     [id]="
@@ -722,35 +755,6 @@
                               'analysis.overview.goalsWidget.additionalOutcomesHeading' | translate
                             }}
                           </p>
-                          @if (additionalOutcomeGoalsDomains().length > 0) {
-                            <div
-                              id="right-sidebar-v3-overview-goals-additional-legend"
-                              class="mt-0.5 flex items-center gap-3 text-[9px] font-bold tracking-wide text-slate-500 uppercase"
-                            >
-                              <span
-                                id="right-sidebar-v3-overview-goals-additional-legend-17"
-                                class="inline-flex items-center gap-1"
-                              >
-                                <span
-                                  id="right-sidebar-v3-overview-goals-additional-legend-17-swatch"
-                                  aria-hidden="true"
-                                  class="h-1.5 w-1.5 rounded-full bg-green-300"
-                                ></span>
-                                {{ 'analysis.overview.goalsWidget.legend17' | translate }}
-                              </span>
-                              <span
-                                id="right-sidebar-v3-overview-goals-additional-legend-30"
-                                class="inline-flex items-center gap-1"
-                              >
-                                <span
-                                  id="right-sidebar-v3-overview-goals-additional-legend-30-swatch"
-                                  aria-hidden="true"
-                                  class="h-1.5 w-1.5 rounded-full bg-green-700"
-                                ></span>
-                                {{ 'analysis.overview.goalsWidget.legend30' | translate }}
-                              </span>
-                            </div>
-                          }
                         </div>
 
                         @for (domain of additionalOutcomeGoalsDomains(); track domain.id) {
@@ -948,22 +952,15 @@
                                         [class.bg-amber-600]="!feature.reached17"
                                         [style.width.%]="clampSirapBarPercent(feature.achievedPercent)"
                                       ></div>
-                                      <div
-                                        [id]="
-                                          'right-sidebar-v3-overview-goals-additional-strategic-feature-bar-mark-17-' +
-                                          feature.id
-                                        "
-                                        class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900"
-                                        style="left: 17%"
-                                      ></div>
-                                      <div
-                                        [id]="
-                                          'right-sidebar-v3-overview-goals-additional-strategic-feature-bar-mark-30-' +
-                                          feature.id
-                                        "
-                                        class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400"
-                                        style="left: 30%"
-                                      ></div>
+                                      <ng-container
+                                        [ngTemplateOutlet]="coverageCheckpointMarks"
+                                        [ngTemplateOutletContext]="{
+                                          id:
+                                            'right-sidebar-v3-overview-goals-additional-strategic-feature-bar-mark-' +
+                                            feature.id,
+                                          target: null,
+                                        }"
+                                      />
                                     </div>
                                     <span
                                       [id]="
@@ -974,9 +971,9 @@
                                     >
                                       {{
                                         (feature.reached30
-                                          ? 'analysis.overview.goalsWidget.legend30'
+                                          ? 'analysis.overview.goalsWidget.reached30'
                                           : feature.reached17
-                                            ? 'analysis.overview.goalsWidget.legend17'
+                                            ? 'analysis.overview.goalsWidget.reached17'
                                             : 'analysis.overview.goalsWidget.below17'
                                         ) | translate
                                       }}
@@ -7448,4 +7445,25 @@
       }
     </svg>
   </span>
+</ng-template>
+<!-- 17% (light green) and 30% (dark green) marks on a coverage bar, matching the Overview legend; a target that is
+     neither (Eje Cafetero wetlands' 70%) also gets a black mark. The white ring keeps a mark visible over the fill. -->
+<ng-template #coverageCheckpointMarks let-id="id" let-target="target">
+  <span
+    [id]="id + '-17'"
+    class="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-300 ring-1 ring-white"
+    style="left: 17%"
+  ></span>
+  <span
+    [id]="id + '-30'"
+    class="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-700 ring-1 ring-white"
+    style="left: 30%"
+  ></span>
+  @if (target !== null && !isCoverageCheckpoint(target)) {
+    <span
+      [id]="id + '-target'"
+      class="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900 ring-1 ring-white"
+      [style.left.%]="clampSirapBarPercent(target)"
+    ></span>
+  }
 </ng-template>
