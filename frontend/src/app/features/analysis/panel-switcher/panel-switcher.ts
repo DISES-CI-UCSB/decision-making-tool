@@ -419,6 +419,15 @@ interface SirapOverviewTargetFeature {
   met: boolean;
 }
 
+interface StrategicOutcomeFeature {
+  id: string;
+  labelKey: string;
+  achievedPercent: number;
+  achievedAreaKm2: number | null;
+  reached17: boolean;
+  reached30: boolean;
+}
+
 interface SirapOverviewTargetGroup {
   id: string;
   label: string;
@@ -983,6 +992,17 @@ export class PanelSwitcherComponent {
       this.strategicOutcomesDocument(),
       this.resolveMetricsSolutionId(this.activeSolution()),
     ),
+  );
+  /** National strategic ecosystems as per-feature rows, styled like the SIRAP target rows (UCS-238). */
+  protected readonly strategicOutcomeFeatures = computed<StrategicOutcomeFeature[]>(() =>
+    this.strategicOutcomeRows().map((row) => ({
+      id: row.featureId,
+      labelKey: row.labelKey,
+      achievedPercent: row.coverageFraction * 100,
+      achievedAreaKm2: this.sirapAchievedAreaKm2(row.coveredAreaKm2),
+      reached17: row.reached17,
+      reached30: row.reached30,
+    })),
   );
   protected readonly speciesReferenceSummary = computed<SpeciesReferenceSummary | null>(() => {
     const metric = this.findOverviewMetric('species_groups_protected');
@@ -2365,6 +2385,24 @@ export class PanelSwitcherComponent {
     return this.translate.instant('analysis.overview.goalsWidget.sirap.status.shortfall', {
       percent: this.getSirapProgressPercentLabel(feature.shortfallPercent),
     });
+  }
+
+  /** The national strategic-ecosystems Additional Outcome shows one row per ecosystem when the raster rows exist. */
+  protected showsStrategicOutcomeFeatures(domain: OverviewGoalsDomainEntry): boolean {
+    return (
+      domain.featureType === 'strategicEcosystems' && this.strategicOutcomeFeatures().length > 0
+    );
+  }
+
+  /**
+   * "53% (14.5K km²)": rounds the percent down, so a row never reads as reaching a 17% or 30% checkpoint it missed
+   * (29.8% shows 29%, not 30%). The area uses the same format as the coverage breakdown.
+   */
+  protected formatStrategicOutcomeProgress(feature: StrategicOutcomeFeature): string {
+    const percent = `${this.formatNumber(Math.floor(feature.achievedPercent + 1e-9), this.metricNumberFormatMode(), 0, 0)}%`;
+    return feature.achievedAreaKm2 === null
+      ? percent
+      : `${percent} (${this.formatMecEcosystemArea(feature.achievedAreaKm2)})`;
   }
 
   protected clampSirapBarPercent(percent: number): number {
