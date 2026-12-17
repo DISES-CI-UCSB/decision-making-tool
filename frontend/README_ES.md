@@ -77,7 +77,6 @@ Un lanzamiento carga los archivos desde los hosts que lista. Uno publicado antes
 ```bash
 yarn lint
 yarn test                    # pruebas unitarias (Vitest)
-yarn test:manifest-preview   # scripts del manifiesto de vista previa local
 yarn test:firestore-rules    # requiere Java para el emulador de Firestore
 ```
 

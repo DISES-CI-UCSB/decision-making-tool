@@ -77,7 +77,6 @@ A release loads files from the hosts it lists. A release published before the GC
 ```bash
 yarn lint
 yarn test                    # unit tests (Vitest)
-yarn test:manifest-preview   # local preview manifest scripts
 yarn test:firestore-rules    # needs Java for the Firestore emulator
 ```
 

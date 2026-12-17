@@ -1053,10 +1053,8 @@ export class ManifestStyleEditorOverlayComponent {
     this.isLoadingManifest.set(true);
     this.loadError.set(null);
     try {
-      const [manifest, manifestUrl] = await Promise.all([
-        firstValueFrom(this.layerManifestService.getManifest()),
-        firstValueFrom(this.layerManifestService.getResolvedManifestUrl()),
-      ]);
+      const manifest = await firstValueFrom(this.layerManifestService.getManifest());
+      const manifestUrl = this.layerManifestService.getCatalogReleaseIndexUrl();
       const normalizedManifest = normalizeManifestForEditor(manifest);
       this.assertManifestLayerCategories(normalizedManifest);
       this.assertManifestSolutions(normalizedManifest);

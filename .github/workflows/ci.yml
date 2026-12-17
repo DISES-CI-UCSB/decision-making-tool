@@ -62,9 +62,6 @@ jobs:
       - name: Verify secrets-probe GET is hidden
         run: yarn test:secrets-probe
 
-      - name: Test local preview manifest scripts
-        run: yarn test:manifest-preview
-
       - name: Run Chromium Map Layers smoke
         run: yarn test:browser:map-layers
 

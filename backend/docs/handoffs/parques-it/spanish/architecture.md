@@ -96,7 +96,7 @@ Las credenciales y otros valores de configuración confidenciales se excluyen in
 | Categoría                            | Variables                                                                                                                                                                           |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Configuración del cliente de Firebase | `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, opcional `FIREBASE_MEASUREMENT_ID` |
-| Enrutamiento y funciones de la aplicación | `MANIFEST_BLOB_URL`, `BLOB_ASSET_PROXY_PATH`, `METRICS_API_BASE_URL` |
+| Enrutamiento y funciones de la aplicación | `CATALOG_RELEASE_INDEX_BLOB_URL`, `PUBLIC_FILE_HOST_URL`, `METRICS_API_BASE_URL` |
 | Operaciones protegidas del servidor  | `BLOB_READ_WRITE_TOKEN`, variables de credenciales administrativas de Firebase, protecciones de escritura del manifiesto de producción                                              |
 | Artefactos del backend               | `DMT_ARTIFACT_DIR`, `DMT_ARTIFACT_MANIFEST`, `DMT_ARTIFACT_REQUIRED`, `DMT_ARTIFACT_SCHEMA_VERSION`, `DMT_METRICS_PIPELINE_PATH`, `DMT_SIRAP_ARTIFACT_ROOT`, `DMT_CUSTOM_POLYGON_JOB_DB`, `DMT_SOLUTION_CACHE_DIR`, `DMT_MESA_COVERAGE_REQUIRED`, `DMT_EXPECTED_COVERAGE_RELEASE_ID`, `DMT_EXPECTED_COVERAGE_CONTRACT_SHA256` |
 

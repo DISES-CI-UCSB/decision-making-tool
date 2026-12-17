@@ -61,12 +61,10 @@ export const environment = {
     config: ${toTsObjectLiteral(firebaseConfig, 4)},
   },
   googleClientId: ${toTsString(readOptionalEnv('GOOGLE_CLIENT_ID'))},
-  manifestBlobUrl: ${toTsString(readOptionalEnv('MANIFEST_BLOB_URL'))},
   catalogReleaseIndexBlobUrl: ${toTsString(
     readOptionalEnv('CATALOG_RELEASE_INDEX_BLOB_URL') || RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
   )},
   publicFileHostUrl: ${toTsString(readOptionalEnv('PUBLIC_FILE_HOST_URL'))},
-  sirapManifestBlobUrl: ${toTsString(readOptionalEnv('SIRAP_MANIFEST_BLOB_URL'))},
   solutionCapabilityOverrides: {},
   metricsApiBaseUrl: ${toTsString(readOptionalEnv('METRICS_API_BASE_URL') || '/metrics-api')},
   privateLayerBucketUrl: ${toTsString(

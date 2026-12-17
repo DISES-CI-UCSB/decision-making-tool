@@ -83,8 +83,6 @@ Two pointers are easy to mix up. Set both explicitly. Committed defaults differ 
 | `FIREBASE_MEASUREMENT_ID` | Optional Analytics measurement id |
 | `ACCESS_REQUEST_NOTIFICATION_EMAIL` | Unused. The Docker build passes it through, but no app code reads it now that account approval no longer exists. Leave empty. |
 | `GOOGLE_CLIENT_ID` | Optional Google client id |
-| `SIRAP_MANIFEST_BLOB_URL` | Optional SIRAP (Sistema Regional de Áreas Protegidas) batch override |
-| `BLOB_ASSET_PROXY_PATH` | Optional Blob proxy hook; no complete institutional proxy implementation was found |
 | `METRICS_API_BASE_URL` | Browser path or origin for custom-polygon calls. Compose bakes `/metrics-api`. |
 | `ENABLE_MANIFEST_EDITOR` | Retired in-app editor. Docker sets `false`. Do not enable in production. |
 | `METRICS_API_UPSTREAM` | Frontend-container nginx target for `/metrics-api/` (runtime; default `http://backend:8000`) |

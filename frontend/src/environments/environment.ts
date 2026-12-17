@@ -19,10 +19,8 @@ export const environment = {
   },
   googleClientId: '',
   // Empty uses the defaults in shared/runtime-manifest.constants.mjs, the same ones a production build uses.
-  manifestBlobUrl: '',
   catalogReleaseIndexBlobUrl: '',
   publicFileHostUrl: '',
-  sirapManifestBlobUrl: '',
   solutionCapabilityOverrides: {
     eco17_estr17_esprep17_runap_omec_iheh2030: { aoiCoverageMetrics: 'v2' },
   },
