@@ -2689,6 +2689,11 @@ export class PanelSwitcherComponent {
     }),
   );
 
+  /** Service rows list plain percentages, so they alone need no 17% / 30% legend. */
+  protected readonly showRangeCoverageLegend = computed(() =>
+    this.additionalOutcomeGoalsDomains().some((domain) => !domain.serviceRows),
+  );
+
   private formatGoalsRelativeTargetLabel(targets: number[] | undefined): string {
     const validTargets = (targets ?? []).filter((target) => Number.isFinite(target));
     if (validTargets.length === 0) {
