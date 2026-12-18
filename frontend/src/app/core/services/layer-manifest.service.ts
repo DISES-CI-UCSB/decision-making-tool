@@ -14,11 +14,8 @@ import {
   type RuntimeSolutionManifestEntry,
   type RuntimeSpeciesManifest,
 } from '@core/models/layer-manifest.model';
-import {
-  LOCAL_RUNTIME_MANIFEST_PUBLIC_PATH,
-  RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
-  RUNTIME_MANIFEST_BLOB_URL,
-} from '@core/config/runtime-manifest.constants';
+import { RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL } from '@core/config/runtime-manifest.constants';
+import { expandSharedTargetSets } from '@core/models/shared-target-sets.utils';
 import { AppStateService } from './app-state.service';
 import { environment } from '../../../environments/environment';
 import {
@@ -32,15 +29,8 @@ import {
   switchMap,
   take,
   tap,
-  throwError,
   type Observable,
 } from 'rxjs';
-
-interface RuntimeManifestWindow {
-  __MANIFEST_BLOB_URL__?: string;
-  __CATALOG_RELEASE_INDEX_BLOB_URL__?: string;
-  __SIRAP_MANIFEST_BLOB_URL__?: string;
-}
 
 export function validateCatalogReleaseIndex(value: unknown): RuntimeCatalogReleaseIndex {
   if (!value || typeof value !== 'object') {
@@ -130,7 +120,9 @@ export function mergeCatalogReleaseBatches(
         throw new Error(`Catalog release duplicates solution ID: ${solution.id}`);
       }
       solutionIds.add(solution.id);
-      solutions.push(structuredClone(solution));
+      solutions.push(
+        expandSharedTargetSets(structuredClone(solution), manifest.targetSets, batch.id),
+      );
     }
   });
 
@@ -142,41 +134,16 @@ export function mergeCatalogReleaseBatches(
     throw new Error('Catalog release index expectedSolutionCount does not match loaded solutions');
   }
 
-  return {
+  const merged: RuntimeLayerManifest = {
     ...primaryManifest,
     releaseId: index.releaseId,
     catalogVersion: index.catalogVersion,
     solutions,
   };
-}
-
-export function mergeRuntimeSolutionBatches(
-  nationalManifest: RuntimeLayerManifest,
-  sirapManifest: RuntimeSirapManifest | null,
-): RuntimeLayerManifest {
-  if (!sirapManifest) {
-    return nationalManifest;
-  }
-
-  const nationalIds = new Set(nationalManifest.solutions.map((solution) => solution.id));
-  const duplicateIds = sirapManifest.solutions
-    .map((solution) => solution.id)
-    .filter((id) => nationalIds.has(id));
-  if (duplicateIds.length > 0) {
-    throw new Error(
-      `SIRAP manifest duplicates primary solution IDs: ${[...new Set(duplicateIds)].join(', ')}`,
-    );
-  }
-
-  return {
-    ...nationalManifest,
-    solutions: [
-      ...nationalManifest.solutions,
-      ...sirapManifest.solutions.map(
-        (solution): RuntimeSolutionManifestEntry => structuredClone(solution),
-      ),
-    ],
-  };
+  // The lists are now in each solution, so the merged catalog does not carry the shared copies.
+  delete merged.targetSets;
+  delete merged.targetSetsFormat;
+  return merged;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -190,10 +157,9 @@ export class LayerManifestService {
   private readonly sirapCatalogLoadFailedState = signal(false);
   /** True while a user with SIRAP access sees only national scenarios because regional ones failed to load. */
   readonly sirapCatalogLoadFailed = this.sirapCatalogLoadFailedState.asReadonly();
-  private readonly resolvedManifestUrl = this.resolveManifestUrl();
-  private readonly resolvedCatalogReleaseIndexUrl = this.resolveCatalogReleaseIndexUrl();
-  private readonly resolvedSirapManifestUrl = this.resolveSirapManifestUrl();
-  private readonly manifest$ = this.loadRuntimeManifest().pipe(
+  private readonly catalogReleaseIndexUrl =
+    environment.catalogReleaseIndexBlobUrl?.trim() || RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL;
+  private readonly manifest$ = this.loadCatalogRelease(this.catalogReleaseIndexUrl).pipe(
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
@@ -213,10 +179,6 @@ export class LayerManifestService {
     return this.manifest$.pipe(
       map((manifest) => groupManifestLayersBySidebarCategory(manifest, locale)),
     );
-  }
-
-  getResolvedManifestUrl(): Observable<string> {
-    return of(this.resolvedManifestUrl);
   }
 
   setStylePreviewManifest(manifest: RuntimeLayerManifest | null): void {
@@ -253,61 +215,6 @@ export class LayerManifestService {
         }),
       )
       .subscribe();
-  }
-
-  private resolveManifestUrl(): string {
-    const runtimeBlobUrl = this.readRuntimeBlobUrl();
-    if (runtimeBlobUrl) {
-      return runtimeBlobUrl;
-    }
-
-    const configuredBlobUrl = environment.manifestBlobUrl?.trim();
-    if (configuredBlobUrl) {
-      return configuredBlobUrl;
-    }
-
-    return RUNTIME_MANIFEST_BLOB_URL;
-  }
-
-  private resolveCatalogReleaseIndexUrl(): string | null {
-    const runtimeWindow = globalThis as RuntimeManifestWindow;
-    const runtimeBlobUrl = runtimeWindow.__CATALOG_RELEASE_INDEX_BLOB_URL__?.trim();
-    return (
-      runtimeBlobUrl ||
-      environment.catalogReleaseIndexBlobUrl?.trim() ||
-      RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL
-    );
-  }
-
-  private resolveSirapManifestUrl(): string | null {
-    const runtimeWindow = globalThis as RuntimeManifestWindow;
-    const runtimeBlobUrl = runtimeWindow.__SIRAP_MANIFEST_BLOB_URL__?.trim();
-    return runtimeBlobUrl || environment.sirapManifestBlobUrl?.trim() || null;
-  }
-
-  private buildManifestUrlCandidates(): string[] {
-    return Array.from(new Set([this.resolvedManifestUrl, LOCAL_RUNTIME_MANIFEST_PUBLIC_PATH]));
-  }
-
-  private loadRuntimeManifest(): Observable<RuntimeLayerManifest> {
-    if (this.resolvedCatalogReleaseIndexUrl) {
-      return this.loadCatalogRelease(this.resolvedCatalogReleaseIndexUrl);
-    }
-
-    return combineLatest([
-      this.loadManifestWithFallback(this.buildManifestUrlCandidates()),
-      this.canAccessSirapScope$,
-    ]).pipe(
-      switchMap(([nationalManifest, canAccessSirapScope]) => {
-        if (!canAccessSirapScope) {
-          this.sirapCatalogLoadFailedState.set(false);
-          return of(nationalManifest);
-        }
-        return this.loadOptionalSirapManifest(this.resolvedSirapManifestUrl).pipe(
-          map((sirapManifest) => mergeRuntimeSolutionBatches(nationalManifest, sirapManifest)),
-        );
-      }),
-    );
   }
 
   /**
@@ -358,93 +265,13 @@ export class LayerManifestService {
   }
 
   private loadCatalogBatch(batch: RuntimeCatalogReleaseBatch): Observable<RuntimeLayerManifest> {
-    return this.http
-      .get<RuntimeLayerManifest>(this.toManifestRequestUrl(batch.manifestUrl))
-      .pipe(map((manifest) => this.withProxiedBlobUrls(manifest)));
-  }
-
-  private loadManifestWithFallback(manifestUrls: string[]): Observable<RuntimeLayerManifest> {
-    const [primaryUrl, ...fallbackUrls] = manifestUrls;
-    if (!primaryUrl) {
-      return throwError(() => new Error('No manifest URL candidates configured'));
-    }
-
-    return this.http.get<RuntimeLayerManifest>(this.toManifestRequestUrl(primaryUrl)).pipe(
-      map((manifest) => this.withProxiedBlobUrls(manifest)),
-      catchError((error) => {
-        if (fallbackUrls.length === 0) {
-          return throwError(() => error);
-        }
-        return this.loadManifestWithFallback(fallbackUrls);
-      }),
-    );
-  }
-
-  private loadOptionalSirapManifest(url: string | null): Observable<RuntimeSirapManifest | null> {
-    if (!url) {
-      this.sirapCatalogLoadFailedState.set(false);
-      return of(null);
-    }
-    return this.http.get<RuntimeSirapManifest>(this.toManifestRequestUrl(url)).pipe(
-      tap(() => this.sirapCatalogLoadFailedState.set(false)),
-      catchError((error) => {
-        console.error(`Unable to load optional SIRAP manifest from ${url}`, error);
-        this.sirapCatalogLoadFailedState.set(true);
-        return of(null);
-      }),
-    );
-  }
-
-  private readRuntimeBlobUrl(): string | null {
-    const runtimeWindow = globalThis as RuntimeManifestWindow;
-    const runtimeBlobUrl = runtimeWindow.__MANIFEST_BLOB_URL__?.trim();
-    return runtimeBlobUrl || null;
+    return this.http.get<RuntimeLayerManifest>(this.toManifestRequestUrl(batch.manifestUrl));
   }
 
   private toManifestRequestUrl(manifestUrl: string): string {
     const cacheBust = Date.now().toString();
     const separator = manifestUrl.includes('?') ? '&' : '?';
     return `${manifestUrl}${separator}v=${cacheBust}`;
-  }
-
-  private withProxiedBlobUrls(manifest: RuntimeLayerManifest): RuntimeLayerManifest {
-    const proxyPath = environment.blobAssetProxyPath?.trim();
-    if (!proxyPath) {
-      return manifest;
-    }
-
-    return this.rewriteBlobUrls(structuredClone(manifest), manifest.publicBlobHost, proxyPath);
-  }
-
-  private rewriteBlobUrls<T>(value: T, publicBlobHost: string, proxyPath: string): T {
-    if (typeof value === 'string') {
-      return this.toProxiedBlobUrl(value, publicBlobHost, proxyPath) as T;
-    }
-
-    if (Array.isArray(value)) {
-      return value.map((item) => this.rewriteBlobUrls(item, publicBlobHost, proxyPath)) as T;
-    }
-
-    if (value && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.entries(value).map(([key, entryValue]) => [
-          key,
-          this.rewriteBlobUrls(entryValue, publicBlobHost, proxyPath),
-        ]),
-      ) as T;
-    }
-
-    return value;
-  }
-
-  private toProxiedBlobUrl(value: string, publicBlobHost: string, proxyPath: string): string {
-    if (!value.startsWith(`${publicBlobHost}/`)) {
-      return value;
-    }
-
-    const normalizedProxyPath = proxyPath.endsWith('/') ? proxyPath : `${proxyPath}/`;
-    const pathname = value.slice(publicBlobHost.length + 1);
-    return `${normalizedProxyPath}${pathname}`;
   }
 }
 

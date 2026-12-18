@@ -79,17 +79,6 @@ describe('PrivateLayerFileService', () => {
     expect(signingRequestKeys(fetchMock)).toEqual([savannasKey]);
   });
 
-  it('rewrites a public Vercel Blob address onto the public file bucket and asks the signing service for nothing', async () => {
-    const publicUrl =
-      'https://aagibolq28slyfof.public.blob.vercel-storage.com/inputs/reference/ramsar/v0.1.0/ramsar.geojson?download=1';
-    const publicBucketUrl =
-      'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/inputs/reference/ramsar/v0.1.0/ramsar.geojson?download=1';
-
-    await expect(service.readableUrl(publicUrl)).resolves.toBe(publicBucketUrl);
-    expect(service.isPrivateFile(publicBucketUrl)).toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('reuses a link while more than two minutes of its life remain', async () => {
     await service.readableUrl(savannasUrl);
     vi.setSystemTime(Date.now() + linkLifeMs - 2 * 60_000 - 1_000);

@@ -18,7 +18,6 @@
     "generate:species-manifest": "node ./layer-manifest/generate-species-manifest.mjs",
     "sync:latest-layer-manifest": "node ./layer-manifest/sync-latest-manifest.mjs",
     "publish:layer-manifest": "node ./layer-manifest/publish-manifest.mjs",
-    "publish:styled-manifest": "node ./layer-manifest/publish-styled-manifest.mjs --publish",
     "rollback:layer-manifest": "node ./layer-manifest/rollback-manifest.mjs",
     "upload:species-tifs": "node ./layer-manifest/data-deploy/upload-species-tifs-to-blob.mjs",
     "upload:species-tifs:manifest": "npm run upload:species-tifs && npm run generate:species-manifest",
@@ -29,7 +28,6 @@
   },
   "dependencies": {
     "@vercel/blob": "^2.3.3",
-    "firebase": "^12.13.0",
     "geotiff": "^3.0.5"
   }
 }

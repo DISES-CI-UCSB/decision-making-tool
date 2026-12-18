@@ -45,7 +45,7 @@ Day-2 work on this layer:
 - Keep build-time environment variable **names** in a vault (see [`service-users-and-permissions.md`](./service-users-and-permissions.md)). Never paste values into tickets.
 - Confirm authorized Firebase domains still match the live frontend host after any domain change (setup guide, step 7).
 
-The leftover Vercel serverless publisher (`frontend/api/dev/manifest-style-publish.ts`) is retired. Layer appearance in the map layers panel is the supported styling path. Do not use that endpoint as a GTIC workflow.
+Layer appearance in the map layers panel is the supported styling path.
 
 ### Metrics VM
 

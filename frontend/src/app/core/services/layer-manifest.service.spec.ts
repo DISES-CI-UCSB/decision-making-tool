@@ -6,13 +6,14 @@ import type {
   RuntimeLayerManifest,
   RuntimeSirapManifest,
   RuntimeSolutionManifestEntry,
+  RuntimeSolutionStructuredTargets,
 } from '@core/models/layer-manifest.model';
+import { RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL } from '@core/config/runtime-manifest.constants';
 import { AppStateService } from './app-state.service';
 import {
   LayerManifestService,
   isSirapCatalogBatch,
   mergeCatalogReleaseBatches,
-  mergeRuntimeSolutionBatches,
   validateCatalogReleaseIndex,
 } from './layer-manifest.service';
 
@@ -54,6 +55,20 @@ function solution(id: string, scope = 'nacional'): RuntimeSolutionManifestEntry 
     coverage: [],
     rendering: { valueType: 'binary', renderMode: 'mask', selectedValue: 1 },
   };
+}
+
+/** A solution as a Stage C manifest stores it: the species list is named by ID, not repeated. */
+function namingTargetSet(
+  id: string,
+  setId: string,
+  scope = 'nacional',
+): RuntimeSolutionManifestEntry {
+  const entry = solution(id, scope);
+  const targets = entry.finderInputs
+    .structuredTargets! as Partial<RuntimeSolutionStructuredTargets>;
+  delete targets.speciesRepresentation;
+  targets.targetSetIds = { speciesRepresentation: setId };
+  return entry;
 }
 
 function nationalManifest(): RuntimeLayerManifest {
@@ -104,34 +119,6 @@ function catalogIndex(
     ...overrides,
   };
 }
-
-describe('mergeRuntimeSolutionBatches', () => {
-  it('leaves the primary batch untouched when no SIRAP batch is configured', () => {
-    const national = nationalManifest();
-
-    expect(mergeRuntimeSolutionBatches(national, null)).toBe(national);
-  });
-
-  it('appends SIRAP solutions without changing primary URLs', () => {
-    const national = nationalManifest();
-    const merged = mergeRuntimeSolutionBatches(
-      national,
-      sirapManifest([solution('sirap', 'sirap')]),
-    );
-
-    expect(merged.solutions.map((item) => item.id)).toEqual(['national', 'sirap']);
-    expect(merged.solutions[0].displayUrl).toBe('https://example.test/national.tif');
-  });
-
-  it('fails closed on duplicate solution IDs', () => {
-    expect(() =>
-      mergeRuntimeSolutionBatches(
-        nationalManifest(),
-        sirapManifest([solution('national', 'sirap')]),
-      ),
-    ).toThrow('SIRAP manifest duplicates primary solution IDs: national');
-  });
-});
 
 describe('catalog release indexes', () => {
   it('sets the merged runtime catalog version and preserves batch artifact URLs', () => {
@@ -214,13 +201,58 @@ describe('catalog release indexes', () => {
       mergeCatalogReleaseBatches(index, [nationalManifest()], [index.batches[0]]),
     ).toThrow('Catalog release index expectedSolutionCount does not match loaded solutions');
   });
+
+  it('puts shared target lists back into the solutions of the batch that stores them', () => {
+    const everySpecies = [
+      { featureId: 'abarema_adenophora', targetPercent: 17 },
+      { featureId: 'abarema_auriculata', targetPercent: 17 },
+    ];
+    const inline = solution('inline');
+    inline.finderInputs.structuredTargets!.ecosystems = [
+      { featureId: 'paramo', targetPercent: 30 },
+    ];
+    const national: RuntimeLayerManifest = {
+      ...nationalManifest(),
+      solutions: [namingTargetSet('first', 'every-species'), inline],
+      targetSetsFormat: 'shared-target-sets-v1',
+      targetSets: { 'every-species': everySpecies },
+    };
+    const sirap: RuntimeSirapManifest = {
+      ...sirapManifest([namingTargetSet('sirap', 'every-species', 'sirap')]),
+      targetSets: { 'every-species': [{ featureId: 'regional_species', targetPercent: 30 }] },
+    };
+    const index = catalogIndex({ expectedSolutionCount: 3 });
+    index.batches[0].expectedSolutionCount = 2;
+
+    const merged = mergeCatalogReleaseBatches(index, [national, sirap]);
+
+    const targets = merged.solutions.map((item) => item.finderInputs.structuredTargets!);
+    expect(targets[0].speciesRepresentation).toEqual(everySpecies);
+    expect(targets[0].ecosystems).toEqual([]);
+    expect(targets[0]).not.toHaveProperty('targetSetIds');
+    expect(targets[1]).toEqual(inline.finderInputs.structuredTargets);
+    // Each batch's IDs name its own lists.
+    expect(targets[2].speciesRepresentation).toEqual([
+      { featureId: 'regional_species', targetPercent: 30 },
+    ]);
+    expect(merged).not.toHaveProperty('targetSets');
+    expect(merged).not.toHaveProperty('targetSetsFormat');
+  });
+
+  it('fails closed when a solution names a target list its batch does not store', () => {
+    const national = { ...nationalManifest(), solutions: [namingTargetSet('national', 'gone')] };
+    const index = catalogIndex();
+
+    expect(() => mergeCatalogReleaseBatches(index, [national], [index.batches[0]])).toThrow(
+      'Catalog batch "national" solution "national" names a missing target set: gone',
+    );
+  });
 });
 
 describe('LayerManifestService SIRAP batch access', () => {
-  const indexUrl = 'https://example.test/catalog-release-index.json';
+  const indexUrl = RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL;
   const nationalUrl = 'https://example.test/national.json';
   const sirapUrl = 'https://example.test/sirap.json';
-  const runtimeWindow = globalThis as { __CATALOG_RELEASE_INDEX_BLOB_URL__?: string };
   let httpMock: HttpTestingController;
   let appState: AppStateService;
   let latestSolutionIds: string[] | null;
@@ -247,7 +279,6 @@ describe('LayerManifestService SIRAP batch access', () => {
   }
 
   beforeEach(() => {
-    runtimeWindow.__CATALOG_RELEASE_INDEX_BLOB_URL__ = indexUrl;
     latestSolutionIds = null;
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -258,7 +289,6 @@ describe('LayerManifestService SIRAP batch access', () => {
 
   afterEach(() => {
     httpMock.verify();
-    delete runtimeWindow.__CATALOG_RELEASE_INDEX_BLOB_URL__;
   });
 
   it('loads only national batches for a signed-out visitor', () => {

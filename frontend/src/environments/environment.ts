@@ -18,12 +18,9 @@ export const environment = {
     },
   },
   googleClientId: '',
-  manifestBlobUrl:
-    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/releases/catalog-v3-8-0-test-site-stage-b/manifest.json',
-  catalogReleaseIndexBlobUrl:
-    'https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json',
-  sirapManifestBlobUrl: '',
-  blobAssetProxyPath: '',
+  // Empty uses the defaults in shared/runtime-manifest.constants.mjs, the same ones a production build uses.
+  catalogReleaseIndexBlobUrl: '',
+  publicFileHostUrl: '',
   solutionCapabilityOverrides: {
     eco17_estr17_esprep17_runap_omec_iheh2030: { aoiCoverageMetrics: 'v2' },
   },
@@ -31,8 +28,6 @@ export const environment = {
   privateLayerBucketUrl: 'https://storage.googleapis.com/pnn-priorizando-la-naturaleza/',
   // Same-origin path to the Private Layer Bucket. Empty reads signed links directly, which needs a bucket CORS rule.
   privateFileProxyPath: '/private-files/',
-  // Retired: the manifest style editor is archived; layer appearance in the map layers panel is the supported styling path.
-  ENABLE_MANIFEST_EDITOR: false,
   // Keep the real Firebase auth flow active during local development by default.
   bypassLoginForDevelopment: false,
 } as const;
