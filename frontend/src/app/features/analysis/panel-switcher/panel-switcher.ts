@@ -272,9 +272,14 @@ function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureR
   );
 }
 
+const serviceLabelKey = (featureId: string) =>
+  `analysis.overview.goalsWidget.services.${featureId}`;
+
 interface OverviewGoalsDomainEntry {
-  /** Set when the card lists each feature inline instead of offering a breakdown. */
-  serviceRows?: CoverageFeature[];
+  /** One row per feature, for domains small enough to list in the card. */
+  featureRows?: CoverageFeature[];
+  /** The rows already say everything, so the card offers no breakdown. */
+  hideBreakdown?: boolean;
   id: string;
   featureType: GoalFeatureType;
   labelKey: string;
@@ -282,6 +287,8 @@ interface OverviewGoalsDomainEntry {
   /** True when this domain was part of the solution's target set (prioritizr optimized for it). */
   targeted: boolean;
   targetLabel: string;
+  /** The one target every feature shares; null when they differ or none is published. */
+  targetPercent: number | null;
   metCount: number;
   totalCount: number;
   pctMet: number | null;
@@ -439,6 +446,8 @@ interface CoverageFeature {
   achievedAreaKm2: number | null;
   /** Reached its target, or the 17% checkpoint when the scenario did not target it. */
   met: boolean;
+  /** Null when the scenario did not target the feature. */
+  targetPercent: number | null;
   reached17: boolean;
   reached30: boolean;
 }
@@ -1007,18 +1016,6 @@ export class PanelSwitcherComponent {
       this.strategicOutcomesDocument(),
       this.resolveMetricsSolutionId(this.activeSolution()),
     ),
-  );
-  /** National strategic ecosystems as per-feature rows, styled like the SIRAP target rows (UCS-238). */
-  protected readonly strategicOutcomeFeatures = computed<CoverageFeature[]>(() =>
-    this.strategicOutcomeRows().map((row) => ({
-      id: row.featureId,
-      labelKey: row.labelKey,
-      achievedPercent: row.coverageFraction * 100,
-      achievedAreaKm2: this.sirapAchievedAreaKm2(row.coveredAreaKm2),
-      met: row.reached17,
-      reached17: row.reached17,
-      reached30: row.reached30,
-    })),
   );
   protected readonly speciesReferenceSummary = computed<SpeciesReferenceSummary | null>(() => {
     const metric = this.findOverviewMetric('species_groups_protected');
@@ -2403,11 +2400,14 @@ export class PanelSwitcherComponent {
     });
   }
 
-  /** Per-feature rows for an Additional Outcome: national strategic ecosystems and ecosystem services. */
-  protected additionalFeatureRows(domain: OverviewGoalsDomainEntry): CoverageFeature[] {
-    return domain.featureType === 'strategicEcosystems'
-      ? this.strategicOutcomeFeatures()
-      : (domain.serviceRows ?? []);
+  /** "3.2% shortfall", shown only when a targeted feature missed its target, as in the SIRAP rows. */
+  protected coverageFeatureShortfall(feature: CoverageFeature): string | null {
+    if (feature.met || feature.targetPercent === null) {
+      return null;
+    }
+    return this.translate.instant('analysis.overview.goalsWidget.sirap.status.shortfall', {
+      percent: this.getSirapProgressPercentLabel(feature.targetPercent - feature.achievedPercent),
+    });
   }
 
   /**
@@ -2541,13 +2541,37 @@ export class PanelSwitcherComponent {
     const strategicRelativeTarget = this.singleRelativeTarget(
       document.targetContext.relativeTargetsByType['strategicEcosystems'],
     );
-    const strategicMetCount =
-      strategicRelativeTarget === null
-        ? 0
-        : strategicRasterRows.filter(
-            (row) => row.coverageFraction + Number.EPSILON >= strategicRelativeTarget,
-          ).length;
-    const strategicTotalCount = strategicRasterRows.length;
+    // Marine has no raster outcome rows; its mangrove targets come from the solver.
+    const strategicRows =
+      this.isMarineSolution() && strategicTargeted
+        ? document.features.strategicEcosystems.map((feature) =>
+            this.coverageFeature(
+              feature.featureId,
+              feature.featureId === 'manglares'
+                ? 'analysis.overview.goalsWidget.strategicFeatures.mangroves'
+                : feature.featureName,
+              feature.relativeHeld ?? 0,
+              { relativeTarget: feature.relativeTarget, met: feature.met === true },
+            ),
+          )
+        : strategicRasterRows.map((row) =>
+            this.coverageFeature(
+              row.featureId,
+              row.labelKey,
+              row.coverageFraction,
+              strategicTargeted
+                ? {
+                    relativeTarget: strategicRelativeTarget,
+                    met:
+                      strategicRelativeTarget !== null &&
+                      row.coverageFraction + Number.EPSILON >= strategicRelativeTarget,
+                  }
+                : null,
+              row.coveredAreaKm2,
+            ),
+          );
+    const strategicTotalCount = strategicRows.length;
+    const strategicMetCount = strategicRows.filter((row) => row.met).length;
     const strategicRasterCheckpoints = {
       reached17Count: strategicRasterRows.filter((row) => row.reached17).length,
       reached30Count: strategicRasterRows.filter((row) => row.reached30).length,
@@ -2575,10 +2599,11 @@ export class PanelSwitcherComponent {
     const servicesTargeted = targetedServiceRows.length > 0;
     const serviceRows = servicesTargeted
       ? targetedServiceRows.map((feature) =>
-          this.serviceCoverageFeature(
+          this.coverageFeature(
             feature.featureId,
+            serviceLabelKey(feature.featureId),
             feature.relativeHeld ?? 0,
-            feature.met === true,
+            { relativeTarget: feature.relativeTarget, met: feature.met === true },
           ),
         )
       : this.untargetedServiceRows();
@@ -2594,7 +2619,7 @@ export class PanelSwitcherComponent {
               methodLabelKey: 'analysis.overview.goalsWidget.strategicRasterDerivedMethod',
             }),
         targeted: strategicTargeted,
-        targetLabel: this.formatGoalsRelativeTargetLabel(
+        ...this.goalsTargetLabels(
           document.targetContext.relativeTargetsByType['strategicEcosystems'],
         ),
         metCount: strategicTargeted ? strategicMetCount : 0,
@@ -2604,15 +2629,18 @@ export class PanelSwitcherComponent {
             ? (strategicMetCount / strategicTotalCount) * 100
             : null,
         ...strategicCheckpoints,
+        // Without one shared target the rows could not say whether each was met.
+        ...(strategicTargeted && strategicRelativeTarget === null
+          ? {}
+          : { featureRows: strategicRows }),
+        hideBreakdown: this.isMarineSolution(),
       },
       {
         id: 'ecosystems',
         featureType: 'ecosystems',
         labelKey: 'analysis.overview.goalsWidget.ecosystems',
         targeted: targetedDomains.has('ecosystems'),
-        targetLabel: this.formatGoalsRelativeTargetLabel(
-          document.targetContext.relativeTargetsByType['ecosystems'],
-        ),
+        ...this.goalsTargetLabels(document.targetContext.relativeTargetsByType['ecosystems']),
         metCount: ecosystemSummary.metCount,
         totalCount: ecosystemTotalCount,
         pctMet: ecosystemSummary.pctMet,
@@ -2627,9 +2655,7 @@ export class PanelSwitcherComponent {
           ? { methodLabelKey: 'analysis.overview.goalsWidget.speciesReferenceMethod' }
           : {}),
         targeted: speciesTargeted,
-        targetLabel: this.formatGoalsRelativeTargetLabel(
-          document.targetContext.relativeTargetsByType['species'],
-        ),
+        ...this.goalsTargetLabels(document.targetContext.relativeTargetsByType['species']),
         metCount: speciesTargeted ? document.summary.byType.species.metSpeciesCount : 0,
         totalCount: speciesTotalCount,
         pctMet: speciesTargeted ? document.summary.byType.species.pctMet : null,
@@ -2655,7 +2681,7 @@ export class PanelSwitcherComponent {
         targeted: servicesTargeted,
         // Not relativeTargetsByType['other']: that also covers non-service rows, and
         // the solver writes 17% as both 0.17 and 0.17000000000000004.
-        targetLabel: this.formatGoalsRelativeTargetLabel([
+        ...this.goalsTargetLabels([
           ...new Set(
             targetedServiceRows.map((feature) => Number((feature.relativeTarget ?? 0).toFixed(4))),
           ),
@@ -2665,12 +2691,17 @@ export class PanelSwitcherComponent {
         pctMet: null,
         reached17Count: serviceRows.filter((row) => row.reached17).length,
         reached30Count: serviceRows.filter((row) => row.reached30).length,
-        serviceRows,
+        featureRows: serviceRows,
+        hideBreakdown: true,
       },
     ];
 
     const visibleEntries = this.isMarineSolution()
-      ? entries.filter((entry) => entry.featureType === 'ecosystems')
+      ? entries.filter(
+          (entry) =>
+            entry.featureType === 'ecosystems' ||
+            (entry.featureType === 'strategicEcosystems' && entry.targeted),
+        )
       : entries;
     return visibleEntries.filter((entry) => entry.totalCount > 0);
   }
@@ -2683,30 +2714,34 @@ export class PanelSwitcherComponent {
     const carbonPct = displayableMetricValue(this.findOverviewMetric('carbon_pct_of_national'));
     const rechargeKm2 = displayableMetricValue(this.findOverviewMetric('water_regulation_area'));
     return [
-      ...(carbonPct === null ? [] : [this.serviceCoverageFeature('carbono', carbonPct / 100)]),
-      ...(rechargeKm2 === null
+      { id: 'carbono', relativeHeld: carbonPct === null ? null : carbonPct / 100 },
+      {
+        id: 'agua_dulce',
+        relativeHeld:
+          rechargeKm2 === null ? null : rechargeKm2 / NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2,
+      },
+    ].flatMap(({ id, relativeHeld }) =>
+      relativeHeld === null
         ? []
-        : [
-            this.serviceCoverageFeature(
-              'agua_dulce',
-              rechargeKm2 / NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2,
-            ),
-          ]),
-    ];
+        : [this.coverageFeature(id, serviceLabelKey(id), relativeHeld, null)],
+    );
   }
 
-  private serviceCoverageFeature(
+  private coverageFeature(
     id: string,
+    labelKey: string,
     relativeHeld: number,
-    metTarget?: boolean,
+    target: { relativeTarget: number | null; met: boolean } | null,
+    achievedAreaKm2: number | null = null,
   ): CoverageFeature {
     const reached17 = this.reachesRangeCoverageCheckpoint(relativeHeld, 17);
     return {
       id,
-      labelKey: `analysis.overview.goalsWidget.services.${id}`,
+      labelKey,
       achievedPercent: relativeHeld * 100,
-      achievedAreaKm2: null,
-      met: metTarget ?? reached17,
+      achievedAreaKm2: this.sirapAchievedAreaKm2(achievedAreaKm2),
+      met: target ? target.met : reached17,
+      targetPercent: target?.relativeTarget != null ? target.relativeTarget * 100 : null,
       reached17,
       reached30: this.reachesRangeCoverageCheckpoint(relativeHeld, 30),
     };
@@ -2750,6 +2785,16 @@ export class PanelSwitcherComponent {
       );
     }),
   );
+
+  private goalsTargetLabels(
+    targets: number[] | undefined,
+  ): Pick<OverviewGoalsDomainEntry, 'targetLabel' | 'targetPercent'> {
+    const validTargets = (targets ?? []).filter((target) => Number.isFinite(target));
+    return {
+      targetLabel: this.formatGoalsRelativeTargetLabel(targets),
+      targetPercent: validTargets.length === 1 ? validTargets[0] * 100 : null,
+    };
+  }
 
   private formatGoalsRelativeTargetLabel(targets: number[] | undefined): string {
     const validTargets = (targets ?? []).filter((target) => Number.isFinite(target));
@@ -3210,6 +3255,7 @@ export class PanelSwitcherComponent {
             document.targetContext.relativeTargetsByType['species'],
           )
         : this.localizedText('analysis.overview.goalsWidget.targetUnknown'),
+      targetPercent: null,
       metCount: 0,
       totalCount: 0,
       pctMet: null,

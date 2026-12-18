@@ -528,12 +528,12 @@
                     } @else if (targetProgressGoalsDomains().length > 0) {
                       <div
                         id="right-sidebar-v3-overview-goals-target-section"
-                        class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-2.5"
+                        class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-2"
                       >
                         @for (domain of targetProgressGoalsDomains(); track domain.id) {
                           <article
                             [id]="'right-sidebar-v3-overview-goals-domain-' + domain.id"
-                            class="col-span-full grid grid-cols-subgrid gap-y-1 *:col-span-full"
+                            class="col-span-full grid grid-cols-subgrid gap-y-2 rounded-md border border-emerald-200 bg-white/80 p-2.5 *:col-span-full"
                           >
                             <div
                               [id]="'right-sidebar-v3-overview-goals-domain-header-' + domain.id"
@@ -543,10 +543,11 @@
                                 [id]="'right-sidebar-v3-overview-goals-domain-label-' + domain.id"
                                 class="font-semibold"
                               >
-                                {{ domain.labelKey | translate
-                                }}<span
+                                <!-- The padding keeps the info icon on the same line as the last word. -->
+                                <span class="pr-5">{{ domain.labelKey | translate }}</span
+                                ><span
                                   [id]="'right-sidebar-v3-overview-goals-domain-help-' + domain.id"
-                                  class="v3-methodology-help"
+                                  class="v3-methodology-help -ml-4.5!"
                                   (mouseenter)="showGoalsTooltip($event, domain.id)"
                                   (mouseleave)="hideGoalsTooltip(domain.id)"
                                   (focusin)="showGoalsTooltip($event, domain.id)"
@@ -596,12 +597,25 @@
                                   </span>
                                 </span>
                               </span>
-                              <span
-                                [id]="'right-sidebar-v3-overview-goals-domain-target-' + domain.id"
-                                class="text-right text-[11px] whitespace-nowrap text-slate-700"
-                              >
-                                {{ domain.targetLabel }}
-                              </span>
+                              @if (domain.targetPercent !== null) {
+                                <ng-container
+                                  [ngTemplateOutlet]="sirapTargetBadge"
+                                  [ngTemplateOutletContext]="{
+                                    percent: domain.targetPercent,
+                                    id:
+                                      'right-sidebar-v3-overview-goals-domain-target-' + domain.id,
+                                  }"
+                                />
+                              } @else {
+                                <span
+                                  [id]="
+                                    'right-sidebar-v3-overview-goals-domain-target-' + domain.id
+                                  "
+                                  class="text-right text-[11px] whitespace-nowrap text-slate-700"
+                                >
+                                  {{ domain.targetLabel }}
+                                </span>
+                              }
                               <strong
                                 [id]="'right-sidebar-v3-overview-goals-domain-count-' + domain.id"
                                 class="text-right text-xs font-extrabold whitespace-nowrap text-slate-900"
@@ -609,12 +623,12 @@
                                 {{ formatGoalsCount(domain.metCount, domain.totalCount) }}
                               </strong>
                             </div>
-                            @if (domain.serviceRows) {
+                            @if (domain.featureRows) {
                               <ng-container
                                 [ngTemplateOutlet]="coverageFeatureRows"
                                 [ngTemplateOutletContext]="{
-                                  features: domain.serviceRows,
-                                  idBase: 'right-sidebar-v3-overview-goals-service',
+                                  features: domain.featureRows,
+                                  idBase: 'right-sidebar-v3-overview-goals-' + domain.id,
                                 }"
                               />
                             } @else {
@@ -684,6 +698,8 @@
                                   }
                                 </div>
                               }
+                            }
+                            @if (!domain.hideBreakdown) {
                               <button
                                 [id]="'right-sidebar-v3-overview-goals-domain-view-' + domain.id"
                                 type="button"
@@ -776,13 +792,13 @@
                           <article
                             [id]="'right-sidebar-v3-overview-goals-additional-domain-' + domain.id"
                             class="grid"
-                            [class.gap-1]="additionalFeatureRows(domain).length === 0"
-                            [class.gap-2]="additionalFeatureRows(domain).length > 0"
-                            [class.rounded-md]="additionalFeatureRows(domain).length > 0"
-                            [class.border]="additionalFeatureRows(domain).length > 0"
-                            [class.border-emerald-200]="additionalFeatureRows(domain).length > 0"
-                            [class.bg-white/80]="additionalFeatureRows(domain).length > 0"
-                            [class.p-2.5]="additionalFeatureRows(domain).length > 0"
+                            [class.gap-1]="!domain.featureRows"
+                            [class.gap-2]="!!domain.featureRows"
+                            [class.rounded-md]="!!domain.featureRows"
+                            [class.border]="!!domain.featureRows"
+                            [class.border-emerald-200]="!!domain.featureRows"
+                            [class.bg-white/80]="!!domain.featureRows"
+                            [class.p-2.5]="!!domain.featureRows"
                           >
                             <div
                               [id]="
@@ -899,14 +915,15 @@
                                 </span>
                               </span>
                             </div>
-                            @if (additionalFeatureRows(domain).length > 0) {
+                            @if (domain.featureRows) {
                               <ng-container
                                 [ngTemplateOutlet]="coverageFeatureRows"
                                 [ngTemplateOutletContext]="{
-                                  features: additionalFeatureRows(domain),
-                                  idBase: domain.serviceRows
-                                    ? 'right-sidebar-v3-overview-goals-additional-service'
-                                    : 'right-sidebar-v3-overview-goals-additional-strategic',
+                                  features: domain.featureRows,
+                                  idBase:
+                                    domain.featureType === 'other'
+                                      ? 'right-sidebar-v3-overview-goals-additional-service'
+                                      : 'right-sidebar-v3-overview-goals-additional-strategic',
                                 }"
                               />
                             } @else {
@@ -1082,7 +1099,7 @@
                                 }
                               </div>
                             }
-                            @if (!domain.serviceRows) {
+                            @if (!domain.hideBreakdown) {
                               <button
                                 [id]="
                                   'right-sidebar-v3-overview-goals-additional-domain-view-' +
@@ -7454,10 +7471,18 @@
             [ngTemplateOutlet]="coverageCheckpointMarks"
             [ngTemplateOutletContext]="{
               id: idBase + '-feature-bar-mark-' + feature.id,
-              target: null,
+              target: feature.targetPercent,
             }"
           />
         </div>
+        @if (coverageFeatureShortfall(feature); as shortfall) {
+          <span
+            [id]="idBase + '-feature-shortfall-' + feature.id"
+            class="text-[11px] leading-4 font-semibold text-amber-700"
+          >
+            {{ shortfall }}
+          </span>
+        }
         <span [id]="idBase + '-feature-status-' + feature.id" class="sr-only">
           {{
             (feature.reached30
