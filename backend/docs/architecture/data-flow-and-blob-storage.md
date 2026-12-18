@@ -240,7 +240,8 @@ Species layers use [`frontend/layer-manifest/generate-species-manifest.mjs`](../
 
 1. It reads the Runtime Catalog Release Index named by the build setting `CATALOG_RELEASE_INDEX_BLOB_URL` (`environment.catalogReleaseIndexBlobUrl`), or the default in [`frontend/shared/runtime-manifest.constants.mjs`](../../frontend/shared/runtime-manifest.constants.mjs).
 2. It loads the batch manifests the index lists: the national batches for everyone, and the SIRAP batches only for users with SIRAP access.
-3. It merges the batches into one `RuntimeLayerManifest`.
+3. It expands shared target lists. A batch manifest may store each `structuredTargets` list once, in a top-level `targetSets` object, with solutions naming it in `structuredTargets.targetSetIds` (format `shared-target-sets-v1`, written by [`backend/scripts/build_stage_c_catalog.py`](../../backend/scripts/build_stage_c_catalog.py)). The service puts the lists back into each solution, so the rest of the app always sees full lists.
+4. It merges the batches into one `RuntimeLayerManifest`.
 
 The app uses every file address exactly as the manifests list it. No code rewrites file hosts. Files the catalog does not list (boundaries, identify layers, user guides) use one host setting, `PUBLIC_FILE_HOST_URL`.
 
@@ -257,6 +258,7 @@ flowchart TD
   releaseIndex["Runtime Catalog Release Index"]
   nationalBatch["National batch manifest"]
   sirapBatch["SIRAP batch manifest (SIRAP access only)"]
+  expandTargets["Expand shared target lists"]
   runtimeManifest["RuntimeLayerManifest"]
   layerGroups["Sidebar layer groups"]
   speciesLoader["Species manifest loader"]
@@ -266,8 +268,9 @@ flowchart TD
   setting --> releaseIndex
   releaseIndex --> nationalBatch
   releaseIndex --> sirapBatch
-  nationalBatch --> runtimeManifest
-  sirapBatch --> runtimeManifest
+  nationalBatch --> expandTargets
+  sirapBatch --> expandTargets
+  expandTargets --> runtimeManifest
   runtimeManifest --> layerGroups
   runtimeManifest --> speciesLoader
   runtimeManifest --> solutionCatalog
