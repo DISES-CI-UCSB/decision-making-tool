@@ -203,10 +203,10 @@ const COLOMBIA_EXTENT = new Extent({
   ymax: 13.7,
   spatialReference: { wkid: 4326 },
 });
-type SwipeLayerCollection = {
+interface SwipeLayerCollection {
   removeAll: () => void;
   add: (layer: unknown) => void;
-};
+}
 type SwipeInstance = {
   destroy: () => void;
   leadingLayers?: SwipeLayerCollection;
