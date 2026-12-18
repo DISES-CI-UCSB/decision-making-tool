@@ -90,8 +90,6 @@ flowchart TD
 | `frontend/src/app/features/auth/services/admin-access-requests.service.ts` / `listPendingRequests()` | Lista solicitudes pendientes para administradores activos. | Requiere que el usuario actual con sesión sea un administrador activo en `users/{uid}`. |
 | `frontend/src/app/features/auth/services/admin-access-requests.service.ts` / `approveRequest()` | Escribe en batch el registro aprobado `users/{uid}` y marca `accessRequests/{uid}` como aprobado. | Es la ruta principal de aprobación dentro de la app. |
 | `frontend/src/app/features/auth/services/admin-access-requests.service.ts` / `updateUserAccess()` | Actualiza los flags de tier/admin para un usuario activo existente. | Se usa para cambios de rol posteriores a la aprobación. |
-| `frontend/api/dev/manifest-style-publish.ts` / `publishManifestStyleRequest()` | Verifica un ID token de Firebase del lado del servidor antes de escrituras protegidas del manifest. | Es el ejemplo actual de un límite confiable de servidor para acciones de mayor riesgo. |
-| `frontend/api/dev/manifest-style-publish.ts` / `hasManifestStylePublishAccess()` | Permite publicar el manifest solo a usuarios activos de tier Manager, publicadores científicos, admins o `isAdmin`. | Este es el patrón que se debe reutilizar para cualquier escritura protegida futura. |
 
 ### Propiedad de autenticación y preguntas abiertas
 
@@ -136,18 +134,14 @@ flowchart TD
   I --> J
   J --> K["La UI de Angular lee URLs de assets"]
   K --> L["Mapa y dashboards cargan rásters, metadata, métricas y soluciones desde Blob o proxy"]
-  M["API de publicación del editor de estilos del manifest"] --> N["Verifica ID token de Firebase y rol de usuario"]
-  N --> O["Archiva el manifest actual y escribe el manifest actualizado con @vercel/blob"]
-  O --> J
 
   class A source
   class B storage
   class C,G scripts
   class D,H manifest
   class E local
-  class F,I,O publish
+  class F,I publish
   class J,K,L runtime
-  class M,N protected
 
   classDef source fill:#eff6ff,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
   classDef storage fill:#f8fafc,stroke:#475569,stroke-width:2px,color:#0f172a
@@ -156,7 +150,6 @@ flowchart TD
   classDef local fill:#fefce8,stroke:#ca8a04,stroke-width:2px,color:#713f12
   classDef publish fill:#ecfeff,stroke:#0891b2,stroke-width:2px,color:#164e63
   classDef runtime fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#14532d
-  classDef protected fill:#fef2f2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
 ```
 
 ### Desglose a nivel de funciones
@@ -172,13 +165,8 @@ flowchart TD
 | `frontend/layer-manifest/publish-manifest.mjs` / `listBlobByPrefix()` | Encuentra el `manifest/manifest.json` publicado actualmente. | Se usa antes de archivar y reemplazar el manifest principal. |
 | `frontend/layer-manifest/publish-manifest.mjs` / `copyBlob()` | Archiva el manifest anterior en `manifest/archive/`. | Mantiene una ruta de rollback para cambios publicados del manifest. |
 | `frontend/layer-manifest/publish-manifest.mjs` / `putBlob()` | Sube el nuevo manifest a `manifest/manifest.json`. | Usa `--force` y el token read/write. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `resolveManifestUrl()` | Escoge la URL del manifest de runtime desde `window.__MANIFEST_BLOB_URL__`, `environment.manifestBlobUrl` o la URL pública de Blob. | Producción actualmente apunta por `/api/blob-proxy/manifest/manifest.json`. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `loadManifestWithFallback()` | Carga el manifest principal y cae a `/data/layer-manifest/manifest.json` local si es necesario. | Agrega cache busting para solicitudes remotas del manifest. |
+| `frontend/src/app/core/services/layer-manifest.service.ts` / `loadCatalogRelease()` | Carga el índice de versiones del Runtime Catalog que nombra `CATALOG_RELEASE_INDEX_BLOB_URL` (o el predeterminado), y luego sus manifests por lote. | Es la única ruta de carga; los lotes SIRAP solo se cargan para usuarios con acceso SIRAP. |
 | `frontend/src/app/core/services/layer-manifest.service.ts` / `getSpeciesManifest()` | Carga y cachea el manifest secundario de especies. | El manifest principal contiene `speciesManifestUrl`; esta función carga ese archivo secundario. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `withProxiedBlobUrls()` | Reescribe URLs públicas de Blob a una ruta proxy configurada cuando `blobAssetProxyPath` está definido. | Útil si Parques requiere servir assets mediante una ruta controlada/proxy. |
-| `frontend/api/dev/manifest-style-publish.ts` / `getBlobClient()` | Carga el cliente de servidor `@vercel/blob`. | Esta ruta de API realiza escrituras a Blob del lado del servidor, no desde el navegador. |
-| `frontend/api/dev/manifest-style-publish.ts` / `getCurrentManifestBlob()` | Lista el manifest publicado actualmente mediante `@vercel/blob`. | Usa el `BLOB_READ_WRITE_TOKEN` del lado del servidor. |
-| `frontend/api/dev/manifest-style-publish.ts` / `publishManifestStyleRequest()` | Verifica autorización de Firebase, archiva el manifest actual, escribe el manifest actualizado y registra la publicación en Firestore. | Es el patrón de escritura protegida para actualizaciones del manifest respaldado por Blob. |
 
 ### Propiedad de Blob y preguntas abiertas
 
@@ -186,7 +174,6 @@ flowchart TD
 - Si las URLs públicas de Blob no son aceptables, ¿la app debe usar una ruta proxy, bucket privado, URLs firmadas o controles de red institucionales?
 - ¿Quién debe ser dueño de `BLOB_READ_WRITE_TOKEN` y encargarse de su rotación?
 - ¿Qué política de backups, retención, logging y rollback debe aplicar a `manifest/archive/` y a los archivos archivados del manifest de especies?
-- ¿Las operaciones de publicación del manifest deben permanecer en funciones serverless de Vercel, o Parques debe alojar esa ruta de escritura en otro lugar?
 
 ## Preguntas para la reunión con Andre y el ingeniero cloud
 

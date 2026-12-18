@@ -765,7 +765,7 @@
         "custom": "AOI personalizado"
       },
       "selection": {
-        "title": "Haz clic en un AOI conocido en el mapa o dibuja un polígono personalizado",
+        "title": "Haz clic en un AOI conocido en el mapa, o dibuja o carga un polígono personalizado",
         "layerHintPrefix": "Para hacer clic en un AOI conocido, primero agrega una capa desde la sección ",
         "layerHintBoundariesLabel": "Límites administrativos",
         "layerHintMiddle": " a la izquierda haciendo clic en ",
@@ -779,7 +779,22 @@
         "cancelButton": "Cancelar",
         "cancelAriaLabel": "Cancelar el dibujo del área personalizada",
         "clearButton": "Borrar área",
-        "clearAriaLabel": "Borrar el área personalizada"
+        "clearAriaLabel": "Borrar el área personalizada",
+        "uploadButton": "Cargar shapefile",
+        "uploadAriaLabel": "Cargar un shapefile como área de interés",
+        "uploadReading": "Leyendo archivo…",
+        "uploadHint": "Para cargar, elige un .zip, o los archivos .shp y .prj juntos.",
+        "simplifiedNotice": "La forma cargada era muy detallada, por lo que se simplificó ligeramente.",
+        "assumedLonLatNotice": "No se incluyó un archivo .prj, así que las coordenadas se leyeron como longitud y latitud.",
+        "uploadErrors": {
+          "noShp": "No se encontró un archivo .shp. Elige un .zip, o los archivos .shp y .prj juntos.",
+          "missingPrj": "Este shapefile necesita su archivo .prj. Selecciónalo junto con el .shp.",
+          "badProjection": "No se pudo leer la proyección del archivo .prj. Exporta el shapefile en WGS 84.",
+          "noPolygons": "El shapefile no tiene polígonos.",
+          "tooLarge": "Los archivos superan los 50 MB.",
+          "tooDetailed": "Esta forma es demasiado detallada. Simplifícala y vuelve a cargarla.",
+          "unreadable": "No se pudo leer el shapefile."
+        }
       },
       "emptyMetricsTitle": "Las métricas del AOI no están listas",
       "emptyMetricsDescription": "Las métricas del AOI aparecen aquí cuando hay un escenario y un área de interés disponibles.",

@@ -3,10 +3,7 @@
   "version": "0.1.0",
   "scripts": {
     "ng": "ng",
-    "start": "yarn check:dependencies && node ./scripts/manifest/sync-local-preview-manifest.mjs && node ./scripts/manifest/validate-local-preview-manifest.mjs && ng serve --proxy-config proxy.conf.json",
-    "sync:local-preview-manifest": "node ./scripts/manifest/sync-local-preview-manifest.mjs",
-    "sync:local-preview-manifest:force": "node ./scripts/manifest/sync-local-preview-manifest.mjs --force",
-    "download:layer-manifest": "yarn sync:local-preview-manifest:force",
+    "start": "yarn check:dependencies && ng serve --proxy-config proxy.conf.json",
     "build": "ng build",
     "build:production": "ng build --configuration production",
     "build:prod": "node ./scripts/config/write-production-environment.mjs && ng build && node ./scripts/config/check-build-project.mjs --forbid dises-decision-making-tool",
@@ -18,9 +15,7 @@
     "test:browser:map-layers": "ng test --configuration browser --watch=false --include='src/app/features/left-sidebar/map-layers-panel/map-layers-panel.browser.spec.ts'",
     "lint": "ng lint",
     "check:dependencies": "node ./scripts/dev/check-angular-cli.mjs",
-    "test:manifest-preview": "node --test ./scripts/manifest/*.spec.mjs",
     "test:security-headers": "node --test ./scripts/security-headers.spec.mjs",
-    "test:secrets-probe": "node --test ./scripts/secrets-probe.spec.mjs",
     "test:firestore-rules": "node ./scripts/run-firestore-rules-tests.mjs",
     "reset:totp": "node ./scripts/reset-totp-mfa.mjs",
     "backfill:user-directory": "node ./scripts/backfill-user-directory.mjs",
@@ -49,7 +44,6 @@
   "private": true,
   "packageManager": "yarn@4.18.0",
   "dependencies": {
-    "@angular/animations": "^21.2.1",
     "@angular/cdk": "^21.2.14",
     "@angular/common": "^21.2.0",
     "@angular/compiler": "^21.2.0",
@@ -61,7 +55,7 @@
     "@arcgis/map-components": "^5.0.9",
     "@ngx-translate/core": "^17.0.0",
     "@ngx-translate/http-loader": "^17.0.0",
-    "@vercel/blob": "^2.3.3",
+    "but-unzip": "^0.1.4",
     "chart.js": "^4.5.1",
     "chartjs-plugin-datalabels": "^2.2.0",
     "firebase": "^12.13.0",
@@ -71,6 +65,7 @@
     "ngx-color-picker": "^20.1.1",
     "qr": "^0.7.0",
     "rxjs": "~7.8.0",
+    "shpjs": "^6.2.0",
     "tslib": "^2.3.0"
   },
   "devDependencies": {

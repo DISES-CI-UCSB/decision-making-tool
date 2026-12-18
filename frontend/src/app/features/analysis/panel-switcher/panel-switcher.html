@@ -85,6 +85,39 @@
                   >{{ 'analysis.aoi.selection.layerHintDisplayLabel' | translate }}</strong
                 >{{ 'analysis.aoi.selection.layerHintSuffix' | translate }}
               </p>
+              <p
+                id="aoi-dashboard-selection-control-upload-hint"
+                class="mt-1 text-xs leading-4 text-slate-700"
+              >
+                {{ 'analysis.aoi.selection.uploadHint' | translate }}
+              </p>
+            }
+            @if (customAoiGeometry() && customAoiGeometry() === customAoiUpload()?.geometry) {
+              @if (customAoiUpload()?.simplified) {
+                <p
+                  id="aoi-dashboard-selection-control-simplified-notice"
+                  class="mt-1 text-xs leading-4 text-amber-800"
+                >
+                  {{ 'analysis.aoi.selection.simplifiedNotice' | translate }}
+                </p>
+              }
+              @if (customAoiUpload()?.assumedLonLat) {
+                <p
+                  id="aoi-dashboard-selection-control-assumed-lon-lat-notice"
+                  class="mt-1 text-xs leading-4 text-amber-800"
+                >
+                  {{ 'analysis.aoi.selection.assumedLonLatNotice' | translate }}
+                </p>
+              }
+            }
+            @if (customAoiUploadErrorKey() && selectedAoi()?.type !== 'custom') {
+              <p
+                id="aoi-dashboard-selection-control-upload-error"
+                class="mt-1 text-xs leading-4 text-rose-700"
+                role="alert"
+              >
+                {{ customAoiUploadErrorKey()! | translate }}
+              </p>
             }
           </div>
           @if (customAoiDrawStatus() === 'drawing') {
@@ -108,45 +141,96 @@
               {{ 'analysis.aoi.selection.clearButton' | translate }}
             </button>
           } @else {
-            <button
-              id="aoi-dashboard-selection-control-draw-button"
-              type="button"
-              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-sky-600 px-2.5 text-[11px] font-semibold text-white transition hover:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:bg-slate-300"
-              [disabled]="activeSolution() === null"
-              [attr.aria-label]="'analysis.aoi.selection.drawAriaLabel' | translate"
-              (click)="requestCustomAoiDraw()"
+            <div
+              id="aoi-dashboard-selection-control-actions"
+              class="flex shrink-0 flex-col items-stretch gap-1.5"
             >
-              <svg
-                id="aoi-dashboard-selection-control-draw-button-icon"
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
+              <button
+                id="aoi-dashboard-selection-control-draw-button"
+                type="button"
+                class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-sky-600 px-2.5 text-[11px] font-semibold text-white transition hover:bg-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:bg-slate-300"
+                [disabled]="activeSolution() === null"
+                [attr.aria-label]="'analysis.aoi.selection.drawAriaLabel' | translate"
+                (click)="requestCustomAoiDraw()"
               >
-                <path
-                  id="aoi-dashboard-selection-control-draw-button-icon-pen"
-                  d="M4 20H8L19 9L15 5L4 16V20Z"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-                <path
-                  id="aoi-dashboard-selection-control-draw-button-icon-pen-seam"
-                  d="M13.5 6.5L17.5 10.5"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                />
-              </svg>
-              <span
-                id="aoi-dashboard-selection-control-draw-button-label"
-                class="inline-block [text-box:trim-both_cap_alphabetic]"
+                <svg
+                  id="aoi-dashboard-selection-control-draw-button-icon"
+                  class="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <path
+                    id="aoi-dashboard-selection-control-draw-button-icon-pen"
+                    d="M4 20H8L19 9L15 5L4 16V20Z"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    id="aoi-dashboard-selection-control-draw-button-icon-pen-seam"
+                    d="M13.5 6.5L17.5 10.5"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <span
+                  id="aoi-dashboard-selection-control-draw-button-label"
+                  class="inline-block [text-box:trim-both_cap_alphabetic]"
+                >
+                  {{ 'analysis.aoi.selection.drawButton' | translate }}
+                </span>
+              </button>
+              <input
+                #shapefileInput
+                id="aoi-dashboard-selection-control-upload-input"
+                type="file"
+                class="hidden"
+                multiple
+                accept=".shp,.shx,.dbf,.prj,.cpg,.zip"
+                (change)="uploadCustomAoiShapefile(shapefileInput)"
+              />
+              <button
+                id="aoi-dashboard-selection-control-upload-button"
+                type="button"
+                class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-sky-200 bg-white px-2.5 text-[11px] font-semibold text-sky-700 transition hover:bg-sky-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                [disabled]="activeSolution() === null || isReadingCustomAoiUpload()"
+                [attr.aria-label]="'analysis.aoi.selection.uploadAriaLabel' | translate"
+                (click)="shapefileInput.click()"
               >
-                {{ 'analysis.aoi.selection.drawButton' | translate }}
-              </span>
-            </button>
+                <svg
+                  id="aoi-dashboard-selection-control-upload-button-icon"
+                  class="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <path
+                    id="aoi-dashboard-selection-control-upload-button-icon-arrow"
+                    d="M12 15V4M7.5 8.5L12 4L16.5 8.5M5 20H19"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span
+                  id="aoi-dashboard-selection-control-upload-button-label"
+                  class="inline-block [text-box:trim-both_cap_alphabetic]"
+                >
+                  {{
+                    (isReadingCustomAoiUpload()
+                      ? 'analysis.aoi.selection.uploadReading'
+                      : 'analysis.aoi.selection.uploadButton'
+                    ) | translate
+                  }}
+                </span>
+              </button>
+            </div>
           }
         </div>
       </section>

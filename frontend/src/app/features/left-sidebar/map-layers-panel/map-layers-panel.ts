@@ -1,4 +1,3 @@
-import { animate, style, transition, trigger } from '@angular/animations';
 import { CommonModule, DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
@@ -159,6 +158,10 @@ import {
   type LayerGroup,
 } from './map-layers-panel-manifest-reconcile';
 import { MapLayersPanelMapSync } from './map-layers-panel-map-sync';
+import {
+  animateSelectedLayerRowEnter,
+  animateSelectedLayerRowLeave,
+} from './selected-layer-row-animation';
 
 interface SpeciesSample {
   common: string;
@@ -274,21 +277,12 @@ interface EcosystemLayerMetadata {
   imports: [CommonModule, InfoIconComponent, TranslatePipe, ColorPickerDirective],
   templateUrl: './map-layers-panel.html',
   styleUrl: './map-layers-panel.scss',
-  animations: [
-    trigger('selectedLayerRow', [
-      transition(':enter', [
-        style({ height: 0, opacity: 0, overflow: 'hidden' }),
-        animate('220ms ease-out', style({ height: '*', opacity: 1 })),
-      ]),
-      transition(':leave', [
-        style({ overflow: 'hidden' }),
-        animate('180ms ease-in', style({ height: 0, opacity: 0 })),
-      ]),
-    ]),
-  ],
 })
 export class MapLayersPanelComponent implements OnDestroy {
   @Output() readonly solutionFinderRequested = new EventEmitter<void>();
+
+  protected readonly animateSelectedLayerRowEnter = animateSelectedLayerRowEnter;
+  protected readonly animateSelectedLayerRowLeave = animateSelectedLayerRowLeave;
 
   private readonly appState = inject(AppStateService);
   private readonly savedSolutionScenariosService = inject(SavedSolutionScenariosService);

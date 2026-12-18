@@ -54,7 +54,21 @@ Los polígonos personalizados pasan por `proxy.conf.json` hacia la API de métri
 
 Copia `.env.example` → `.env.production.local` para builds locales; en CI, define los mismos nombres como variables de compilación. Todos los valores son opcionales; los vacíos mantienen la configuración de Firebase de producción registrada y los catálogos por defecto.
 
-**Qué catálogo muestra la app** es un solo puntero: `CATALOG_RELEASE_INDEX_BLOB_URL` para builds de producción, y `catalogReleaseIndexBlobUrl` en `src/environments/environment.ts` para `yarn start`. Mantenlos sincronizados. El repositorio backend publica los catálogos y explica cómo encajan ("Qué es 'el catálogo'" en su README).
+**Qué catálogo muestra la app** es un solo ajuste: `CATALOG_RELEASE_INDEX_BLOB_URL`, la dirección de un Runtime Catalog Release Index (`catalog-release-index.json`). Vacío usa el lanzamiento por defecto de `shared/runtime-manifest.constants.mjs`, tanto en builds de producción como en `yarn start`. Para ver otro catálogo con `yarn start`, define `catalogReleaseIndexBlobUrl` en `src/environments/environment.ts` sin hacer commit. El repositorio backend publica los catálogos y explica cómo encajan ("Qué es 'el catálogo'" en su README).
+
+**De dónde cargan los archivos:** cada archivo que lista el catálogo carga desde la dirección que le da el lanzamiento elegido; la app no reescribe direcciones. Los pocos archivos públicos que la app direcciona por sí misma (límites de departamentos, municipios y SIRAP, capas de identificación, tablas de especies y ecosistemas, guías de usuario) cargan desde `PUBLIC_FILE_HOST_URL`, que por defecto es el bucket público de GCS. Los archivos regionales cargan con enlaces firmados, a través de la reescritura `/private-files/` salvo que `PRIVATE_FILE_PROXY_PATH` se defina vacío.
+
+### Revertir un lanzamiento del catálogo
+
+1. Averigua la dirección que usa el sitio: `curl <sitio>/version.json` (`catalogReleaseIndexUrl`; lo escribe `yarn build:test`), o la variable `CATALOG_RELEASE_INDEX_BLOB_URL` del build y, si no está definida, el valor por defecto de `shared/runtime-manifest.constants.mjs`.
+2. Elige el índice del lanzamiento anterior. Los publicados están en `https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/<lanzamiento>/catalog-release-index.json`. Comprueba que responde: `curl -I <dirección>`.
+3. Define el lanzamiento y vuelve a desplegar:
+   - **Vercel:** define la variable de compilación `CATALOG_RELEASE_INDEX_BLOB_URL` en ese entorno y vuelve a desplegar. Quitarla regresa al valor por defecto.
+   - **Sitio de prueba de GTIC:** `yarn build:test` fija la dirección en `package.json`; cámbiala ahí y vuelve a desplegar.
+4. Verifica en el panel de red del navegador que el sitio pide ese `catalog-release-index.json`, abre un escenario y, con una cuenta regional, abre un escenario regional.
+5. El servicio de firma solo firma archivos de su Signable File Registry. Si el lanzamiento anterior tiene archivos regionales en otras rutas, reconstruye primero el registro con ambos lanzamientos (`metrics-api-vm-runbook.md` del backend, "Build the Signable File Registry").
+
+Un lanzamiento carga los archivos desde los hosts que lista. Uno publicado antes de la migración a GCS (por ejemplo `3.7.1` o `3.8.0`) lista direcciones de Vercel Blob, así que revertir a él carga esos archivos desde Vercel Blob y requiere que las copias sigan existiendo.
 
 **Excepción conocida:** si un lanzamiento introduce un ID de capa que la barra lateral izquierda no conoce, actualiza también `LAYER_ID_SYNONYM_GROUPS` en `src/app/features/left-sidebar/map-layers-panel/map-layers-panel.utils.ts`. Esa tabla de alias está codificada a mano.
 
@@ -63,7 +77,6 @@ Copia `.env.example` → `.env.production.local` para builds locales; en CI, def
 ```bash
 yarn lint
 yarn test                    # pruebas unitarias (Vitest)
-yarn test:manifest-preview   # scripts del manifiesto de vista previa local
 yarn test:firestore-rules    # requiere Java para el emulador de Firestore
 ```
 

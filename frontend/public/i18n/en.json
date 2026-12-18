@@ -846,7 +846,7 @@
         "custom": "Custom AOI"
       },
       "selection": {
-        "title": "Click a known AOI on the map or draw a custom polygon",
+        "title": "Click a known AOI on the map, or draw or upload a custom polygon",
         "layerHintPrefix": "To click on a known AOI, first add a layer from the ",
         "layerHintBoundariesLabel": "Administrative Boundaries",
         "layerHintMiddle": " section on the left by clicking ",
@@ -860,7 +860,22 @@
         "cancelButton": "Cancel",
         "cancelAriaLabel": "Cancel drawing the custom area",
         "clearButton": "Clear area",
-        "clearAriaLabel": "Clear the custom area"
+        "clearAriaLabel": "Clear the custom area",
+        "uploadButton": "Upload shapefile",
+        "uploadAriaLabel": "Upload a shapefile as the area of interest",
+        "uploadReading": "Reading file…",
+        "uploadHint": "To upload, choose a .zip, or the .shp and .prj files together.",
+        "simplifiedNotice": "The uploaded shape was very detailed, so it was simplified slightly.",
+        "assumedLonLatNotice": "No .prj file was included, so the coordinates were read as longitude and latitude.",
+        "uploadErrors": {
+          "noShp": "No .shp file found. Choose a .zip, or the .shp and .prj files together.",
+          "missingPrj": "This shapefile needs its .prj file. Select it together with the .shp.",
+          "badProjection": "The map projection in the .prj file could not be read. Re-export the shapefile in WGS 84.",
+          "noPolygons": "The shapefile has no polygons.",
+          "tooLarge": "The files are over 50 MB.",
+          "tooDetailed": "This shape is too detailed. Simplify it and upload it again.",
+          "unreadable": "The shapefile could not be read."
+        }
       },
       "emptyMetricsTitle": "AOI metrics are not ready",
       "emptyMetricsDescription": "AOI metrics appear here once both a scenario and an area of interest are available.",
