@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import json
 from collections import Counter
 from pathlib import Path
+
+import pytest
 
 from scripts import build_stage_b_catalog as stage_b
 
@@ -86,3 +89,68 @@ def test_local_copies_stand_in_only_when_their_md5_matches_the_bucket(tmp_path: 
     assert store.local_bytes_matching("releases/catalog-v3-8-0/goals/v4/a.goals.json", matching) == b'{"goals": []}'
     assert store.local_bytes_matching("releases/catalog-v3-8-0/goals/v4/a.goals.json", "stale-md5") is None
     assert store.local_bytes_matching("releases/catalog-v3-8-0/other.json", matching) is None
+
+
+class FakeBlob:
+    """The parts of storage.Blob that upload() uses. Like GCS, its MD5 covers the stored bytes."""
+
+    def __init__(self, objects: dict[str, FakeBlob], name: str) -> None:
+        self.objects = objects
+        self.name = name
+        self.stored = b""
+        self.content_encoding: str | None = None
+        self.cache_control: str | None = None
+
+    @property
+    def md5_hash(self) -> str:
+        return base64.b64encode(hashlib.md5(self.stored).digest()).decode()
+
+    def download_as_bytes(self, timeout: int) -> bytes:
+        return gzip.decompress(self.stored) if self.content_encoding == "gzip" else self.stored
+
+    def upload_from_string(self, data: bytes, content_type: str, if_generation_match: int, timeout: int) -> None:
+        assert if_generation_match == 0 and self.name not in self.objects
+        self.stored = data
+        self.objects[self.name] = self
+
+
+class FakeBucket:
+    def __init__(self) -> None:
+        self.objects: dict[str, FakeBlob] = {}
+
+    def get(self) -> FakeBucket:
+        return self
+
+    def get_blob(self, name: str) -> FakeBlob | None:
+        return self.objects.get(name)
+
+    def blob(self, name: str, chunk_size: int) -> FakeBlob:
+        return FakeBlob(self.objects, name)
+
+
+def test_upload_stores_json_gzipped_and_accepts_only_the_same_json_again() -> None:
+    bucket = FakeBucket()
+    data = json.dumps({"solutions": ["abarema_adenophora"] * 1000}).encode()
+
+    assert stage_b.upload(bucket, "releases/x/manifest.json", data) == "uploaded"  # type: ignore[arg-type]
+
+    stored = bucket.objects["releases/x/manifest.json"]
+    assert stored.content_encoding == "gzip"
+    assert len(stored.stored) < len(data) / 10
+    assert gzip.decompress(stored.stored) == data
+    # Another zlib build compresses to other bytes; the JSON is still the same.
+    stored.stored = gzip.compress(data, compresslevel=1, mtime=1)
+    assert stage_b.upload(bucket, "releases/x/manifest.json", data) == "already present"  # type: ignore[arg-type]
+    with pytest.raises(stage_b.StageBError, match="refusing to overwrite"):
+        stage_b.upload(bucket, "releases/x/manifest.json", b"{}")  # type: ignore[arg-type]
+
+
+def test_upload_accepts_the_same_json_published_plain_before_gzip() -> None:
+    bucket = FakeBucket()
+    plain = FakeBlob(bucket.objects, "releases/x/manifest.json")
+    plain.stored = b'{"solutions": []}'
+    bucket.objects[plain.name] = plain
+
+    assert stage_b.upload(bucket, plain.name, b'{"solutions": []}') == "already present"  # type: ignore[arg-type]
+    with pytest.raises(stage_b.StageBError, match="refusing to overwrite"):
+        stage_b.upload(bucket, plain.name, b'{"solutions": [1]}')  # type: ignore[arg-type]
