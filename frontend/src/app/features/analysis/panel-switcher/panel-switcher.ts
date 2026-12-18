@@ -428,6 +428,54 @@ interface StrategicOutcomeFeature {
   reached30: boolean;
 }
 
+interface CoverageTick {
+  key: '17' | '30' | 'target';
+  percent: number;
+  colorClass: string;
+  labelKey: string;
+  /** Hover area, as percentages of the bar. */
+  areaStart: number;
+  areaWidth: number;
+  /** Where the tick sits inside its hover area, in percent. */
+  offsetInArea: number;
+}
+
+/** How far the last tick's hover area reaches to its right, in percent of the bar. */
+const LAST_TICK_HOVER_REACH = 17;
+
+/** Neighboring hover areas meet halfway between their ticks, so a tick never needs a precise aim. */
+function buildCoverageTicks(target: number | null): CoverageTick[] {
+  const isTarget = (percent: number) => target !== null && Math.abs(target - percent) < 0.01;
+  const ticks: Pick<CoverageTick, 'key' | 'percent' | 'colorClass'>[] = [
+    { key: '17', percent: 17, colorClass: 'bg-green-300' },
+    { key: '30', percent: 30, colorClass: 'bg-green-700' },
+  ];
+  if (target !== null && !isTarget(17) && !isTarget(30)) {
+    const percent = Math.min(100, Math.max(0, target));
+    ticks.push({ key: 'target', percent, colorClass: 'bg-slate-900' });
+    ticks.sort((a, b) => a.percent - b.percent);
+  }
+  return ticks.map((tick, index) => {
+    const previous = ticks[index - 1];
+    const next = ticks[index + 1];
+    const areaStart = previous ? (previous.percent + tick.percent) / 2 : 0;
+    const areaEnd = next
+      ? (tick.percent + next.percent) / 2
+      : Math.min(100, tick.percent + LAST_TICK_HOVER_REACH);
+    const areaWidth = areaEnd - areaStart;
+    return {
+      ...tick,
+      labelKey:
+        tick.key === 'target' || isTarget(tick.percent)
+          ? 'analysis.overview.goalsWidget.sirap.targetLabel'
+          : `analysis.overview.goalsWidget.legend${tick.key}`,
+      areaStart,
+      areaWidth,
+      offsetInArea: ((tick.percent - areaStart) / areaWidth) * 100,
+    };
+  });
+}
+
 interface SirapOverviewTargetGroup {
   id: string;
   label: string;
@@ -2405,9 +2453,9 @@ export class PanelSwitcherComponent {
       : `${percent} (${this.formatMecEcosystemArea(feature.achievedAreaKm2)})`;
   }
 
-  /** True for the 17% and 30% checkpoints, which the coverage bars always mark. */
-  protected isCoverageCheckpoint(percent: number): boolean {
-    return Math.abs(percent - 17) < 0.01 || Math.abs(percent - 30) < 0.01;
+  /** Ticks for a coverage bar: 17%, 30%, and the feature's own target when it is neither. */
+  protected coverageTicks(target: number | null): CoverageTick[] {
+    return buildCoverageTicks(target);
   }
 
   protected clampSirapBarPercent(percent: number): number {
