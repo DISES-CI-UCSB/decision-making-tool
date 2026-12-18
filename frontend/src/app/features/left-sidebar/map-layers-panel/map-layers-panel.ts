@@ -4378,6 +4378,13 @@ export class MapLayersPanelComponent implements OnDestroy {
         rows: [],
       },
       {
+        id: 'group-environmental-services',
+        title: this.localizedText('mapLayersPanel.groupTitles.environmentalServices'),
+        countLabel: this.toLayerCountLabel(0),
+        ...this.defaultSidebarCategoryState('group-environmental-services'),
+        rows: [],
+      },
+      {
         id: 'group-cultural-ethnic',
         title: this.localizedText('mapLayersPanel.groupTitles.culturalEthnicTerritories'),
         countLabel: this.toLayerCountLabel(2),
@@ -4714,6 +4721,7 @@ export class MapLayersPanelComponent implements OnDestroy {
       'group-species-biodiversity': 'mapLayersPanel.groupTitles.speciesBiodiversity',
       'group-ecosystems': 'mapLayersPanel.groupTitles.ecosystems',
       [MARINE_ECOSYSTEMS_GROUP_ID]: 'mapLayersPanel.groupTitles.marineEcosystems',
+      'group-environmental-services': 'mapLayersPanel.groupTitles.environmentalServices',
       'group-cultural-ethnic': 'mapLayersPanel.groupTitles.culturalEthnicTerritories',
       'group-socio-economic': 'mapLayersPanel.groupTitles.costs',
     };

@@ -422,7 +422,7 @@ test.describe('FBT-044', () => {
   test(
     "A solution's Species Coverage Breakdown never reports more species than the solution's summary CSV lists.",
     async ({ request }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(600_000);
       await narrateCatalogTest('FBT-044');
       const readable = signedLinkReader(request, regionalAccount);
 

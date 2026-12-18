@@ -316,6 +316,38 @@
                         {{ getGoalsTargetRuleLabel() }}
                       </p>
                     }
+                    @if (
+                      !isGoalsLoading() &&
+                      (isSirapScopedSolution() || overviewGoalsDomains().length > 0)
+                    ) {
+                      <div
+                        id="right-sidebar-v3-overview-goals-additional-legend"
+                        class="mt-2 flex items-center gap-4 text-[10px] font-bold tracking-wide text-slate-500 uppercase"
+                      >
+                        <span
+                          id="right-sidebar-v3-overview-goals-additional-legend-17"
+                          class="inline-flex items-center gap-1.5"
+                        >
+                          <span
+                            id="right-sidebar-v3-overview-goals-additional-legend-17-swatch"
+                            aria-hidden="true"
+                            class="h-3 w-0.5 rounded-full bg-green-300"
+                          ></span>
+                          {{ 'analysis.overview.goalsWidget.legend17' | translate }}
+                        </span>
+                        <span
+                          id="right-sidebar-v3-overview-goals-additional-legend-30"
+                          class="inline-flex items-center gap-1.5"
+                        >
+                          <span
+                            id="right-sidebar-v3-overview-goals-additional-legend-30-swatch"
+                            aria-hidden="true"
+                            class="h-3 w-0.5 rounded-full bg-green-700"
+                          ></span>
+                          {{ 'analysis.overview.goalsWidget.legend30' | translate }}
+                        </span>
+                      </div>
+                    }
                   </div>
                 </div>
 
@@ -350,52 +382,87 @@
                                 | translate
                             }}
                           </p>
+                        } @else {
+                          <div
+                            id="right-sidebar-v3-overview-sirap-target-summary"
+                            class="flex items-center justify-between gap-3 text-xs leading-5"
+                          >
+                            <p
+                              id="right-sidebar-v3-overview-sirap-target-summary-counts"
+                              class="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2"
+                            >
+                              <strong
+                                id="right-sidebar-v3-overview-sirap-target-summary-met"
+                                class="text-sm text-slate-900"
+                              >
+                                {{
+                                  'analysis.overview.goalsWidget.sirap.summary.met'
+                                    | translate
+                                      : {
+                                          met: sirapTargetSummary().met,
+                                          total: sirapTargetSummary().total,
+                                        }
+                                }}
+                              </strong>
+                              @if (sirapTargetSummary().notMet > 0) {
+                                <span
+                                  id="right-sidebar-v3-overview-sirap-target-summary-not-met"
+                                  class="font-bold text-amber-700"
+                                >
+                                  {{
+                                    'analysis.overview.goalsWidget.sirap.summary.notMet'
+                                      | translate: { count: sirapTargetSummary().notMet }
+                                  }}
+                                </span>
+                              }
+                            </p>
+                            @if (sirapSharedTargetPercent(); as sharedTargetPercent) {
+                              <ng-container
+                                [ngTemplateOutlet]="sirapTargetBadge"
+                                [ngTemplateOutletContext]="{
+                                  percent: sharedTargetPercent,
+                                  id: 'right-sidebar-v3-overview-sirap-target-shared-target',
+                                }"
+                              />
+                            }
+                          </div>
                         }
                         @for (group of sirapOverviewTargetGroups(); track group.id) {
                           <article
                             [id]="'right-sidebar-v3-overview-sirap-target-group-' + group.id"
                             class="grid gap-2 rounded-md border border-emerald-200 bg-white/80 p-2.5"
                           >
-                            <div
-                              [id]="
-                                'right-sidebar-v3-overview-sirap-target-group-header-' + group.id
-                              "
-                              class="flex items-start justify-between gap-3"
-                            >
+                            @if (group.features.length > 1) {
                               <div
                                 [id]="
-                                  'right-sidebar-v3-overview-sirap-target-group-copy-' + group.id
+                                  'right-sidebar-v3-overview-sirap-target-group-header-' + group.id
                                 "
+                                class="flex items-center justify-between gap-3"
                               >
                                 <h6
                                   [id]="
                                     'right-sidebar-v3-overview-sirap-target-group-title-' + group.id
                                   "
-                                  class="m-0 text-xs font-bold text-slate-900"
+                                  class="m-0 text-xs leading-5 font-bold text-slate-900"
                                 >
                                   {{ group.label }}
                                 </h6>
+                                @if (sirapSharedTargetPercent() === null) {
+                                  <ng-container
+                                    [ngTemplateOutlet]="sirapTargetBadge"
+                                    [ngTemplateOutletContext]="{
+                                      percent: group.targetPercent,
+                                      id:
+                                        'right-sidebar-v3-overview-sirap-target-group-target-' +
+                                        group.id,
+                                    }"
+                                  />
+                                }
                               </div>
-                              <span
-                                [id]="
-                                  'right-sidebar-v3-overview-sirap-target-group-target-' + group.id
-                                "
-                                class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"
-                              >
-                                {{
-                                  'analysis.overview.goalsWidget.sirap.targetLabel'
-                                    | translate
-                                      : {
-                                          percent: getSirapProgressPercentLabel(
-                                            group.targetPercent
-                                          ),
-                                        }
-                                }}
-                              </span>
-                            </div>
+                            }
                             <div
                               [id]="'right-sidebar-v3-overview-sirap-target-features-' + group.id"
-                              class="grid gap-1.5"
+                              class="grid gap-2"
                             >
                               @for (feature of group.features; track feature.id) {
                                 <div
@@ -405,7 +472,10 @@
                                     '-' +
                                     feature.id
                                   "
-                                  class="grid gap-1 border-t border-slate-100 pt-1.5"
+                                  class="grid gap-1.5"
+                                  [class.border-t]="group.features.length > 1"
+                                  [class.border-slate-100]="group.features.length > 1"
+                                  [class.pt-2]="group.features.length > 1"
                                 >
                                   <div
                                     [id]="
@@ -414,11 +484,51 @@
                                       '-' +
                                       feature.id
                                     "
-                                    class="flex items-baseline justify-between gap-3 text-xs"
+                                    class="flex items-start gap-1.5 text-xs leading-5"
                                   >
-                                    @if (
-                                      group.features.length > 1 && feature.label !== group.label
-                                    ) {
+                                    <span class="flex h-5 shrink-0 items-center">
+                                      <ng-container
+                                        [ngTemplateOutlet]="sirapTargetStatusIcon"
+                                        [ngTemplateOutletContext]="{
+                                          met: feature.met,
+                                          id:
+                                            'right-sidebar-v3-overview-sirap-target-feature-icon-' +
+                                            group.id +
+                                            '-' +
+                                            feature.id,
+                                        }"
+                                      />
+                                    </span>
+                                    @if (group.features.length === 1) {
+                                      <div
+                                        [id]="
+                                          'right-sidebar-v3-overview-sirap-target-group-copy-' +
+                                          group.id
+                                        "
+                                        class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+                                      >
+                                        <h6
+                                          [id]="
+                                            'right-sidebar-v3-overview-sirap-target-group-title-' +
+                                            group.id
+                                          "
+                                          class="m-0 text-xs leading-5 font-normal text-slate-700"
+                                        >
+                                          {{ group.label }}
+                                        </h6>
+                                        @if (sirapSharedTargetPercent() === null) {
+                                          <ng-container
+                                            [ngTemplateOutlet]="sirapTargetBadge"
+                                            [ngTemplateOutletContext]="{
+                                              percent: group.targetPercent,
+                                              id:
+                                                'right-sidebar-v3-overview-sirap-target-group-target-' +
+                                                group.id,
+                                            }"
+                                          />
+                                        }
+                                      </div>
+                                    } @else if (feature.label !== group.label) {
                                       <span
                                         [id]="
                                           'right-sidebar-v3-overview-sirap-target-feature-label-' +
@@ -426,7 +536,7 @@
                                           '-' +
                                           feature.id
                                         "
-                                        class="text-slate-700"
+                                        class="min-w-0 text-slate-700"
                                       >
                                         {{ feature.label }}
                                       </span>
@@ -438,10 +548,46 @@
                                         '-' +
                                         feature.id
                                       "
-                                      class="font-extrabold tabular-nums text-slate-900"
+                                      class="ml-auto shrink-0 font-extrabold whitespace-nowrap tabular-nums text-slate-900"
                                     >
                                       {{ formatSirapFeatureProgress(feature) }}
                                     </strong>
+                                  </div>
+                                  <div
+                                    [id]="
+                                      'right-sidebar-v3-overview-sirap-target-feature-bar-' +
+                                      group.id +
+                                      '-' +
+                                      feature.id
+                                    "
+                                    class="relative h-1.5 rounded-full bg-slate-200"
+                                    aria-hidden="true"
+                                  >
+                                    <div
+                                      [id]="
+                                        'right-sidebar-v3-overview-sirap-target-feature-bar-fill-' +
+                                        group.id +
+                                        '-' +
+                                        feature.id
+                                      "
+                                      class="h-full rounded-full"
+                                      [class.bg-emerald-600]="feature.met"
+                                      [class.bg-amber-600]="!feature.met"
+                                      [style.width.%]="
+                                        clampSirapBarPercent(feature.achievedPercent)
+                                      "
+                                    ></div>
+                                    <ng-container
+                                      [ngTemplateOutlet]="coverageCheckpointMarks"
+                                      [ngTemplateOutletContext]="{
+                                        id:
+                                          'right-sidebar-v3-overview-sirap-target-feature-bar-mark-' +
+                                          group.id +
+                                          '-' +
+                                          feature.id,
+                                        target: feature.targetPercent,
+                                      }"
+                                    />
                                   </div>
                                   <span
                                     [id]="
@@ -450,7 +596,8 @@
                                       '-' +
                                       feature.id
                                     "
-                                    class="text-[11px] font-semibold"
+                                    class="text-[11px] leading-4 font-semibold"
+                                    [class.sr-only]="feature.met"
                                     [class.text-emerald-700]="feature.met"
                                     [class.text-amber-700]="!feature.met"
                                   >
@@ -463,24 +610,28 @@
                         }
                       </section>
                     } @else if (targetProgressGoalsDomains().length > 0) {
-                      <div id="right-sidebar-v3-overview-goals-target-section" class="grid gap-2.5">
+                      <div
+                        id="right-sidebar-v3-overview-goals-target-section"
+                        class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-2"
+                      >
                         @for (domain of targetProgressGoalsDomains(); track domain.id) {
                           <article
                             [id]="'right-sidebar-v3-overview-goals-domain-' + domain.id"
-                            class="grid gap-1"
+                            class="col-span-full grid grid-cols-subgrid gap-y-2 rounded-md border border-emerald-200 bg-white/80 p-2.5 *:col-span-full"
                           >
                             <div
                               [id]="'right-sidebar-v3-overview-goals-domain-header-' + domain.id"
-                              class="flex items-baseline justify-between gap-2.5 text-xs text-slate-800"
+                              class="grid grid-cols-subgrid items-baseline text-xs text-slate-800"
                             >
                               <span
                                 [id]="'right-sidebar-v3-overview-goals-domain-label-' + domain.id"
                                 class="font-semibold"
                               >
-                                {{ domain.labelKey | translate
-                                }}<span
+                                <!-- The padding keeps the info icon on the same line as the last word. -->
+                                <span class="pr-5">{{ domain.labelKey | translate }}</span
+                                ><span
                                   [id]="'right-sidebar-v3-overview-goals-domain-help-' + domain.id"
-                                  class="v3-methodology-help"
+                                  class="v3-methodology-help -ml-4.5!"
                                   (mouseenter)="showGoalsTooltip($event, domain.id)"
                                   (mouseleave)="hideGoalsTooltip(domain.id)"
                                   (focusin)="showGoalsTooltip($event, domain.id)"
@@ -530,138 +681,163 @@
                                   </span>
                                 </span>
                               </span>
-                              <span
-                                [id]="'right-sidebar-v3-overview-goals-domain-target-' + domain.id"
-                                class="text-[11px] whitespace-nowrap text-slate-700"
-                              >
-                                {{ domain.targetLabel }}
-                              </span>
+                              @if (domain.targetPercent !== null) {
+                                <ng-container
+                                  [ngTemplateOutlet]="sirapTargetBadge"
+                                  [ngTemplateOutletContext]="{
+                                    percent: domain.targetPercent,
+                                    id:
+                                      'right-sidebar-v3-overview-goals-domain-target-' + domain.id,
+                                  }"
+                                />
+                              } @else {
+                                <span
+                                  [id]="
+                                    'right-sidebar-v3-overview-goals-domain-target-' + domain.id
+                                  "
+                                  class="text-right text-[11px] whitespace-nowrap text-slate-700"
+                                >
+                                  {{ domain.targetLabel }}
+                                </span>
+                              }
                               <strong
                                 [id]="'right-sidebar-v3-overview-goals-domain-count-' + domain.id"
-                                class="text-xs font-extrabold whitespace-nowrap text-slate-900"
+                                class="text-right text-xs font-extrabold whitespace-nowrap text-slate-900"
                               >
                                 {{ formatGoalsCount(domain.metCount, domain.totalCount) }}
                               </strong>
                             </div>
-                            <div
-                              [id]="'right-sidebar-v3-overview-goals-domain-bar-' + domain.id"
-                              class="h-1.5 overflow-hidden rounded-full bg-slate-200"
-                              [attr.aria-label]="getGoalsPercentLabel(domain.pctMet)"
-                            >
-                              <span
-                                [id]="'right-sidebar-v3-overview-goals-domain-fill-' + domain.id"
-                                class="block h-full rounded-full bg-emerald-500"
-                                [style.width.%]="getGoalsProgressBarWidth(domain.pctMet)"
-                              ></span>
-                            </div>
-                            @if (domain.id === 'species' && overviewGoalsTaxa().length > 0) {
+                            @if (domain.featureRows) {
+                              <ng-container
+                                [ngTemplateOutlet]="coverageFeatureRows"
+                                [ngTemplateOutletContext]="{
+                                  features: domain.featureRows,
+                                  idBase: 'right-sidebar-v3-overview-goals-' + domain.id,
+                                }"
+                              />
+                            } @else {
                               <div
-                                id="right-sidebar-v3-overview-goals-widget-taxa"
-                                class="mt-2 ml-3 grid gap-2 border-l-2 border-emerald-100 pl-3"
+                                [id]="'right-sidebar-v3-overview-goals-domain-bar-' + domain.id"
+                                class="h-1.5 overflow-hidden rounded-full bg-slate-200"
+                                [attr.aria-label]="getGoalsPercentLabel(domain.pctMet)"
                               >
-                                <p
-                                  id="right-sidebar-v3-overview-goals-widget-taxa-label"
-                                  class="mb-0 text-[10px] font-extrabold tracking-[0.08em] text-slate-600 uppercase"
-                                >
-                                  {{ 'analysis.overview.goalsWidget.taxaBreakdown' | translate }}
-                                </p>
-                                @for (taxa of overviewGoalsTaxa(); track taxa.id) {
-                                  <div
-                                    [id]="'right-sidebar-v3-overview-goals-taxa-' + taxa.id"
-                                    class="grid gap-1"
-                                  >
-                                    <div
-                                      [id]="
-                                        'right-sidebar-v3-overview-goals-taxa-header-' + taxa.id
-                                      "
-                                      class="flex items-baseline justify-between gap-2 text-[11px] text-slate-700"
-                                    >
-                                      <span
-                                        [id]="
-                                          'right-sidebar-v3-overview-goals-taxa-label-' + taxa.id
-                                        "
-                                      >
-                                        {{ taxa.label }}
-                                      </span>
-                                      <strong
-                                        [id]="
-                                          'right-sidebar-v3-overview-goals-taxa-count-' + taxa.id
-                                        "
-                                        class="font-extrabold whitespace-nowrap text-slate-900"
-                                      >
-                                        {{ formatGoalsFullCount(taxa.metCount, taxa.totalCount) }}
-                                      </strong>
-                                    </div>
-                                    <div
-                                      [id]="'right-sidebar-v3-overview-goals-taxa-bar-' + taxa.id"
-                                      class="h-1 overflow-hidden rounded-full bg-slate-200"
-                                      [attr.aria-label]="getGoalsPercentLabel(taxa.pctMet)"
-                                    >
-                                      <span
-                                        [id]="
-                                          'right-sidebar-v3-overview-goals-taxa-fill-' + taxa.id
-                                        "
-                                        class="block h-full rounded-full bg-emerald-400"
-                                        [style.width.%]="getGoalsProgressBarWidth(taxa.pctMet)"
-                                      ></span>
-                                    </div>
-                                  </div>
-                                }
+                                <span
+                                  [id]="'right-sidebar-v3-overview-goals-domain-fill-' + domain.id"
+                                  class="block h-full rounded-full bg-emerald-500"
+                                  [style.width.%]="getGoalsProgressBarWidth(domain.pctMet)"
+                                ></span>
                               </div>
+                              @if (domain.id === 'species' && overviewGoalsTaxa().length > 0) {
+                                <div
+                                  id="right-sidebar-v3-overview-goals-widget-taxa"
+                                  class="mt-2 ml-3 grid gap-2 border-l-2 border-emerald-100 pl-3"
+                                >
+                                  <p
+                                    id="right-sidebar-v3-overview-goals-widget-taxa-label"
+                                    class="mb-0 text-[10px] font-extrabold tracking-[0.08em] text-slate-600 uppercase"
+                                  >
+                                    {{ 'analysis.overview.goalsWidget.taxaBreakdown' | translate }}
+                                  </p>
+                                  @for (taxa of overviewGoalsTaxa(); track taxa.id) {
+                                    <div
+                                      [id]="'right-sidebar-v3-overview-goals-taxa-' + taxa.id"
+                                      class="grid gap-1"
+                                    >
+                                      <div
+                                        [id]="
+                                          'right-sidebar-v3-overview-goals-taxa-header-' + taxa.id
+                                        "
+                                        class="flex items-baseline justify-between gap-2 text-[11px] text-slate-700"
+                                      >
+                                        <span
+                                          [id]="
+                                            'right-sidebar-v3-overview-goals-taxa-label-' + taxa.id
+                                          "
+                                        >
+                                          {{ taxa.label }}
+                                        </span>
+                                        <strong
+                                          [id]="
+                                            'right-sidebar-v3-overview-goals-taxa-count-' + taxa.id
+                                          "
+                                          class="font-extrabold whitespace-nowrap text-slate-900"
+                                        >
+                                          {{ formatGoalsFullCount(taxa.metCount, taxa.totalCount) }}
+                                        </strong>
+                                      </div>
+                                      <div
+                                        [id]="'right-sidebar-v3-overview-goals-taxa-bar-' + taxa.id"
+                                        class="h-1 overflow-hidden rounded-full bg-slate-200"
+                                        [attr.aria-label]="getGoalsPercentLabel(taxa.pctMet)"
+                                      >
+                                        <span
+                                          [id]="
+                                            'right-sidebar-v3-overview-goals-taxa-fill-' + taxa.id
+                                          "
+                                          class="block h-full rounded-full bg-emerald-400"
+                                          [style.width.%]="getGoalsProgressBarWidth(taxa.pctMet)"
+                                        ></span>
+                                      </div>
+                                    </div>
+                                  }
+                                </div>
+                              }
                             }
-                            <button
-                              [id]="'right-sidebar-v3-overview-goals-domain-view-' + domain.id"
-                              type="button"
-                              class="mt-0.5 flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                              [disabled]="isGoalsBreakdownDisabled(domain.id)"
-                              [attr.title]="
-                                isGoalsBreakdownDisabled(domain.id)
-                                  ? ('analysis.overview.goalsWidget.modal.customSpeciesUnavailable'
-                                    | translate)
-                                  : null
-                              "
-                              (click)="openGoalsModal(domain.id)"
-                            >
-                              <span
-                                [id]="
-                                  'right-sidebar-v3-overview-goals-domain-view-label-' + domain.id
+                            @if (!domain.hideBreakdown) {
+                              <button
+                                [id]="'right-sidebar-v3-overview-goals-domain-view-' + domain.id"
+                                type="button"
+                                class="mt-0.5 flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                [disabled]="isGoalsBreakdownDisabled(domain.id)"
+                                [attr.title]="
+                                  isGoalsBreakdownDisabled(domain.id)
+                                    ? ('analysis.overview.goalsWidget.modal.customSpeciesUnavailable'
+                                      | translate)
+                                    : null
                                 "
+                                (click)="openGoalsModal(domain.id)"
                               >
-                                {{ 'analysis.overview.goalsWidget.viewBreakdown' | translate }}
-                              </span>
-                              <svg
-                                [id]="
-                                  'right-sidebar-v3-overview-goals-domain-view-icon-' + domain.id
-                                "
-                                aria-hidden="true"
-                                viewBox="0 0 16 16"
-                                class="h-3.5 w-3.5 shrink-0 fill-none stroke-current"
-                              >
-                                <rect
+                                <span
                                   [id]="
-                                    'right-sidebar-v3-overview-goals-domain-view-icon-frame-' +
-                                    domain.id
+                                    'right-sidebar-v3-overview-goals-domain-view-label-' + domain.id
                                   "
-                                  x="2"
-                                  y="2.5"
-                                  width="12"
-                                  height="11"
-                                  rx="1.5"
-                                  stroke-width="1.3"
-                                />
-                                <line
+                                >
+                                  {{ 'analysis.overview.goalsWidget.viewBreakdown' | translate }}
+                                </span>
+                                <svg
                                   [id]="
-                                    'right-sidebar-v3-overview-goals-domain-view-icon-header-' +
-                                    domain.id
+                                    'right-sidebar-v3-overview-goals-domain-view-icon-' + domain.id
                                   "
-                                  x1="2"
-                                  y1="6"
-                                  x2="14"
-                                  y2="6"
-                                  stroke-width="1.3"
-                                />
-                              </svg>
-                            </button>
+                                  aria-hidden="true"
+                                  viewBox="0 0 16 16"
+                                  class="h-3.5 w-3.5 shrink-0 fill-none stroke-current"
+                                >
+                                  <rect
+                                    [id]="
+                                      'right-sidebar-v3-overview-goals-domain-view-icon-frame-' +
+                                      domain.id
+                                    "
+                                    x="2"
+                                    y="2.5"
+                                    width="12"
+                                    height="11"
+                                    rx="1.5"
+                                    stroke-width="1.3"
+                                  />
+                                  <line
+                                    [id]="
+                                      'right-sidebar-v3-overview-goals-domain-view-icon-header-' +
+                                      domain.id
+                                    "
+                                    x1="2"
+                                    y1="6"
+                                    x2="14"
+                                    y2="6"
+                                    stroke-width="1.3"
+                                  />
+                                </svg>
+                              </button>
+                            }
                           </article>
                         }
                       </div>
@@ -694,41 +870,19 @@
                               'analysis.overview.goalsWidget.additionalOutcomesHeading' | translate
                             }}
                           </p>
-                          @if (additionalOutcomeGoalsDomains().length > 0) {
-                            <div
-                              id="right-sidebar-v3-overview-goals-additional-legend"
-                              class="mt-0.5 flex items-center gap-3 text-[9px] font-bold tracking-wide text-slate-500 uppercase"
-                            >
-                              <span
-                                id="right-sidebar-v3-overview-goals-additional-legend-17"
-                                class="inline-flex items-center gap-1"
-                              >
-                                <span
-                                  id="right-sidebar-v3-overview-goals-additional-legend-17-swatch"
-                                  aria-hidden="true"
-                                  class="h-1.5 w-1.5 rounded-full bg-green-300"
-                                ></span>
-                                {{ 'analysis.overview.goalsWidget.legend17' | translate }}
-                              </span>
-                              <span
-                                id="right-sidebar-v3-overview-goals-additional-legend-30"
-                                class="inline-flex items-center gap-1"
-                              >
-                                <span
-                                  id="right-sidebar-v3-overview-goals-additional-legend-30-swatch"
-                                  aria-hidden="true"
-                                  class="h-1.5 w-1.5 rounded-full bg-green-700"
-                                ></span>
-                                {{ 'analysis.overview.goalsWidget.legend30' | translate }}
-                              </span>
-                            </div>
-                          }
                         </div>
 
                         @for (domain of additionalOutcomeGoalsDomains(); track domain.id) {
                           <article
                             [id]="'right-sidebar-v3-overview-goals-additional-domain-' + domain.id"
-                            class="grid gap-1"
+                            class="grid"
+                            [class.gap-1]="!domain.featureRows"
+                            [class.gap-2]="!!domain.featureRows"
+                            [class.rounded-md]="!!domain.featureRows"
+                            [class.border]="!!domain.featureRows"
+                            [class.border-emerald-200]="!!domain.featureRows"
+                            [class.bg-white/80]="!!domain.featureRows"
+                            [class.p-2.5]="!!domain.featureRows"
                           >
                             <div
                               [id]="
@@ -845,49 +999,63 @@
                                 </span>
                               </span>
                             </div>
-                            <div
-                              [id]="
-                                'right-sidebar-v3-overview-goals-additional-domain-bar-' + domain.id
-                              "
-                              role="img"
-                              class="relative h-1.5 overflow-hidden rounded-full bg-slate-200"
-                              [attr.aria-label]="
-                                'analysis.overview.goalsWidget.rangeCoverageAriaLabel'
-                                  | translate
-                                    : {
-                                        reached17: domain.reached17Count,
-                                        reached30: domain.reached30Count,
-                                        total: domain.totalCount,
-                                      }
-                              "
-                            >
-                              <span
+                            @if (domain.featureRows) {
+                              <ng-container
+                                [ngTemplateOutlet]="coverageFeatureRows"
+                                [ngTemplateOutletContext]="{
+                                  features: domain.featureRows,
+                                  idBase:
+                                    domain.featureType === 'other'
+                                      ? 'right-sidebar-v3-overview-goals-additional-service'
+                                      : 'right-sidebar-v3-overview-goals-additional-strategic',
+                                }"
+                              />
+                            } @else {
+                              <div
                                 [id]="
-                                  'right-sidebar-v3-overview-goals-additional-domain-fill-17-' +
+                                  'right-sidebar-v3-overview-goals-additional-domain-bar-' +
                                   domain.id
                                 "
-                                class="absolute inset-y-0 left-0 block rounded-full bg-green-300"
-                                [style.width.%]="
-                                  getRangeCoverageSharePercent(
-                                    domain.reached17Count,
-                                    domain.totalCount
-                                  )
+                                role="img"
+                                class="relative h-1.5 overflow-hidden rounded-full bg-slate-200"
+                                [attr.aria-label]="
+                                  'analysis.overview.goalsWidget.rangeCoverageAriaLabel'
+                                    | translate
+                                      : {
+                                          reached17: domain.reached17Count,
+                                          reached30: domain.reached30Count,
+                                          total: domain.totalCount,
+                                        }
                                 "
-                              ></span>
-                              <span
-                                [id]="
-                                  'right-sidebar-v3-overview-goals-additional-domain-fill-30-' +
-                                  domain.id
-                                "
-                                class="absolute inset-y-0 left-0 block rounded-full bg-green-700"
-                                [style.width.%]="
-                                  getRangeCoverageSharePercent(
-                                    domain.reached30Count,
-                                    domain.totalCount
-                                  )
-                                "
-                              ></span>
-                            </div>
+                              >
+                                <span
+                                  [id]="
+                                    'right-sidebar-v3-overview-goals-additional-domain-fill-17-' +
+                                    domain.id
+                                  "
+                                  class="absolute inset-y-0 left-0 block rounded-full bg-green-300"
+                                  [style.width.%]="
+                                    getRangeCoverageSharePercent(
+                                      domain.reached17Count,
+                                      domain.totalCount
+                                    )
+                                  "
+                                ></span>
+                                <span
+                                  [id]="
+                                    'right-sidebar-v3-overview-goals-additional-domain-fill-30-' +
+                                    domain.id
+                                  "
+                                  class="absolute inset-y-0 left-0 block rounded-full bg-green-700"
+                                  [style.width.%]="
+                                    getRangeCoverageSharePercent(
+                                      domain.reached30Count,
+                                      domain.totalCount
+                                    )
+                                  "
+                                ></span>
+                              </div>
+                            }
                             @if (domain.id === 'species' && overviewGoalsTaxa().length > 0) {
                               <div
                                 id="right-sidebar-v3-overview-goals-additional-taxa"
@@ -1015,66 +1183,69 @@
                                 }
                               </div>
                             }
-                            <button
-                              [id]="
-                                'right-sidebar-v3-overview-goals-additional-domain-view-' +
-                                domain.id
-                              "
-                              type="button"
-                              class="mt-0.5 flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                              [disabled]="isGoalsBreakdownDisabled(domain.id)"
-                              [attr.title]="
-                                isGoalsBreakdownDisabled(domain.id)
-                                  ? ('analysis.overview.goalsWidget.modal.customSpeciesUnavailable'
-                                    | translate)
-                                  : null
-                              "
-                              (click)="openGoalsModal(domain.id)"
-                            >
-                              <span
+                            @if (!domain.hideBreakdown) {
+                              <button
                                 [id]="
-                                  'right-sidebar-v3-overview-goals-additional-domain-view-label-' +
+                                  'right-sidebar-v3-overview-goals-additional-domain-view-' +
                                   domain.id
                                 "
-                              >
-                                {{
-                                  'analysis.overview.goalsWidget.viewCoverageBreakdown' | translate
-                                }}
-                              </span>
-                              <svg
-                                [id]="
-                                  'right-sidebar-v3-overview-goals-additional-domain-view-icon-' +
-                                  domain.id
+                                type="button"
+                                class="mt-0.5 flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                [disabled]="isGoalsBreakdownDisabled(domain.id)"
+                                [attr.title]="
+                                  isGoalsBreakdownDisabled(domain.id)
+                                    ? ('analysis.overview.goalsWidget.modal.customSpeciesUnavailable'
+                                      | translate)
+                                    : null
                                 "
-                                aria-hidden="true"
-                                viewBox="0 0 16 16"
-                                class="h-3.5 w-3.5 shrink-0 fill-none stroke-current"
+                                (click)="openGoalsModal(domain.id)"
                               >
-                                <rect
+                                <span
                                   [id]="
-                                    'right-sidebar-v3-overview-goals-additional-domain-view-icon-frame-' +
+                                    'right-sidebar-v3-overview-goals-additional-domain-view-label-' +
                                     domain.id
                                   "
-                                  x="2"
-                                  y="2.5"
-                                  width="12"
-                                  height="11"
-                                  rx="1.5"
-                                  stroke-width="1.3"
-                                />
-                                <line
+                                >
+                                  {{
+                                    'analysis.overview.goalsWidget.viewCoverageBreakdown'
+                                      | translate
+                                  }}
+                                </span>
+                                <svg
                                   [id]="
-                                    'right-sidebar-v3-overview-goals-additional-domain-view-icon-header-' +
+                                    'right-sidebar-v3-overview-goals-additional-domain-view-icon-' +
                                     domain.id
                                   "
-                                  x1="2"
-                                  y1="6"
-                                  x2="14"
-                                  y2="6"
-                                  stroke-width="1.3"
-                                />
-                              </svg>
-                            </button>
+                                  aria-hidden="true"
+                                  viewBox="0 0 16 16"
+                                  class="h-3.5 w-3.5 shrink-0 fill-none stroke-current"
+                                >
+                                  <rect
+                                    [id]="
+                                      'right-sidebar-v3-overview-goals-additional-domain-view-icon-frame-' +
+                                      domain.id
+                                    "
+                                    x="2"
+                                    y="2.5"
+                                    width="12"
+                                    height="11"
+                                    rx="1.5"
+                                    stroke-width="1.3"
+                                  />
+                                  <line
+                                    [id]="
+                                      'right-sidebar-v3-overview-goals-additional-domain-view-icon-header-' +
+                                      domain.id
+                                    "
+                                    x1="2"
+                                    y1="6"
+                                    x2="14"
+                                    y2="6"
+                                    stroke-width="1.3"
+                                  />
+                                </svg>
+                              </button>
+                            }
                           </article>
                         }
 
@@ -5308,7 +5479,9 @@
                               [id]="'conservation-goals-modal-planning-grid-note-' + rowIndex"
                               class="text-[10px] font-normal text-slate-500"
                             >
-                              {{ 'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate }}
+                              {{
+                                'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                              }}
                             </span>
                           }
                           @if (isSirapPrimaryGoalsModal() && row.remainingRelativeHeld !== null) {
@@ -5404,7 +5577,9 @@
                             [id]="'conservation-goals-modal-planning-grid-note-' + rowIndex"
                             class="w-full text-[10px] font-normal text-slate-500"
                           >
-                            {{ 'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate }}
+                            {{
+                              'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                            }}
                           </span>
                         }
                       </span>
@@ -5904,7 +6079,9 @@
                               [id]="'conservation-goals-modal-planning-grid-note-' + rowIndex"
                               class="text-[10px] font-normal text-slate-500"
                             >
-                              {{ 'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate }}
+                              {{
+                                'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                              }}
                             </span>
                           }
                         </span>
@@ -6429,7 +6606,8 @@
                                 class="text-[10px] font-normal text-slate-500"
                               >
                                 {{
-                                  'analysis.overview.goalsWidget.modal.notOnPlanningGrid' | translate
+                                  'analysis.overview.goalsWidget.modal.notOnPlanningGrid'
+                                    | translate
                                 }}
                               </span>
                             }
@@ -7270,3 +7448,141 @@
     </section>
   </div>
 </app-modal-shell>
+
+<!-- Shared by the SIRAP target card and the national strategic-ecosystems card (UCS-238). -->
+<ng-template #sirapTargetBadge let-percent="percent" let-id="id">
+  <span
+    [id]="id"
+    class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] leading-4 font-bold whitespace-nowrap text-emerald-800"
+  >
+    {{
+      'analysis.overview.goalsWidget.sirap.targetLabel'
+        | translate: { percent: getSirapProgressPercentLabel(percent) }
+    }}
+  </span>
+</ng-template>
+<ng-template #sirapTargetStatusIcon let-met="met" let-id="id">
+  <span
+    [id]="id"
+    class="flex h-3.5 w-3.5 shrink-0 -translate-y-px items-center justify-center rounded-full text-white"
+    [class.bg-emerald-600]="met"
+    [class.bg-amber-600]="!met"
+    aria-hidden="true"
+  >
+    <svg
+      viewBox="0 0 12 12"
+      class="block h-2 w-2"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      @if (met) {
+        <path d="M2.5 6.25 5 8.5 9.5 3.5" />
+      } @else {
+        <path d="M3.5 3.5 8.5 8.5 M8.5 3.5 3.5 8.5" />
+      }
+    </svg>
+  </span>
+</ng-template>
+<!-- 17% (light green) and 30% (dark green) ticks on a coverage bar, matching the Overview legend; a target that is
+     neither (Eje Cafetero wetlands' 70%) also gets a black tick. Each tick has a wide hover area with a tooltip. -->
+<ng-template #coverageCheckpointMarks let-id="id" let-target="target">
+  @for (tick of coverageTicks(target); track tick.percent) {
+    <span
+      [id]="id + '-' + tick.key + '-area'"
+      class="group/tick absolute -inset-y-1.5 hover:z-10"
+      [style.left.%]="tick.areaStart"
+      [style.width.%]="tick.areaWidth"
+    >
+      <span
+        [id]="id + '-' + tick.key"
+        class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-100 group-hover/tick:scale-x-200 group-hover/tick:scale-y-125"
+        [class]="tick.colorClass"
+        [style.left.%]="tick.offsetInArea"
+      ></span>
+      <span
+        [id]="id + '-' + tick.key + '-tooltip'"
+        class="pointer-events-none invisible absolute bottom-full -translate-x-1/2 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] leading-3.5 font-semibold whitespace-nowrap text-white group-hover/tick:visible"
+        [style.left.%]="tick.offsetInArea"
+      >
+        {{ tick.labelKey | translate: { percent: getSirapProgressPercentLabel(tick.percent) } }}
+      </span>
+    </span>
+  }
+</ng-template>
+<!-- One row per feature: check, name, coverage, marked bar. Shared by the national strategic ecosystems (UCS-238)
+     and ecosystem services (UCS-240). -->
+<ng-template #coverageFeatureRows let-features="features" let-idBase="idBase">
+  <div [id]="idBase + '-features'" class="grid gap-2">
+    @for (feature of features; track feature.id) {
+      <div
+        [id]="idBase + '-feature-' + feature.id"
+        class="grid gap-1.5 border-t border-slate-100 pt-2"
+      >
+        <div
+          [id]="idBase + '-feature-values-' + feature.id"
+          class="flex items-start gap-1.5 text-xs leading-5"
+        >
+          <span class="flex h-5 shrink-0 items-center">
+            <ng-container
+              [ngTemplateOutlet]="sirapTargetStatusIcon"
+              [ngTemplateOutletContext]="{
+                met: feature.met,
+                id: idBase + '-feature-icon-' + feature.id,
+              }"
+            />
+          </span>
+          <span [id]="idBase + '-feature-label-' + feature.id" class="min-w-0 text-slate-700">
+            {{ feature.labelKey | translate }}
+          </span>
+          <strong
+            [id]="idBase + '-feature-achieved-' + feature.id"
+            class="ml-auto shrink-0 font-extrabold whitespace-nowrap tabular-nums text-slate-900"
+          >
+            {{ formatCoverageFeatureProgress(feature) }}
+          </strong>
+        </div>
+        <div
+          [id]="idBase + '-feature-bar-' + feature.id"
+          class="relative h-1.5 rounded-full bg-slate-200"
+          aria-hidden="true"
+        >
+          <div
+            [id]="idBase + '-feature-bar-fill-' + feature.id"
+            class="h-full rounded-full"
+            [class.bg-emerald-600]="feature.met"
+            [class.bg-amber-600]="!feature.met"
+            [style.width.%]="clampSirapBarPercent(feature.achievedPercent)"
+          ></div>
+          <ng-container
+            [ngTemplateOutlet]="coverageCheckpointMarks"
+            [ngTemplateOutletContext]="{
+              id: idBase + '-feature-bar-mark-' + feature.id,
+              target: feature.targetPercent,
+            }"
+          />
+        </div>
+        @if (coverageFeatureShortfall(feature); as shortfall) {
+          <span
+            [id]="idBase + '-feature-shortfall-' + feature.id"
+            class="text-[11px] leading-4 font-semibold text-amber-700"
+          >
+            {{ shortfall }}
+          </span>
+        }
+        <span [id]="idBase + '-feature-status-' + feature.id" class="sr-only">
+          {{
+            (feature.reached30
+              ? 'analysis.overview.goalsWidget.reached30'
+              : feature.reached17
+                ? 'analysis.overview.goalsWidget.reached17'
+                : 'analysis.overview.goalsWidget.below17'
+            ) | translate
+          }}
+        </span>
+      </div>
+    }
+  </div>
+</ng-template>

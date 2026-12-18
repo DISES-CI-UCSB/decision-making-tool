@@ -58,6 +58,7 @@ describe('map layer catalog invariants', () => {
       ...[
         'group-species-biodiversity',
         'group-ecosystems',
+        'group-environmental-services',
         'group-cultural-ethnic',
         'group-socio-economic',
       ].map((sidebarGroupId) => ({
