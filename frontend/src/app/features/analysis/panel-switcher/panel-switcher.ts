@@ -266,14 +266,6 @@ interface OverviewMetricDisplayEntry {
  * publishes the selected recharge area but no percent-of-national value. */
 const NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2 = 291_623;
 
-interface EcosystemServiceCoverageRow {
-  id: string;
-  labelKey: string;
-  relativeHeld: number;
-  /** Null when the scenario did not target the service. */
-  met: boolean | null;
-}
-
 function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureRow[] {
   return document.features.other.filter(
     (feature) => feature.relativeTarget !== null && isEcosystemServiceFeatureId(feature.featureId),
@@ -282,7 +274,7 @@ function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureR
 
 interface OverviewGoalsDomainEntry {
   /** Set when the card lists each feature inline instead of offering a breakdown. */
-  serviceRows?: EcosystemServiceCoverageRow[];
+  serviceRows?: CoverageFeature[];
   id: string;
   featureType: GoalFeatureType;
   labelKey: string;
@@ -438,6 +430,17 @@ interface SirapOverviewTargetFeature {
   targetPercent: number;
   shortfallPercent: number;
   met: boolean;
+}
+
+interface CoverageFeature {
+  id: string;
+  labelKey: string;
+  achievedPercent: number;
+  achievedAreaKm2: number | null;
+  /** Reached its target, or the 17% checkpoint when the scenario did not target it. */
+  met: boolean;
+  reached17: boolean;
+  reached30: boolean;
 }
 
 interface SirapOverviewTargetGroup {
@@ -913,6 +916,16 @@ export class PanelSwitcherComponent {
         : [];
     });
   });
+  protected readonly sirapTargetSummary = computed(() => {
+    const features = this.sirapOverviewTargetGroups().flatMap((group) => group.features);
+    const met = features.filter((feature) => feature.met).length;
+    return { met, total: features.length, notMet: features.length - met };
+  });
+  /** The one target every SIRAP group shares, shown once by the summary; null when groups differ. */
+  protected readonly sirapSharedTargetPercent = computed<number | null>(() => {
+    const targets = new Set(this.sirapOverviewTargetGroups().map((group) => group.targetPercent));
+    return targets.size === 1 ? [...targets][0] : null;
+  });
   protected readonly sirapOverviewEcosystemMetrics = computed<SirapOverviewMetricEntry[]>(() =>
     this.buildSirapOverviewMetricEntries([
       ['iavh-total', 'ecosystem_coverage', 'analysis.overview.goalsWidget.sirap.ecosystems.iavh'],
@@ -994,6 +1007,18 @@ export class PanelSwitcherComponent {
       this.strategicOutcomesDocument(),
       this.resolveMetricsSolutionId(this.activeSolution()),
     ),
+  );
+  /** National strategic ecosystems as per-feature rows, styled like the SIRAP target rows (UCS-238). */
+  protected readonly strategicOutcomeFeatures = computed<CoverageFeature[]>(() =>
+    this.strategicOutcomeRows().map((row) => ({
+      id: row.featureId,
+      labelKey: row.labelKey,
+      achievedPercent: row.coverageFraction * 100,
+      achievedAreaKm2: this.sirapAchievedAreaKm2(row.coveredAreaKm2),
+      met: row.reached17,
+      reached17: row.reached17,
+      reached30: row.reached30,
+    })),
   );
   protected readonly speciesReferenceSummary = computed<SpeciesReferenceSummary | null>(() => {
     const metric = this.findOverviewMetric('species_groups_protected');
@@ -2378,6 +2403,33 @@ export class PanelSwitcherComponent {
     });
   }
 
+  /** Per-feature rows for an Additional Outcome: national strategic ecosystems and ecosystem services. */
+  protected additionalFeatureRows(domain: OverviewGoalsDomainEntry): CoverageFeature[] {
+    return domain.featureType === 'strategicEcosystems'
+      ? this.strategicOutcomeFeatures()
+      : (domain.serviceRows ?? []);
+  }
+
+  /**
+   * "53% (14.5K km²)": rounds the percent down, so a row never reads as reaching a 17% or 30% checkpoint it missed
+   * (29.8% shows 29%, not 30%). The area uses the same format as the coverage breakdown.
+   */
+  protected formatCoverageFeatureProgress(feature: CoverageFeature): string {
+    const percent = `${this.formatNumber(Math.floor(feature.achievedPercent + 1e-9), this.metricNumberFormatMode(), 0, 0)}%`;
+    return feature.achievedAreaKm2 === null
+      ? percent
+      : `${percent} (${this.formatMecEcosystemArea(feature.achievedAreaKm2)})`;
+  }
+
+  /** True for the 17% and 30% checkpoints, which the coverage bars always mark. */
+  protected isCoverageCheckpoint(percent: number): boolean {
+    return Math.abs(percent - 17) < 0.01 || Math.abs(percent - 30) < 0.01;
+  }
+
+  protected clampSirapBarPercent(percent: number): number {
+    return Math.min(100, Math.max(0, percent));
+  }
+
   protected getSirapProgressPercentLabel(pctMet: number | null): string {
     if (pctMet === null) {
       return '--';
@@ -2521,14 +2573,15 @@ export class PanelSwitcherComponent {
     // report what the scenario covers anyway from its published metrics.
     const targetedServiceRows = ecosystemServiceGoalRows(document);
     const servicesTargeted = targetedServiceRows.length > 0;
-    const serviceRows: EcosystemServiceCoverageRow[] = servicesTargeted
-      ? targetedServiceRows.map((feature) => ({
-          id: feature.featureId,
-          labelKey: `analysis.overview.goalsWidget.services.${feature.featureId}`,
-          relativeHeld: feature.relativeHeld ?? 0,
-          met: feature.met,
-        }))
-      : this.untargetedEcosystemServiceRows();
+    const serviceRows = servicesTargeted
+      ? targetedServiceRows.map((feature) =>
+          this.serviceCoverageFeature(
+            feature.featureId,
+            feature.relativeHeld ?? 0,
+            feature.met === true,
+          ),
+        )
+      : this.untargetedServiceRows();
 
     const entries: OverviewGoalsDomainEntry[] = [
       {
@@ -2610,8 +2663,8 @@ export class PanelSwitcherComponent {
         metCount: serviceRows.filter((row) => row.met).length,
         totalCount: serviceRows.length,
         pctMet: null,
-        reached17Count: 0,
-        reached30Count: 0,
+        reached17Count: serviceRows.filter((row) => row.reached17).length,
+        reached30Count: serviceRows.filter((row) => row.reached30).length,
         serviceRows,
       },
     ];
@@ -2622,7 +2675,7 @@ export class PanelSwitcherComponent {
     return visibleEntries.filter((entry) => entry.totalCount > 0);
   }
 
-  private untargetedEcosystemServiceRows(): EcosystemServiceCoverageRow[] {
+  private untargetedServiceRows(): CoverageFeature[] {
     // SIRAP reporting excludes percent-of-national carbon.
     if (this.isSirapScopedSolution()) {
       return [];
@@ -2630,24 +2683,33 @@ export class PanelSwitcherComponent {
     const carbonPct = displayableMetricValue(this.findOverviewMetric('carbon_pct_of_national'));
     const rechargeKm2 = displayableMetricValue(this.findOverviewMetric('water_regulation_area'));
     return [
-      { id: 'carbono', relativeHeld: carbonPct === null ? null : carbonPct / 100 },
-      {
-        id: 'agua_dulce',
-        relativeHeld:
-          rechargeKm2 === null ? null : rechargeKm2 / NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2,
-      },
-    ].flatMap(({ id, relativeHeld }) =>
-      relativeHeld === null
+      ...(carbonPct === null ? [] : [this.serviceCoverageFeature('carbono', carbonPct / 100)]),
+      ...(rechargeKm2 === null
         ? []
         : [
-            {
-              id,
-              labelKey: `analysis.overview.goalsWidget.services.${id}`,
-              relativeHeld,
-              met: null,
-            },
-          ],
-    );
+            this.serviceCoverageFeature(
+              'agua_dulce',
+              rechargeKm2 / NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2,
+            ),
+          ]),
+    ];
+  }
+
+  private serviceCoverageFeature(
+    id: string,
+    relativeHeld: number,
+    metTarget?: boolean,
+  ): CoverageFeature {
+    const reached17 = this.reachesRangeCoverageCheckpoint(relativeHeld, 17);
+    return {
+      id,
+      labelKey: `analysis.overview.goalsWidget.services.${id}`,
+      achievedPercent: relativeHeld * 100,
+      achievedAreaKm2: null,
+      met: metTarget ?? reached17,
+      reached17,
+      reached30: this.reachesRangeCoverageCheckpoint(relativeHeld, 30),
+    };
   }
 
   /** Counts, from real measured relativeHeld values, how many features reached each
@@ -2687,11 +2749,6 @@ export class PanelSwitcherComponent {
         this.sirapOverviewEcosystemMetrics().length > 0
       );
     }),
-  );
-
-  /** Service rows list plain percentages, so they alone need no 17% / 30% legend. */
-  protected readonly showRangeCoverageLegend = computed(() =>
-    this.additionalOutcomeGoalsDomains().some((domain) => !domain.serviceRows),
   );
 
   private formatGoalsRelativeTargetLabel(targets: number[] | undefined): string {

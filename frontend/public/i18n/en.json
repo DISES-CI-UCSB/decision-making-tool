@@ -420,6 +420,10 @@
           "targetProgressTitle": "Selected target progress",
           "targetProgressUnavailable": "Authoritative target progress is unavailable for this regional scenario.",
           "targetLabel": "Target {{percent}}",
+          "summary": {
+            "met": "{{met}} of {{total}} targets met",
+            "notMet": "{{count}} not met"
+          },
           "targets": {
             "strategic-ecosystems": "Strategic ecosystems",
             "dry-forest": "Tropical dry forest",
@@ -469,8 +473,11 @@
           "dryForest": "Tropical dry forest",
           "mangroves": "Mangroves"
         },
-        "legend17": "Reached 17% coverage",
-        "legend30": "Reached 30% coverage",
+        "legend17": "17% coverage",
+        "legend30": "30% coverage",
+        "below17": "Below 17% coverage",
+        "reached17": "Reached 17% coverage",
+        "reached30": "Reached 30% coverage",
         "ofTotal": "of {{total}}",
         "rangeCoverageAriaLabel": "{{reached17}} of {{total}} features reached 17% coverage; {{reached30}} reached 30% coverage.",
         "modal": {
