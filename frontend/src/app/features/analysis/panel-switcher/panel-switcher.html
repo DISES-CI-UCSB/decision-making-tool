@@ -7464,7 +7464,7 @@
       ></span>
       <span
         [id]="id + '-' + tick.key + '-tooltip'"
-        class="pointer-events-none invisible absolute top-full -translate-x-1/2 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] leading-3.5 font-semibold whitespace-nowrap text-white group-hover/tick:visible"
+        class="pointer-events-none invisible absolute bottom-full -translate-x-1/2 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] leading-3.5 font-semibold whitespace-nowrap text-white group-hover/tick:visible"
         [style.left.%]="tick.offsetInArea"
       >
         {{ tick.labelKey | translate: { percent: getSirapProgressPercentLabel(tick.percent) } }}
