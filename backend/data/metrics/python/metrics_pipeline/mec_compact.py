@@ -63,6 +63,7 @@ from raster_metrics import (
     read_solution_raster,
 )
 from raster_align import NEAREST_CATEGORICAL, AlignmentResult, RasterAlignmentCache
+from regional_planning_area import RegionalPlanningArea, load_regional_planning_area
 from release_config import load_release_config
 from release_selection import (
     ReleaseSelection,
@@ -619,6 +620,7 @@ def build_generation_signature(
     national_target: dict[str, Any],
     aligned_mec_identity: dict[str, str],
     geography_level: str = "departments",
+    planning_area: RegionalPlanningArea | None = None,
 ) -> dict[str, str]:
     """Return a deterministic signature for every input affecting an artifact."""
 
@@ -679,6 +681,9 @@ def build_generation_signature(
         "boundaryProvenance": relevant_boundary_provenance,
         "nationalTarget": national_target,
     }
+    if planning_area is not None:
+        # Added only for regional artifacts, so national signatures do not change.
+        payload["regionalPlanningArea"] = planning_area.identity
     return {
         "format": MEC_SIGNATURE_FORMAT,
         "sha256": _canonical_sha256(payload),
@@ -1455,8 +1460,18 @@ def build_mec_document(
     generated_at: str,
     solution_catalog_binding: dict[str, Any] | None = None,
     restrict_scopes_to_solution_support: bool = False,
+    planning_area: RegionalPlanningArea | None = None,
 ) -> dict[str, Any]:
     _validate_geography_level(geography_level)
+    if planning_area is not None and restrict_scopes_to_solution_support:
+        raise ValueError("Use the planning area or the solution support, not both.")
+    planning_area_masks = (
+        planning_area.reporting_masks(
+            geography_level, [(scope[0], scope[1], scope[2]) for scope in scopes]
+        )
+        if planning_area is not None
+        else None
+    )
     boundary_level = "departments" if geography_level == "national" else geography_level
     relevant_boundary_provenance = {
         boundary_level: boundary_provenance[boundary_level]
@@ -1477,11 +1492,12 @@ def build_mec_document(
             ) = scope
         else:
             raise ValueError("Scope tuples must contain 3 or 4 values.")
-        reporting_scope_mask = (
-            scope_mask & raster.solution_data_valid_mask
-            if restrict_scopes_to_solution_support
-            else scope_mask
-        )
+        if planning_area_masks is not None:
+            reporting_scope_mask = planning_area_masks[scope_index]
+        elif restrict_scopes_to_solution_support:
+            reporting_scope_mask = scope_mask & raster.solution_data_valid_mask
+        else:
+            reporting_scope_mask = scope_mask
         scope_catalog.append([scope_id, scope_name])
         scope_stats[str(scope_index)] = compute_scope_stats(
             scope_mask=reporting_scope_mask,
@@ -1505,6 +1521,7 @@ def build_mec_document(
                 emit_absent_classes=(
                     geography_level == "national"
                     and not restrict_scopes_to_solution_support
+                    and planning_area is None
                 ),
             )
         )
@@ -1557,9 +1574,16 @@ def build_mec_document(
         "viewSupport": view_support_for_mode(taxonomy.source_mode),
         "semantics": SEMANTICS,
         "reportingScope": (
-            "boundary-intersection-with-solution-valid-support"
+            "boundary-intersection-with-regional-planning-area"
+            if planning_area is not None
+            else "boundary-intersection-with-solution-valid-support"
             if restrict_scopes_to_solution_support
             else "boundary"
+        ),
+        **(
+            {"regionalPlanningArea": planning_area.identity}
+            if planning_area is not None
+            else {}
         ),
         "rowLayout": ROW_LAYOUT,
         "scopeStatsFields": list(SCOPE_STATS_FIELDS),
@@ -2550,6 +2574,18 @@ def main(argv: list[str] | None = None) -> int:
                 "targetGridSha256": aligned_mec.target_grid_sha256,
                 "policySha256": aligned_mec.policy_sha256,
             }
+            planning_area = (
+                load_regional_planning_area(
+                    solution,
+                    raster.fingerprint,
+                    raster.selected_mask,
+                    cache_dir,
+                    force=args.no_cache,
+                )
+                if national_targets[solution_id]["applicability"]
+                == "not-applicable-regional-post-hoc"
+                else None
+            )
             generation_signatures = {
                 level: build_generation_signature(
                     taxonomy=taxonomy,
@@ -2569,6 +2605,7 @@ def main(argv: list[str] | None = None) -> int:
                     national_target=national_targets[solution_id],
                     aligned_mec_identity=aligned_mec_identity,
                     geography_level=level,
+                    planning_area=planning_area,
                 )
                 for level in levels
             }
@@ -2656,10 +2693,7 @@ def main(argv: list[str] | None = None) -> int:
                 aligned_mec_identity=aligned_mec_identity,
                 generated_at=generated_at,
                 solution_catalog_binding=solution_catalog_binding,
-                restrict_scopes_to_solution_support=(
-                    national_targets[solution_id]["applicability"]
-                    == "not-applicable-regional-post-hoc"
-                ),
+                planning_area=planning_area,
             )
             denominator_signature = ecosystem_denominator_signature(document)
             if not (
