@@ -412,8 +412,6 @@ For COG-specific updates, follow [`frontend/scripts/data-deploy/readme.md`](../.
 
 Layer labels, category placement, and rendering settings are partly generated from source registry data and partly normalized inside the manifest generator. Prefer changing the upstream CSV or generator-owned mapping before hand-editing a published manifest.
 
-The protected manifest style publish path in [`frontend/api/dev/manifest-style-publish.ts`](../../frontend/api/dev/manifest-style-publish.ts) can archive and write style edits, but it should be treated as a controlled publishing path, not a replacement for keeping generation inputs understandable.
-
 ## Key References
 
 - [`frontend/layer-manifest/README.md`](../../frontend/layer-manifest/README.md): detailed manifest contract and CSV/Blob reconciliation workflow.

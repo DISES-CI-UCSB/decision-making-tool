@@ -12,7 +12,7 @@ The active application is an Angular single-page application hosted by Vercel. I
 
 |                                                                 | Current protection                                                                                            |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Privileged writes (manifest publishing, Firestore role changes) | Server-side authorization: Firebase ID-token verification + Firestore role check + explicit deployment flags. |
+| Privileged writes (manifest publishing, Firestore role changes) | Manifest publishing: operator-run scripts holding `BLOB_READ_WRITE_TOKEN`, with no web endpoint. Role changes: Firebase sign-in + Firestore security rules. |
 | Reads (geospatial assets, custom-polygon metrics)               | Reachable without application authentication — protected only by being unlisted, not by an access check.      |
 
 Parques IT must decide whether this public-read research-data model is acceptable, or whether data and computation must be restricted to approved users.
@@ -27,7 +27,6 @@ flowchart TB
     Firestore["Cloud Firestore access records"]
     Blob["Vercel Blob public-read assets"]
     Metrics["FastAPI custom-area metrics service"]
-    Publish["Retired style-editor publisher (not a GTIC workflow)"]
 
     User --> Vercel
     User --> Firebase
@@ -35,9 +34,6 @@ flowchart TB
     User --> Blob
     User -->|"Request custom-area metrics"| Vercel
     Vercel --> Metrics
-    User -->|"Authenticated manager request"| Publish
-    Publish --> Firestore
-    Publish --> Blob
 ```
 
 ## Controls confirmed in the repository
@@ -45,7 +41,6 @@ flowchart TB
 - Firebase Google sign-in supplies user identity; Firestore user records determine application tier and administrative privileges. (The Google sign-in service also contains a demo/stub fallback path used only when Firebase is disabled — that fallback is not the production path and should not be cited as evidence of real authentication.)
 - Firestore security rules validate protected record shapes and deny unmatched access by default.
 - Every new account must set up an authenticator (TOTP, a time-based 6-digit code) before getting access beyond the public product. Nobody can approve their own SIRAP request, admins included, and only super-admins change roles and account status.
-- The leftover manifest-publishing endpoint (retired style editor) still verifies a Firebase identity token, checks the corresponding Firestore role, and requires explicit deployment flags before allowing a write. It is not a GTIC operator workflow.
 - Privileged Blob and Firebase server credentials are expected through environment variables and excluded from source control. Credentials and other confidential configuration values must never be copied into handoff documentation.
 - Manifest publication creates archived versions that support rollback of the active manifest.
 - Backend requests use typed validation and reject unsupported geometry types and unknown metric identifiers.
@@ -88,7 +83,6 @@ Each finding below combines what was found, why it matters, the likelihood/impac
 - Firebase client integration: `frontend/src/app/core/services/firebase-client.service.ts`
 - Google identity flow (production path; also contains a demo/stub fallback used only when Firebase is disabled): `frontend/src/app/features/auth/services/google-identity.service.ts`
 - Firestore authorization policy: `firestore.rules`
-- Retired style-editor publisher (not a GTIC workflow): `frontend/api/dev/manifest-style-publish.ts`
 - Manifest validation and rollback: `frontend/layer-manifest/validate-manifest.mjs`, `frontend/layer-manifest/rollback-manifest.mjs`
 - Frontend routing to the metrics service: `frontend/vercel.json`
 - FastAPI entry point and CORS policy: `backend/app/main.py`

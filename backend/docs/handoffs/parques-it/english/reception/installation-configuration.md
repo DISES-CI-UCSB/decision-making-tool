@@ -84,7 +84,6 @@ Two pointers are easy to mix up. Set both explicitly. Committed defaults differ 
 | `ACCESS_REQUEST_NOTIFICATION_EMAIL` | Unused. The Docker build passes it through, but no app code reads it now that account approval no longer exists. Leave empty. |
 | `GOOGLE_CLIENT_ID` | Optional Google client id |
 | `METRICS_API_BASE_URL` | Browser path or origin for custom-polygon calls. Compose bakes `/metrics-api`. |
-| `ENABLE_MANIFEST_EDITOR` | Retired in-app editor. Docker sets `false`. Do not enable in production. |
 | `METRICS_API_UPSTREAM` | Frontend-container nginx target for `/metrics-api/` (runtime; default `http://backend:8000`) |
 
 ### Backend runtime
@@ -141,7 +140,7 @@ Flagless hydrate on the root [docker-compose.yml](../../../../../docker-compose.
 | `frontend` | 8080 | Serves the SPA. Proxies `/metrics-api/` to the backend. |
 | `backend` | 8000 | Custom-AOI math. Needs the hydrated volume. |
 
-Root Compose mounts named volumes `backend-artifacts` and `backend-cache`. The frontend image disables the Vercel-only manifest editor. Standalone image builds and the x86 CI smoke of `/health` plus `/ready` against a tiny fixture are in the [repository README](../../../../../README.md#deployment).
+Root Compose mounts named volumes `backend-artifacts` and `backend-cache`. Standalone image builds and the x86 CI smoke of `/health` plus `/ready` against a tiny fixture are in the [repository README](../../../../../README.md#deployment).
 
 Backend-only VM shortcut (after hydrate):
 

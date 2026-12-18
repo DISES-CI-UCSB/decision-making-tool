@@ -174,11 +174,6 @@ export class LayerManifestService {
     );
   }
 
-  /** The catalog release index this app loads, from CATALOG_RELEASE_INDEX_BLOB_URL or the default. */
-  getCatalogReleaseIndexUrl(): string {
-    return this.catalogReleaseIndexUrl;
-  }
-
   setStylePreviewManifest(manifest: RuntimeLayerManifest | null): void {
     this.stylePreviewManifest$.set(manifest ? structuredClone(manifest) : null);
   }

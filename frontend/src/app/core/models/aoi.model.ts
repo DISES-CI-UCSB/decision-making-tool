@@ -1,3 +1,5 @@
+import type { CustomPolygonMetricsGeometry } from './metric-value.model';
+
 export type AoiType = 'municipality' | 'department' | 'sirap' | 'omec' | 'runap' | 'custom';
 export type BoundaryGeometrySelection = 'whole-feature' | 'component';
 
@@ -61,4 +63,16 @@ export interface AOI {
   boundaryGeometrySelection?: BoundaryGeometrySelection;
   /** Browser-computed selected AOI area, used for local percentage metrics. */
   areaKm2?: number;
+}
+
+/** A custom area read from a user's shapefile, on its way from the sidebar to the map. */
+export interface CustomAoiUpload {
+  /** File name without extension; becomes the area's name. */
+  name: string;
+  geometry: CustomPolygonMetricsGeometry;
+  /** The same shape as ArcGIS rings (clockwise outers) in WGS84, for drawing on the map. */
+  rings: number[][][];
+  simplified: boolean;
+  /** True when no .prj came with the file, so its coordinates were taken to be lon/lat. */
+  assumedLonLat: boolean;
 }

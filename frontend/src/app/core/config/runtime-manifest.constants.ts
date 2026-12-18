@@ -4,7 +4,6 @@ import { environment } from '../../../environments/environment';
 export {
   RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
   RUNTIME_CATALOG_RELEASE_INDEX_PATHNAME,
-  RUNTIME_MANIFEST_BLOB_PATHNAME,
 } from '../../../../shared/runtime-manifest.constants.mjs';
 
 /**

@@ -956,6 +956,25 @@
       "sourceFile": "tests/features/FS-100-sign-in-and-authenticator-protection/F-110-authenticator-setup/supporting/FST-002.test.ts"
     },
     {
+      "id": "FST-003",
+      "name": "The shapefile reader accepts loose or zipped files, merges polygons, simplifies detailed shapes, and refuses files it cannot use.",
+      "methodology": "Calls readShapefileAoi from frontend/src/app/features/map/utils/shapefile-aoi.ts directly in Node with shapefiles the test builds in memory. What it checks: a loose .shp and .prj and the same files zipped (with a macOS __MACOSX junk entry) give the same rings and take the .shp's name; a .shp without a .prj is accepted as longitude/latitude and flagged assumedLonLat, but one in metres is refused (missingPrj); a lone .prj (noShp), a points-only shapefile (noPolygons), and a file that is not a shapefile (unreadable) are refused with those codes; two polygons stay two rings of one area; a 40,000-vertex circle is simplified (simplified true) to at most MAX_AOI_VERTICES (5,000) positions while keeping more than 100. Real: the reader, but-unzip, shpjs and the ArcGIS union and generalize operators. Test-only: every file is built in memory. Not checked: reprojection from a projected .prj, holes, the 50 MB size limit, tooDetailed, the upload button, or how errors are worded in the page.",
+      "category": "feature-supporting",
+      "owner": "F-820",
+      "additionalFeatureAssociations": [],
+      "scope": "unit",
+      "environment": "non-browser",
+      "browserMode": "not-applicable",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "nonblocking",
+      "enforcementChange": null,
+      "durationBudgetMs": 5000,
+      "fast": true,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/supporting/FST-003.test.ts"
+    },
+    {
       "id": "FBT-033",
       "name": "Browsing the map signed out loads every layer, metadata file, and metric from the target's own hosts, and nothing from Vercel or Spatial Lab's VM.",
       "methodology": "Proves that a signed-out visit to the selected Test Target Profile's site draws data only from hosts that target owns, so nothing still comes from the deployment it replaced (for gtic-test, Vercel and Spatial Lab's VM). Hosts and expectations come only from the profile in test-targets.json chosen with DMT_TEST_TARGET (siteUrl, apiUrl, and networkAllowlist); nothing is hardcoded to one target, and DMT_TEST_APP_URL or DMT_TEST_SERVICE_URL can override the site and API. App opened: the real deployed site in desktop Chromium with a fresh browser profile and no saved sign-in. What it checks: from before the page opens, every request in the browser context, including workers, is recorded and sorted by tests/support/network/target-host-allowlist.ts into target data, approved third party, forbidden, or unknown, whatever status it got, because a 404 from a forbidden host still proves the site is wired to it. The visitor closes the welcome video, switches to English, opens Select scenario, chooses View map for the default national scenario, and displays three national public layers (Ramsar Wetlands, Biosphere Reserves, and Forest Reserves under Law 2 of 1959), each waiting for its GeoJSON file to load and the layer to read as displayed. The visitor then selects the Overview tab and waits for a scenario metrics file to load with 200 or 206, then selects the Area of Interest tab, presses Draw area, draws a small triangle in the middle of the map, and waits until the panel names Custom drawn AOI and a POST to the profile's apiUrl returns 200. It then asserts that no request went to a forbidden host and no request went to an unknown host; approved third parties such as the ArcGIS basemap, fonts, and Firebase are allowed. The attached report lists, per host, the count of 200 and 206 responses first, then every other status, browser error, or unfinished request, with every address stripped of its query string. A readiness step that fails during HTTP 429 or 5xx responses, or a network, DNS, TLS, or graphics failure, is reported inconclusive; the host checks are never downgraded. Real: the deployed site, its published Runtime Catalog, the public file bucket, the target's Metrics API, and the ArcGIS basemap; nothing is mocked. Test-only: nothing; no account signs in. Not checked: signed-in or regional files (FBT-042), the Firebase project the site signs in with (FBT-043), every file in the catalog (FBT-034), that each layer's shapes render, the comparison panel, or requests made after the last step.",
@@ -1215,6 +1234,44 @@
       "durationBudgetMs": 75000,
       "fast": false,
       "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/behavior/FBT-047.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-057",
+      "name": "Uploading a shapefile, as loose files or a zip, selects it as the area of interest and shows its results.",
+      "methodology": "Opens the default scenario, goes to the Area of Interest tab, and uploads two small shapefiles into the page's upload control: first a loose .shp and .prj, then a .zip holding a different .shp and .prj. Both are 0.2-degree squares near Chiribiquete in longitude/latitude, built in memory by the test. What it checks: after each upload the Metrics API answers 200 for the new polygon, the area's kicker reads Uploaded shapefile, its name is the file's name (zona_suelta, then zona_zip), and the results panel shows its metrics download button. Between the two uploads the test clicks Clear and reopens the Area of Interest tab, because the panel offers upload only while no uploaded or drawn area is selected and clearing returns to Overview. Real: this branch's app, signed out, with the real map, public files, and the live Metrics API. Test-only: the test lets the local app read the public files, and chooses files by setting the hidden upload control directly rather than through the operating system's file dialog. Not checked: projected coordinate files, files without a .prj, multi-polygon merging, simplification, error messages (FST-003 covers the reader's rules), the metric values, or deployed sites.",
+      "category": "feature-behavior",
+      "owner": "F-820",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 180000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/behavior/FBT-057.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-059",
+      "name": "The map shows a loading card while a layer file is downloading, and removes it once the layer is drawn or fails.",
+      "methodology": "A signed-out visitor opens this branch's app, loads the default scenario, and hides the scenario colors. What it checks: with the Law 2 Forest Reserves file held back, the card stays and nothing is drawn; once the file is let through, the card leaves and the layer is on the map. With the Ramsar Wetlands download then cut off, the card also leaves. Real: the app, the map, and the published layer files. Test-only: permission headers that let a local page read the public files, and holding or cutting off those two downloads. Not checked: the deployed site, signed-in users, Spanish, the Marine view, boundary or scenario layers, or an error message for the failed download.",
+      "category": "feature-behavior",
+      "owner": "F-810",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-415",
+      "rootCauseAnalysis": "Symptom: the sidebar and legend listed a layer while the map was still empty, with no loading card. Cause: the card listened only to flags set by particular map services, and the GeoJSON and boundary layer services set none. Triage: if a new kind of layer loads without the card, check that the first-draw tracker sees it.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 90000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-810-displayed-layer-controls/behavior/FBT-059.live-local.spec.ts"
     }
   ]
 }

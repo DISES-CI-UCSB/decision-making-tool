@@ -73,8 +73,6 @@ export const environment = {
   )},
   // Same-origin path to the Private Layer Bucket. Empty reads signed links directly, which needs a bucket CORS rule.
   privateFileProxyPath: ${toTsString(process.env.PRIVATE_FILE_PROXY_PATH?.trim() ?? '/private-files/')},
-  // Retired: the manifest style editor is archived; layer appearance in the map layers panel is the supported styling path.
-  ENABLE_MANIFEST_EDITOR: ${readBooleanEnv('ENABLE_MANIFEST_EDITOR', false)},
   bypassLoginForDevelopment: false,
 } as const;
 
@@ -120,14 +118,6 @@ function readRequiredEnv(key, fallback = '') {
 
 function readOptionalEnv(key) {
   return process.env[key]?.trim() ?? '';
-}
-
-function readBooleanEnv(key, fallback) {
-  const value = readOptionalEnv(key).toLowerCase();
-  if (!value) {
-    return fallback;
-  }
-  return ['1', 'true', 'yes'].includes(value);
 }
 
 function resolveDefaultLanguage() {

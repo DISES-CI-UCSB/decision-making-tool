@@ -23,14 +23,13 @@ import Polygon from '@arcgis/core/geometry/Polygon';
 import * as geometryEngine from '@arcgis/core/geometry/geometryEngine';
 import GeoJSONLayer from '@arcgis/core/layers/GeoJSONLayer';
 import GraphicsLayer from '@arcgis/core/layers/GraphicsLayer';
-import type Layer from '@arcgis/core/layers/Layer';
 import Attribution from '@arcgis/core/widgets/Attribution';
 import CoordinateConversion from '@arcgis/core/widgets/CoordinateConversion';
 import ScaleBar from '@arcgis/core/widgets/ScaleBar';
 import SketchViewModel from '@arcgis/core/widgets/Sketch/SketchViewModel';
 import type Widget from '@arcgis/core/widgets/Widget';
 import { PUBLIC_BLOB_HOST } from '@core/config/runtime-manifest.constants';
-import type { Solution } from '@core/models';
+import type { CustomAoiUpload, Solution } from '@core/models';
 import { AppStateService } from '@core/services/app-state.service';
 import { AdminBoundaryService } from '@features/map/services/admin-boundary.service';
 import { LayerRendererService } from '@features/map/services/layer-renderer.service';
@@ -52,6 +51,7 @@ import {
 } from '@features/map/services/map-basemap.service';
 import { SolutionLayerService } from '@features/map/services/solution-layer.service';
 import { polygonToCustomAoiGeometry } from '@features/map/utils/custom-aoi-geometry';
+import { LayerFirstDrawTracker } from '@features/map/utils/layer-first-draw-tracker';
 import { buildVectorPolygonRenderer } from '@features/map/utils/vector-polygon-renderer';
 import { MasterLegendComponent } from '@features/map/components/master-legend/master-legend';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -213,6 +213,15 @@ type SwipeInstance = {
   trailingLayers?: SwipeLayerCollection;
 } & Widget;
 type SwipeConstructor = new (properties: Record<string, unknown>) => SwipeInstance;
+const CUSTOM_AOI_SYMBOL = {
+  type: 'simple-fill',
+  color: [14, 165, 233, 45],
+  outline: {
+    color: [2, 132, 199, 255],
+    width: 2,
+  },
+};
+
 interface SketchCreateEvent {
   state: 'start' | 'active' | 'complete' | 'cancel';
   graphic?: InstanceType<typeof Graphic> | null;
@@ -251,22 +260,9 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
   private hasVectorOverlayPopup = false;
   private readonly vectorOverlayLayers = new Map<string, InstanceType<typeof GeoJSONLayer>>();
   private readonly vectorOverlayLoadStatusHandles = new Map<string, { remove: () => void }>();
-  private readonly vectorOverlayLayerViewHandles = new Map<string, { remove: () => void }>();
-  private readonly vectorOverlayLayerViewRequestIds = new Map<string, number>();
-  private readonly operationalLayersById = new Map<string, Layer>();
-  private readonly operationalLayerViewHandles = new Map<string, { remove: () => void }>();
-  private readonly operationalLayerViewRequestIds = new Map<string, number>();
-  private readonly operationalLayerRenderingSignals = new Map<
-    string,
-    ReturnType<typeof signal<boolean>>
-  >();
+  private readonly layerDrawTracker = new LayerFirstDrawTracker();
   /** Per-overlay loading flag (overlayId → is fetching GeoJSON). */
   private readonly vectorOverlayLoadingSignals = new Map<
-    string,
-    ReturnType<typeof signal<boolean>>
-  >();
-  /** Per-overlay rendering flag (overlayId → ArcGIS layer view is drawing). */
-  private readonly vectorOverlayRenderingSignals = new Map<
     string,
     ReturnType<typeof signal<boolean>>
   >();
@@ -297,7 +293,10 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
   );
   protected readonly isLayerLoadingIndicatorVisible = computed(
     () =>
-      this.isSolutionLoading() || this.isAnyVectorOverlayLoading() || this.isRasterLayerLoading(),
+      this.isSolutionLoading() ||
+      this.isAnyVectorOverlayLoading() ||
+      this.isRasterLayerLoading() ||
+      this.layerDrawTracker.pendingLayerIds().length > 0,
   );
   protected readonly layerLoadingI18nKey = computed(() => this.activeLayerLoadingKey());
 
@@ -369,6 +368,14 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
       untracked(() => this.clearCustomAoiDrawing());
     });
 
+    effect(() => {
+      const upload = this.appState.customAoiUpload$();
+      if (!upload) {
+        return;
+      }
+      untracked(() => this.showUploadedCustomAoi(upload));
+    });
+
     // Mirror every vector-overlay sidebar state (visibility, opacity, color)
     // onto its GeoJSON display layer. We display these overlays from vector
     // sources instead of the 1 km raster so polygon edges look smooth and
@@ -396,18 +403,7 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
       handle.remove();
     }
     this.vectorOverlayLoadStatusHandles.clear();
-    for (const handle of this.vectorOverlayLayerViewHandles.values()) {
-      handle.remove();
-    }
-    this.vectorOverlayLayerViewHandles.clear();
-    this.vectorOverlayLayerViewRequestIds.clear();
-    for (const handle of this.operationalLayerViewHandles.values()) {
-      handle.remove();
-    }
-    this.operationalLayerViewHandles.clear();
-    this.operationalLayerViewRequestIds.clear();
-    this.operationalLayersById.clear();
-    this.operationalLayerRenderingSignals.clear();
+    this.layerDrawTracker.destroy();
     this.teardownComparisonSwipeWidget();
     this.teardownCustomAoiDrawing();
     this.removeMapWidgets();
@@ -754,6 +750,7 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
         ui: { components: [] },
       });
 
+      this.layerDrawTracker.start(this.map, this.view);
       this.addMapWidgets();
       this.setupCustomAoiDrawing();
       this.adminBoundaries.initialize(this.map, this.view);
@@ -817,14 +814,7 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     this.customAoiSketchViewModel = new SketchViewModel({
       view: this.view,
       layer: this.customAoiGraphicsLayer,
-      polygonSymbol: {
-        type: 'simple-fill',
-        color: [14, 165, 233, 45],
-        outline: {
-          color: [2, 132, 199, 255],
-          width: 2,
-        },
-      } as never,
+      polygonSymbol: CUSTOM_AOI_SYMBOL as never,
       updateOnGraphicClick: false,
     });
     this.customAoiSketchCreateHandle = this.customAoiSketchViewModel.on('create', (event) =>
@@ -876,6 +866,31 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     });
     this.appState.setRightSidebarMode('aoi');
     this.adminBoundaries.highlightAoiGeometry(polygon);
+  }
+
+  private showUploadedCustomAoi(upload: CustomAoiUpload): void {
+    if (!this.activeSolution() || !this.view || !this.customAoiGraphicsLayer) {
+      return;
+    }
+
+    const polygon = new Polygon({ rings: upload.rings, spatialReference: { wkid: 4326 } });
+    this.customAoiSketchViewModel?.cancel();
+    this.isCustomAoiDrawActive.set(false);
+    this.customAoiGraphicsLayer.removeAll();
+    this.customAoiGraphicsLayer.add(
+      new Graphic({ geometry: polygon, symbol: CUSTOM_AOI_SYMBOL as never }),
+    );
+    this.hasCustomAoiDrawing.set(true);
+    this.appState.selectCustomAOI(upload.geometry, {
+      id: 'custom:uploaded-polygon',
+      name: upload.name,
+      subtype: 'Uploaded shapefile',
+      areaKm2: this.calculateAreaKm2(polygon),
+    });
+    this.appState.setRightSidebarMode('aoi');
+    this.adminBoundaries.highlightAoiGeometry(polygon);
+    // A file can be anywhere, unlike a drawing, so bring it on screen.
+    void this.view.goTo(polygon.extent!.clone().expand(1.4)).catch(() => undefined);
   }
 
   private removeMapWidgets(): void {
@@ -1008,66 +1023,6 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
     this.vectorOverlayLoadStatusHandles.set(config.overlayId, handle);
   }
 
-  private syncVectorOverlayLayerViews(): void {
-    for (const config of VECTOR_OVERLAY_CONFIGS) {
-      const layer = this.vectorOverlayLayers.get(config.overlayId);
-      const state = this.manifestRasterLayerService.getVectorOverlayState(config.overlayId);
-      if (layer && state?.visible) {
-        this.watchVectorOverlayLayerView(config, layer);
-      }
-    }
-  }
-
-  private watchVectorOverlayLayerView(
-    config: VectorOverlayConfig,
-    layer: InstanceType<typeof GeoJSONLayer>,
-  ): void {
-    if (!this.view) {
-      return;
-    }
-
-    this.vectorOverlayLayerViewHandles.get(config.overlayId)?.remove();
-    this.setVectorOverlayRendering(config.overlayId, true);
-    const requestId = this.bumpVectorOverlayLayerViewRequest(config.overlayId);
-
-    void this.view
-      .whenLayerView(layer)
-      .then((layerView) => {
-        if (requestId !== this.vectorOverlayLayerViewRequestIds.get(config.overlayId)) {
-          return;
-        }
-        if (!this.manifestRasterLayerService.isLayerVisible(config.overlayId)) {
-          this.setVectorOverlayRendering(config.overlayId, false);
-          return;
-        }
-
-        const sync = () => {
-          const isRendering =
-            this.manifestRasterLayerService.isLayerVisible(config.overlayId) && layerView.updating;
-          this.setVectorOverlayRendering(config.overlayId, isRendering);
-        };
-        sync();
-        const handle = layerView.watch('updating', sync);
-        this.vectorOverlayLayerViewHandles.set(config.overlayId, handle);
-      })
-      .catch((error: unknown) => {
-        if (requestId !== this.vectorOverlayLayerViewRequestIds.get(config.overlayId)) {
-          return;
-        }
-        this.setVectorOverlayRendering(config.overlayId, false);
-        console.warn(
-          `[MapView][${this.debugMarker}] layer view watch failed for "${config.overlayId}"`,
-          error,
-        );
-      });
-  }
-
-  private bumpVectorOverlayLayerViewRequest(overlayId: string): number {
-    const nextRequestId = (this.vectorOverlayLayerViewRequestIds.get(overlayId) ?? 0) + 1;
-    this.vectorOverlayLayerViewRequestIds.set(overlayId, nextRequestId);
-    return nextRequestId;
-  }
-
   private getOrCreateLoadingSignal(overlayId: string): ReturnType<typeof signal<boolean>> {
     let existing = this.vectorOverlayLoadingSignals.get(overlayId);
     if (!existing) {
@@ -1075,130 +1030,6 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
       this.vectorOverlayLoadingSignals.set(overlayId, existing);
     }
     return existing;
-  }
-
-  private getOrCreateRenderingSignal(overlayId: string): ReturnType<typeof signal<boolean>> {
-    let existing = this.vectorOverlayRenderingSignals.get(overlayId);
-    if (!existing) {
-      existing = signal(false);
-      this.vectorOverlayRenderingSignals.set(overlayId, existing);
-    }
-    return existing;
-  }
-
-  private setVectorOverlayRendering(overlayId: string, isRendering: boolean): void {
-    this.getOrCreateRenderingSignal(overlayId).set(isRendering);
-  }
-
-  private syncOperationalLayerViewTracking(): void {
-    if (!this.map || !this.view) {
-      return;
-    }
-
-    const activeLayers = this.map.layers
-      .filter((layer) => this.shouldTrackOperationalLayerRendering(layer as Layer))
-      .toArray() as Layer[];
-    const activeLayerIds = new Set(activeLayers.map((layer) => layer.id));
-
-    for (const layerId of this.operationalLayersById.keys()) {
-      if (!activeLayerIds.has(layerId)) {
-        this.stopTrackingOperationalLayer(layerId);
-      }
-    }
-
-    for (const layer of activeLayers) {
-      if (this.operationalLayersById.get(layer.id) === layer) {
-        continue;
-      }
-      this.watchOperationalLayerView(layer);
-    }
-  }
-
-  private shouldTrackOperationalLayerRendering(layer: Layer): boolean {
-    if (!layer.id || !layer.visible) {
-      return false;
-    }
-    if (VECTOR_OVERLAY_CONFIGS.some((config) => config.arcgisLayerId === layer.id)) {
-      return false;
-    }
-
-    const layerWithMetadata = layer as Layer & { listMode?: string; type?: string };
-    return layerWithMetadata.listMode !== 'hide' && layerWithMetadata.type !== 'graphics';
-  }
-
-  private watchOperationalLayerView(layer: Layer): void {
-    if (!this.view) {
-      return;
-    }
-
-    const layerId = layer.id;
-    this.stopTrackingOperationalLayer(layerId);
-    this.operationalLayersById.set(layerId, layer);
-    this.setOperationalLayerRendering(layerId, true);
-    const requestId = this.bumpOperationalLayerViewRequest(layerId);
-
-    void this.view
-      .whenLayerView(layer)
-      .then((layerView) => {
-        if (requestId !== this.operationalLayerViewRequestIds.get(layerId)) {
-          return;
-        }
-
-        const sync = () => {
-          this.setOperationalLayerRendering(layerId, layer.visible && layerView.updating);
-        };
-        sync();
-        const handle = layerView.watch('updating', sync);
-        this.operationalLayerViewHandles.set(layerId, handle);
-      })
-      .catch((error: unknown) => {
-        if (requestId !== this.operationalLayerViewRequestIds.get(layerId)) {
-          return;
-        }
-        this.setOperationalLayerRendering(layerId, false);
-        console.warn(
-          `[MapView][${this.debugMarker}] operational layer view watch failed for "${layerId}"`,
-          error,
-        );
-      });
-  }
-
-  private stopTrackingOperationalLayer(layerId: string): void {
-    this.operationalLayerViewHandles.get(layerId)?.remove();
-    this.operationalLayerViewHandles.delete(layerId);
-    this.bumpOperationalLayerViewRequest(layerId);
-    this.operationalLayersById.delete(layerId);
-    this.setOperationalLayerRendering(layerId, false);
-  }
-
-  private bumpOperationalLayerViewRequest(layerId: string): number {
-    const nextRequestId = (this.operationalLayerViewRequestIds.get(layerId) ?? 0) + 1;
-    this.operationalLayerViewRequestIds.set(layerId, nextRequestId);
-    return nextRequestId;
-  }
-
-  private getOrCreateOperationalRenderingSignal(
-    layerId: string,
-  ): ReturnType<typeof signal<boolean>> {
-    let existing = this.operationalLayerRenderingSignals.get(layerId);
-    if (!existing) {
-      existing = signal(false);
-      this.operationalLayerRenderingSignals.set(layerId, existing);
-    }
-    return existing;
-  }
-
-  private setOperationalLayerRendering(layerId: string, isRendering: boolean): void {
-    this.getOrCreateOperationalRenderingSignal(layerId).set(isRendering);
-  }
-
-  private isAnyOperationalLayerRendering(): boolean {
-    for (const isRendering of this.operationalLayerRenderingSignals.values()) {
-      if (isRendering()) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private isAnyVectorOverlayLoading(): boolean {
@@ -1225,13 +1056,17 @@ export class MapViewComponent implements AfterViewInit, OnDestroy {
   }
 
   private activeLayerLoadingKey(): string {
-    if (this.isSolutionLoading()) {
+    const pendingLayerIds = this.layerDrawTracker.pendingLayerIds();
+    if (this.isSolutionLoading() || pendingLayerIds.some((id) => id.startsWith('solution-'))) {
       return 'mapView.loadingSolution';
     }
     if (this.isAnyVectorOverlayLoading()) {
       return this.activeLoadingOverlayKey();
     }
-    return 'mapView.loadingLayer';
+    const pendingOverlay = VECTOR_OVERLAY_CONFIGS.find((config) =>
+      pendingLayerIds.includes(config.arcgisLayerId),
+    );
+    return pendingOverlay?.loadingI18nKey ?? 'mapView.loadingLayer';
   }
 
   private registerMapClickHandler(): void {
