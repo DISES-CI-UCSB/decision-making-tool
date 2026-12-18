@@ -8,6 +8,7 @@ import {
   type MesaAoiCoverageRecord,
   type MecCompactDocument,
   type MecViewId,
+  type MesaEcosystemCoverageRow,
 } from '@core/models';
 import type { EcosystemClassificationView } from '@features/left-sidebar/map-layers-panel/map-layers-panel-ecosystem.config';
 
@@ -308,10 +309,70 @@ export function applyMesaRelativeHeldToIavhRows(
     const relativeHeld = mesa.relativeHeld;
     return {
       ...row,
-      solutionCoveragePercent:
-        relativeHeld === null ? null : relativeHeld * 100,
+      solutionCoveragePercent: relativeHeld === null ? null : relativeHeld * 100,
       mesaTotalInAoi: mesa.totalAmount,
       mesaHeldInAoi: mesa.absoluteHeld,
+      mesaOffPlanningGrid: false,
+    };
+  });
+}
+
+/**
+ * IAvH rows of a regional (SIRAP) scenario, counted on the region's own planning cells:
+ * the cells its summary CSV counts (UCS-241). Areas, shares and the Pre-existing /
+ * Candidate split all come from those cells, so the columns add up and match the CSV.
+ * Only the national extent still comes from the MEC map. Returns null when the Mesa
+ * document has no split (national scenarios, older releases).
+ */
+export function buildRegionalPlanningCellRows(
+  mecRows: readonly MecCoverageRow[],
+  cellRows: readonly MesaEcosystemCoverageRow[],
+  cellAreaKm2: number | undefined,
+  nationalAreaKm2ByClass: ReadonlyMap<string, number>,
+  regionCellRows: readonly MesaEcosystemCoverageRow[] = [],
+): MecCoverageRow[] | null {
+  if (
+    !cellAreaKm2 ||
+    cellRows.length === 0 ||
+    cellRows.some((row) => row.absolutePreExisting === null || row.absoluteNewPrioritizr === null)
+  ) {
+    return null;
+  }
+  const mecRowByLabel = new Map(mecRows.map((row) => [slugify(row.label), row]));
+  const regionTotalByFeature = new Map(
+    regionCellRows.map((row) => [row.featureId, row.totalAmount]),
+  );
+  const allCells = cellRows.reduce((sum, row) => sum + row.totalAmount, 0);
+  return cellRows.map((cells) => {
+    const mecRow = mecRowByLabel.get(slugify(cells.feature));
+    const percentOf = (count: number): number | null =>
+      cells.totalAmount > 0 ? (count / cells.totalAmount) * 100 : null;
+    const ecosystemAreaKm2 = cells.totalAmount * cellAreaKm2;
+    const nationalExtentKm2 =
+      mecRow?.nationalExtentKm2 ??
+      nationalAreaKm2ByClass.get(mecAreaReferenceKey('biomeRegion', cells.feature)) ??
+      null;
+    const regionTotal = regionTotalByFeature.get(cells.featureId);
+    const preExisting = cells.absolutePreExisting ?? 0;
+    const newPrioritizr = cells.absoluteNewPrioritizr ?? 0;
+    const remaining = cells.totalAmount - cells.absoluteHeld;
+    return {
+      id: mecRow?.id ?? slugify(`biomeRegion:${cells.feature}`),
+      label: mecRow?.label ?? cells.feature,
+      ecosystemAreaKm2,
+      nationalExtentKm2,
+      sirapExtentKm2: regionTotal === undefined ? null : regionTotal * cellAreaKm2,
+      ecosystemSharePercent: (cells.totalAmount / allCells) * 100,
+      nationalClassPercent: nationalExtentKm2 ? (ecosystemAreaKm2 / nationalExtentKm2) * 100 : null,
+      sirapClassPercent: regionTotal ? (cells.totalAmount / regionTotal) * 100 : null,
+      solutionCoverageKm2: cells.absoluteHeld * cellAreaKm2,
+      solutionCoveragePercent: percentOf(cells.absoluteHeld),
+      remainingCoverageKm2: remaining * cellAreaKm2,
+      remainingCoveragePercent: percentOf(remaining),
+      preExistingCoverageKm2: preExisting * cellAreaKm2,
+      newPrioritizrCoverageKm2: newPrioritizr * cellAreaKm2,
+      preExistingPercent: percentOf(preExisting),
+      newPrioritizrPercent: percentOf(newPrioritizr),
       mesaOffPlanningGrid: false,
     };
   });

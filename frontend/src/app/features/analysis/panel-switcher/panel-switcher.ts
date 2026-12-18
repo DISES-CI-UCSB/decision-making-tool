@@ -176,6 +176,7 @@ import {
 } from '../utils/metric-presentation.utils';
 import {
   applyMesaRelativeHeldToIavhRows,
+  buildRegionalPlanningCellRows,
   buildCustomMecData,
   buildDummyCoverageRows,
   buildMecCoverageRowsByView,
@@ -1169,13 +1170,20 @@ export class PanelSwitcherComponent {
         : nationalScopeIndex >= 0
           ? nationalScopeIndex
           : 0;
-    return buildMecCoverageRowsByView(
+    const rowsByView = buildMecCoverageRowsByView(
       document,
       scopeIndex,
       null,
       this.isSirapPrimaryGoalsModal() ? 'sirap' : 'national',
       this.resolveGoalsModalNationalAreas(),
     );
+    const regionalRows = buildRegionalPlanningCellRows(
+      rowsByView.get('biomeRegion') ?? [],
+      [...this.goalsModalMesaEcosystemRows().values()],
+      this.goalsModalMesaEcosystemDocument()?.planningCellAreaKm2,
+      this.resolveGoalsModalNationalAreas() ?? new Map(),
+    );
+    return regionalRows ? new Map(rowsByView).set('biomeRegion', regionalRows) : rowsByView;
   });
   private readonly goalsModalSourceRows = computed<GoalsModalRow[]>(() => {
     const domain = this.goalsModalDomain();
@@ -1509,6 +1517,10 @@ export class PanelSwitcherComponent {
   });
   private readonly knownAoiMesaEcosystemDocument =
     signal<MesaEcosystemCoverageCompactDocument | null>(null);
+  /** The active region's own Mesa document, for "SIRAP extent" in a boundary's IAvH rows. */
+  private readonly knownAoiMesaRegionDocument = signal<MesaEcosystemCoverageCompactDocument | null>(
+    null,
+  );
   private readonly mecCoverageRowsByView = computed<ReadonlyMap<MecViewId, MecCoverageRow[]>>(
     () => {
       const state = this.mecPanelState();
@@ -1961,6 +1973,7 @@ export class PanelSwitcherComponent {
           }
 
           this.knownAoiMesaEcosystemDocument.set(null);
+          this.knownAoiMesaRegionDocument.set(null);
           this.loadKnownAoiMesaDocument(request);
           return concat(
             of<MecPanelState>({ status: 'loading' }),
@@ -3133,17 +3146,32 @@ export class PanelSwitcherComponent {
     if (!document || !aoi || !iavhRows) {
       return rowsByView;
     }
+    const cellRows = hydrateMesaEcosystemCoverageRows(
+      document,
+      extractRawAoiScopeId(aoi.id),
+      aoi.name,
+    );
+    const regionDocument = this.knownAoiMesaRegionDocument();
+    const sirapId = this.findActiveCatalogSolution(this.activeSolution())?.sirapId;
+    const regionalRows = buildRegionalPlanningCellRows(
+      iavhRows,
+      cellRows,
+      document.planningCellAreaKm2,
+      this.nationalMecAreaKm2ByClass(),
+      regionDocument && sirapId ? hydrateMesaEcosystemCoverageRows(regionDocument, sirapId) : [],
+    );
+    if (regionalRows) {
+      return new Map(rowsByView).set('biomeRegion', regionalRows);
+    }
     const mesaRows = new Map(
-      hydrateMesaEcosystemCoverageRows(document, extractRawAoiScopeId(aoi.id), aoi.name).map(
-        (row) => [
-          slugify(row.feature),
-          {
-            relativeHeld: row.relativeHeld,
-            totalAmount: row.totalAmount,
-            absoluteHeld: row.absoluteHeld,
-          },
-        ],
-      ),
+      cellRows.map((row) => [
+        slugify(row.feature),
+        {
+          relativeHeld: row.relativeHeld,
+          totalAmount: row.totalAmount,
+          absoluteHeld: row.absoluteHeld,
+        },
+      ]),
     );
     if (mesaRows.size === 0) {
       return rowsByView;
@@ -4933,6 +4961,21 @@ export class PanelSwitcherComponent {
           return;
         }
         this.knownAoiMesaEcosystemDocument.set(result.status === 'loaded' ? result.document : null);
+        this.loadKnownAoiMesaRegionDocument(request);
+      });
+  }
+
+  private loadKnownAoiMesaRegionDocument(request: Extract<MecRequest, { kind: 'load' }>): void {
+    if (!this.knownAoiMesaEcosystemDocument()?.planningCellAreaKm2) {
+      return;
+    }
+    this.mesaEcosystemCoverage
+      .load(request.solutionId, 'siraps')
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe((result) => {
+        if (this.knownAoiMesaEcosystemDocument()?.solutionId === request.solutionId) {
+          this.knownAoiMesaRegionDocument.set(result.status === 'loaded' ? result.document : null);
+        }
       });
   }
 
