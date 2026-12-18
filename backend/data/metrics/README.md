@@ -263,6 +263,14 @@ fails the solution if any row differs from the summary CSV's `total_amount`,
 `absolute_held`, or `relative_held`. The ecosystem raster and ID table are the
 ones pinned in `release-specs/solutions-v3-0-0/coverage-parity-contract.json`.
 
+Regional (SIRAP) scenarios have no ecosystem rows in their goals files; the app
+reads `mecV2ByGeography` and `mesaEcosystemByGeography`. Both count the region's
+planning area: every cell its packet raster `ecosistemas_IAVH_2024` covers, never
+the solution raster's own cells, which are only the selected ones.
+`scripts/run_sirap_mesa_ecosystem_coverage.py --source-summaries-dir <folder>`
+fails a scenario if any ecosystem differs from `<solutionId>.summary.csv`.
+Publish both sets with `backend/scripts/build_stage_c_catalog.py --regional-dir`.
+
 After recomputed artifacts exist, assemble catalog-declared reuse from a
 checksum-pinned baseline inventory:
 
