@@ -3429,6 +3429,86 @@ describe('PanelSwitcherComponent', () => {
     expect([row.preExistingCoverageAreaKm2, row.newCoverageAreaKm2]).toEqual([24, 18]);
   });
 
+  it('shows regional ecosystems from the CSV planning cells, so the columns add up to Total (UCS-241)', async () => {
+    const solution = buildTestSolution();
+    goalsDocument = buildSirapGoalsDocument(solution.id);
+    vi.mocked(apiServiceSpy.getSolutionMetrics).mockReturnValue(
+      of(buildRegionalSirapMetricsDocument(solution.id)),
+    );
+    vi.spyOn(TestBed.inject(SolutionCatalogService), 'getById').mockReturnValue({
+      id: solution.id,
+      scope: 'sirap',
+      sirapId: 'eje-cafetero',
+      precomputedMetricUrls: {
+        goals: '/regional.goals.json',
+        mecV2ByGeography: { siraps: '/siraps.mec.json' },
+      },
+    } as CatalogSolution);
+    const mecDocument = buildFiveViewV2MecDocument(solution.id);
+    const biomeRegionView = mecDocument.viewCatalog.findIndex(([view]) => view === 'biomeRegion');
+    vi.mocked(mecMetricsLoaderSpy.loadMecMetrics).mockReturnValue(
+      of({
+        status: 'loaded',
+        document: {
+          ...mecDocument,
+          geographyLevel: 'siraps',
+          scopeCatalog: [['thematic_eje_cafetero_1', 'Eje Cafetero']],
+          classCatalog: [[biomeRegionView, 'biomeRegion:hidrobioma-nechi', 'Hidrobioma Nechi']],
+          rows: [[0, 0, 7.02, 1.8, 5.22]],
+        },
+        format: 'mec-compact-v2',
+      }),
+    );
+    // Summary CSV: 333 cells of 0.09 km², 209 held. The map has no row for the one-cell ecosystem.
+    vi.mocked(TestBed.inject(MesaEcosystemCoverageLoaderService).load).mockReturnValue(
+      of({
+        status: 'loaded',
+        document: {
+          format: 'mesa-ecosystem-coverage-compact-v1',
+          solutionId: solution.id,
+          geographyLevel: 'siraps',
+          features: [
+            ['Hidrobioma Nechi', 1, 0.17, 'post-hoc'],
+            ['Litobioma Casanare', 2, 0.17, 'post-hoc'],
+          ],
+          geographies: [['thematic_eje_cafetero_1', 'Eje Cafetero']],
+          rowLayout: [],
+          planningCellAreaKm2: 0.09,
+          rows: [
+            [0, 0, 333, 209, 209 / 333, 14, 195],
+            [0, 1, 1, 0, 0, 0, 0],
+          ],
+        },
+      }),
+    );
+    appState.activeSolution$.set(solution);
+    appState.clearAOI();
+    appState.setRightSidebarMode('overview');
+
+    const fixture = TestBed.createComponent(PanelSwitcherComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance as unknown as {
+      openGoalsModal(domainId: string): void;
+      goalsModalRows(): {
+        name: string;
+        ecosystemAreaKm2: number;
+        preExistingRelativeHeld: number;
+        newRelativeHeld: number;
+        relativeHeld: number;
+      }[];
+    };
+    component.openGoalsModal('ecosystems');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const rows = component.goalsModalRows();
+    expect(rows.map((row) => row.name)).toEqual(['Hidrobioma Nechi', 'Litobioma Casanare']);
+    expect(rows[0].ecosystemAreaKm2).toBeCloseTo(29.97, 10);
+    expect(rows[0].relativeHeld).toBeCloseTo(209 / 333, 10);
+    expect(rows[0].preExistingRelativeHeld + rows[0].newRelativeHeld).toBeCloseTo(209 / 333, 10);
+  });
+
   it('titles national overview coverage as National', async () => {
     goalsDocument = buildGoalsDocument();
     appState.activeSolution$.set(buildTestSolution());
