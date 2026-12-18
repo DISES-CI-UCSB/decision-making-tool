@@ -110,7 +110,7 @@
       "apiUrl": "https://api.decision-making-support-tool.xyz",
       "publicBucket": "pnn-priorizando-la-naturaleza-public",
       "privateBucket": "pnn-priorizando-la-naturaleza",
-      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-b/catalog-release-index.json",
+      "catalogReleaseIndexUrl": "https://storage.googleapis.com/pnn-priorizando-la-naturaleza-public/catalog-releases/3.8.0-test-site-stage-c/catalog-release-index.json",
       "currentFirebase": {
         "projectId": "dises-decision-making-tool",
         "authDomain": "dises-decision-making-tool.firebaseapp.com",

@@ -6,6 +6,7 @@ import type {
   RuntimeLayerManifest,
   RuntimeSirapManifest,
   RuntimeSolutionManifestEntry,
+  RuntimeSolutionStructuredTargets,
 } from '@core/models/layer-manifest.model';
 import { RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL } from '@core/config/runtime-manifest.constants';
 import { AppStateService } from './app-state.service';
@@ -54,6 +55,20 @@ function solution(id: string, scope = 'nacional'): RuntimeSolutionManifestEntry 
     coverage: [],
     rendering: { valueType: 'binary', renderMode: 'mask', selectedValue: 1 },
   };
+}
+
+/** A solution as a Stage C manifest stores it: the species list is named by ID, not repeated. */
+function namingTargetSet(
+  id: string,
+  setId: string,
+  scope = 'nacional',
+): RuntimeSolutionManifestEntry {
+  const entry = solution(id, scope);
+  const targets = entry.finderInputs
+    .structuredTargets! as Partial<RuntimeSolutionStructuredTargets>;
+  delete targets.speciesRepresentation;
+  targets.targetSetIds = { speciesRepresentation: setId };
+  return entry;
 }
 
 function nationalManifest(): RuntimeLayerManifest {
@@ -185,6 +200,52 @@ describe('catalog release indexes', () => {
     expect(() =>
       mergeCatalogReleaseBatches(index, [nationalManifest()], [index.batches[0]]),
     ).toThrow('Catalog release index expectedSolutionCount does not match loaded solutions');
+  });
+
+  it('puts shared target lists back into the solutions of the batch that stores them', () => {
+    const everySpecies = [
+      { featureId: 'abarema_adenophora', targetPercent: 17 },
+      { featureId: 'abarema_auriculata', targetPercent: 17 },
+    ];
+    const inline = solution('inline');
+    inline.finderInputs.structuredTargets!.ecosystems = [
+      { featureId: 'paramo', targetPercent: 30 },
+    ];
+    const national: RuntimeLayerManifest = {
+      ...nationalManifest(),
+      solutions: [namingTargetSet('first', 'every-species'), inline],
+      targetSetsFormat: 'shared-target-sets-v1',
+      targetSets: { 'every-species': everySpecies },
+    };
+    const sirap: RuntimeSirapManifest = {
+      ...sirapManifest([namingTargetSet('sirap', 'every-species', 'sirap')]),
+      targetSets: { 'every-species': [{ featureId: 'regional_species', targetPercent: 30 }] },
+    };
+    const index = catalogIndex({ expectedSolutionCount: 3 });
+    index.batches[0].expectedSolutionCount = 2;
+
+    const merged = mergeCatalogReleaseBatches(index, [national, sirap]);
+
+    const targets = merged.solutions.map((item) => item.finderInputs.structuredTargets!);
+    expect(targets[0].speciesRepresentation).toEqual(everySpecies);
+    expect(targets[0].ecosystems).toEqual([]);
+    expect(targets[0]).not.toHaveProperty('targetSetIds');
+    expect(targets[1]).toEqual(inline.finderInputs.structuredTargets);
+    // Each batch's IDs name its own lists.
+    expect(targets[2].speciesRepresentation).toEqual([
+      { featureId: 'regional_species', targetPercent: 30 },
+    ]);
+    expect(merged).not.toHaveProperty('targetSets');
+    expect(merged).not.toHaveProperty('targetSetsFormat');
+  });
+
+  it('fails closed when a solution names a target list its batch does not store', () => {
+    const national = { ...nationalManifest(), solutions: [namingTargetSet('national', 'gone')] };
+    const index = catalogIndex();
+
+    expect(() => mergeCatalogReleaseBatches(index, [national], [index.batches[0]])).toThrow(
+      'Catalog batch "national" solution "national" names a missing target set: gone',
+    );
   });
 });
 
