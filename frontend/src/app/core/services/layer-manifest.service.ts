@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
+import { withEcosystemServiceLayers } from '@core/models/ecosystem-service-layers';
 import {
   buildManifestSidebarLayerGroups,
   groupManifestLayersBySidebarCategory,
@@ -160,6 +161,7 @@ export class LayerManifestService {
   private readonly catalogReleaseIndexUrl =
     environment.catalogReleaseIndexBlobUrl?.trim() || RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL;
   private readonly manifest$ = this.loadCatalogRelease(this.catalogReleaseIndexUrl).pipe(
+    map(withEcosystemServiceLayers),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 

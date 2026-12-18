@@ -402,6 +402,12 @@
         "targetUnknown": "Meta pendiente",
         "loading": "Cargando desglose de metas...",
         "unavailable": "El desglose de metas todavía no está disponible para este escenario.",
+        "ecosystemServices": "Servicios ecosistémicos",
+        "ecosystemServicesMetricsMethod": "Proporción del total nacional de cada servicio dentro de este escenario, según sus métricas publicadas. Puede diferir en cerca de 1 punto de la cifra usada cuando el servicio es una meta.",
+        "services": {
+          "carbono": "Almacenamiento de carbono",
+          "agua_dulce": "Recarga de aguas subterráneas"
+        },
         "strategicEcosystems": "Ecosistemas estratégicos",
         "ecosystems": "Ecosistemas",
         "species": "Especies",
@@ -414,6 +420,10 @@
           "targetProgressTitle": "Avance de las metas seleccionadas",
           "targetProgressUnavailable": "El avance autoritativo de las metas no está disponible para este escenario regional.",
           "targetLabel": "Meta {{percent}}",
+          "summary": {
+            "met": "{{met}} de {{total}} metas alcanzadas",
+            "notMet": "{{count}} sin alcanzar"
+          },
           "targets": {
             "strategic-ecosystems": "Ecosistemas estratégicos",
             "dry-forest": "Bosque seco tropical",
@@ -463,8 +473,11 @@
           "dryForest": "Bosque seco tropical",
           "mangroves": "Manglares"
         },
-        "legend17": "Alcanzó 17% de cobertura",
-        "legend30": "Alcanzó 30% de cobertura",
+        "legend17": "17% de cobertura",
+        "legend30": "30% de cobertura",
+        "below17": "Por debajo de 17% de cobertura",
+        "reached17": "Alcanzó 17% de cobertura",
+        "reached30": "Alcanzó 30% de cobertura",
         "ofTotal": "de {{total}}",
         "rangeCoverageAriaLabel": "{{reached17}} de {{total}} elementos alcanzaron 17% de cobertura; {{reached30}} alcanzaron 30%.",
         "modal": {
@@ -1775,6 +1788,7 @@
       "speciesBiodiversity": "Especies y biodiversidad",
       "ecosystems": "Ecosistemas",
       "marineEcosystems": "Ecosistemas marinos",
+      "environmentalServices": "Servicios ecosistémicos",
       "culturalEthnicTerritories": "Territorios colectivos y zonas de reserva campesina",
       "costs": "Actividad humana y uso del suelo"
     },
