@@ -10,5 +10,5 @@ export const PUBLIC_BLOB_HOST =
  * each catalog file from the address the release lists, so this release must list the hosts the app should use.
  */
 export const RUNTIME_CATALOG_RELEASE_INDEX_PATHNAME =
-  'catalog-releases/3.8.0-test-site-stage-c/catalog-release-index.json';
+  'catalog-releases/3.8.0-test-site-stage-d/catalog-release-index.json';
 export const RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL = `${PUBLIC_BLOB_HOST}/${RUNTIME_CATALOG_RELEASE_INDEX_PATHNAME}`;

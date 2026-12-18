@@ -256,6 +256,13 @@ checksum, preventing a directory from being rebound to another release.
 Release goals are written to `releases/<releaseId>/goals/<solutionId>.goals.json`,
 matching the frontend `precomputedMetricUrls.goals` contract.
 
+Each land ecosystem row in a goals file also splits its held cells into
+`absolutePreExisting` (solution raster value 2) and `absoluteNewPrioritizr`
+(value 1). `conservation_goals.py` counts them on the 1 km planning grid and
+fails the solution if any row differs from the summary CSV's `total_amount`,
+`absolute_held`, or `relative_held`. The ecosystem raster and ID table are the
+ones pinned in `release-specs/solutions-v3-0-0/coverage-parity-contract.json`.
+
 After recomputed artifacts exist, assemble catalog-declared reuse from a
 checksum-pinned baseline inventory:
 
