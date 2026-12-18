@@ -3373,6 +3373,62 @@ describe('PanelSwitcherComponent', () => {
     ).toBeNull();
   });
 
+  it('shows national ecosystem Pre-existing and Candidate that add up to Total (UCS-241)', async () => {
+    const solution = buildTestSolution();
+    const document = buildGoalsDocument();
+    // Hidrobioma Micay in the summary CSV: 42 of 247 planning cells held, 24 of them pre-existing.
+    const micay = {
+      ...buildGoalFeature('hidrobioma_micay', 'Hidrobioma Micay', 'ecosystems', 42 / 247, true),
+      totalAmount: 247,
+      absoluteHeld: 42,
+      absolutePreExisting: 24,
+      absoluteNewPrioritizr: 18,
+    };
+    goalsDocument = { ...document, features: { ...document.features, ecosystems: [micay] } };
+    // The MEC map gives other shares for the same ecosystem: 8% and 3.1% of 261 km².
+    const mecDocument = buildFiveViewV2MecDocument(solution.id);
+    const biomeRegionView = mecDocument.viewCatalog.findIndex(([view]) => view === 'biomeRegion');
+    vi.mocked(mecMetricsLoaderSpy.loadMecMetrics).mockReturnValue(
+      of({
+        status: 'loaded',
+        document: {
+          ...mecDocument,
+          classCatalog: [[biomeRegionView, 'biomeRegion:hidrobioma-micay', 'Hidrobioma Micay']],
+          rows: [[0, 0, 261, 21, 8]],
+        },
+        format: 'mec-compact-v2',
+      }),
+    );
+    appState.activeSolution$.set(solution);
+    appState.clearAOI();
+    appState.setRightSidebarMode('overview');
+
+    const fixture = TestBed.createComponent(PanelSwitcherComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance as unknown as {
+      openGoalsModal(domainId: string): void;
+      goalsModalRows(): {
+        ecosystemAreaKm2: number;
+        preExistingRelativeHeld: number;
+        newRelativeHeld: number;
+        relativeHeld: number;
+        preExistingCoverageAreaKm2: number;
+        newCoverageAreaKm2: number;
+      }[];
+    };
+    component.openGoalsModal('ecosystems');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const [row] = component.goalsModalRows();
+    expect(row.ecosystemAreaKm2).toBe(261); // the map row was merged, so its shares could have been shown
+    expect(row.preExistingRelativeHeld).toBeCloseTo(24 / 247, 10);
+    expect(row.newRelativeHeld).toBeCloseTo(18 / 247, 10);
+    expect(row.preExistingRelativeHeld + row.newRelativeHeld).toBeCloseTo(row.relativeHeld, 10);
+    expect([row.preExistingCoverageAreaKm2, row.newCoverageAreaKm2]).toEqual([24, 18]);
+  });
+
   it('titles national overview coverage as National', async () => {
     goalsDocument = buildGoalsDocument();
     appState.activeSolution$.set(buildTestSolution());
