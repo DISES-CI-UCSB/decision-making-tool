@@ -59,9 +59,6 @@ jobs:
       - name: Verify baseline security headers
         run: yarn test:security-headers
 
-      - name: Test local preview manifest scripts
-        run: yarn test:manifest-preview
-
       - name: Run Chromium Map Layers smoke
         run: yarn test:browser:map-layers
 

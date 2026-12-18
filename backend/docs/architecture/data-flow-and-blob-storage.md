@@ -236,13 +236,13 @@ Species layers use [`frontend/layer-manifest/generate-species-manifest.mjs`](../
 
 ## Runtime Load Path
 
-[`LayerManifestService`](../../frontend/src/app/core/services/layer-manifest.service.ts) is the browser entry point. It resolves the manifest URL in this order:
+[`LayerManifestService`](../../frontend/src/app/core/services/layer-manifest.service.ts) is the browser entry point. It has one loading path:
 
-1. `window.__MANIFEST_BLOB_URL__`
-2. `environment.manifestBlobUrl`
-3. The hardcoded public Blob URL for `manifest/manifest.json`
+1. It reads the Runtime Catalog Release Index named by the build setting `CATALOG_RELEASE_INDEX_BLOB_URL` (`environment.catalogReleaseIndexBlobUrl`), or the default in [`frontend/shared/runtime-manifest.constants.mjs`](../../frontend/shared/runtime-manifest.constants.mjs).
+2. It loads the batch manifests the index lists: the national batches for everyone, and the SIRAP batches only for users with SIRAP access.
+3. It merges the batches into one `RuntimeLayerManifest`.
 
-If the primary fetch fails, the service falls back to `/data/layer-manifest/manifest.json` for local development. If `environment.blobAssetProxyPath` is configured, it rewrites manifest URLs that start with `manifest.publicBlobHost` to the proxy path before the rest of the app sees them.
+The app uses every file address exactly as the manifests list it. No code rewrites file hosts. Files the catalog does not list (boundaries, identify layers, user guides) use one host setting, `PUBLIC_FILE_HOST_URL`.
 
 Once loaded, the manifest feeds:
 
@@ -253,30 +253,21 @@ Once loaded, the manifest feeds:
 
 ```mermaid
 flowchart TD
-  runtimeOverride["window.__MANIFEST_BLOB_URL__"]
-  environmentUrl["environment.manifestBlobUrl"]
-  defaultBlobUrl["Public Blob manifest URL"]
-  localFallback["/data/layer-manifest/manifest.json"]
-  fetchManifest["HTTP fetch with cache bust"]
-  primaryFailed{"Primary fetch failed?"}
-  proxyConfigured{"blobAssetProxyPath configured?"}
-  rewriteUrls["Rewrite Blob URLs to proxy path"]
+  setting["CATALOG_RELEASE_INDEX_BLOB_URL (or the default)"]
+  releaseIndex["Runtime Catalog Release Index"]
+  nationalBatch["National batch manifest"]
+  sirapBatch["SIRAP batch manifest (SIRAP access only)"]
   runtimeManifest["RuntimeLayerManifest"]
   layerGroups["Sidebar layer groups"]
   speciesLoader["Species manifest loader"]
   solutionCatalog["SolutionCatalogService"]
   analysisUrlResolvers["Metrics and goals URL resolvers"]
 
-  runtimeOverride --> fetchManifest
-  environmentUrl --> fetchManifest
-  defaultBlobUrl --> fetchManifest
-  fetchManifest --> primaryFailed
-  primaryFailed -->|"yes"| localFallback
-  localFallback --> fetchManifest
-  primaryFailed -->|"no"| proxyConfigured
-  proxyConfigured -->|"yes"| rewriteUrls
-  proxyConfigured -->|"no"| runtimeManifest
-  rewriteUrls --> runtimeManifest
+  setting --> releaseIndex
+  releaseIndex --> nationalBatch
+  releaseIndex --> sirapBatch
+  nationalBatch --> runtimeManifest
+  sirapBatch --> runtimeManifest
   runtimeManifest --> layerGroups
   runtimeManifest --> speciesLoader
   runtimeManifest --> solutionCatalog
@@ -436,8 +427,7 @@ Layer labels, category placement, and rendering settings are partly generated fr
 
 ## Known Gaps
 
-- The app supports `blobAssetProxyPath`, but the current repo does not clearly expose a full Blob proxy implementation. Treat direct Blob URL versus proxy behavior as a deployment decision to verify before handoff.
 - Some finder matching behavior still relies on solution IDs or names when manifest metadata is incomplete, especially target percentages embedded in names like `ecos17` or `estr30`.
 - The layer manifest and backend artifact manifest are easy to confuse. The backend artifact manifest is an ops/backend deployment artifact for readiness and custom AOI metrics, not part of the browser runtime catalog.
-- Local fallback manifests are development conveniences. The canonical runtime source is the published Blob manifest unless an environment override points elsewhere.
+- The app has no local fallback manifest. It always loads the Runtime Catalog Release Index the build names.
 - The system is still actively changing, so this document should describe stable mental models and link to operational READMEs for exact commands.

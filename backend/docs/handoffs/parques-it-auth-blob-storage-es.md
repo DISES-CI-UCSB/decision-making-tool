@@ -165,10 +165,8 @@ flowchart TD
 | `frontend/layer-manifest/publish-manifest.mjs` / `listBlobByPrefix()` | Encuentra el `manifest/manifest.json` publicado actualmente. | Se usa antes de archivar y reemplazar el manifest principal. |
 | `frontend/layer-manifest/publish-manifest.mjs` / `copyBlob()` | Archiva el manifest anterior en `manifest/archive/`. | Mantiene una ruta de rollback para cambios publicados del manifest. |
 | `frontend/layer-manifest/publish-manifest.mjs` / `putBlob()` | Sube el nuevo manifest a `manifest/manifest.json`. | Usa `--force` y el token read/write. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `resolveManifestUrl()` | Escoge la URL del manifest de runtime desde `window.__MANIFEST_BLOB_URL__`, `environment.manifestBlobUrl` o la URL pública de Blob. | Producción actualmente apunta por `/api/blob-proxy/manifest/manifest.json`. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `loadManifestWithFallback()` | Carga el manifest principal y cae a `/data/layer-manifest/manifest.json` local si es necesario. | Agrega cache busting para solicitudes remotas del manifest. |
+| `frontend/src/app/core/services/layer-manifest.service.ts` / `loadCatalogRelease()` | Carga el índice de versiones del Runtime Catalog que nombra `CATALOG_RELEASE_INDEX_BLOB_URL` (o el predeterminado), y luego sus manifests por lote. | Es la única ruta de carga; los lotes SIRAP solo se cargan para usuarios con acceso SIRAP. |
 | `frontend/src/app/core/services/layer-manifest.service.ts` / `getSpeciesManifest()` | Carga y cachea el manifest secundario de especies. | El manifest principal contiene `speciesManifestUrl`; esta función carga ese archivo secundario. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `withProxiedBlobUrls()` | Reescribe URLs públicas de Blob a una ruta proxy configurada cuando `blobAssetProxyPath` está definido. | Útil si Parques requiere servir assets mediante una ruta controlada/proxy. |
 
 ### Propiedad de Blob y preguntas abiertas
 

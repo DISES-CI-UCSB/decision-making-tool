@@ -7,12 +7,12 @@ import type {
   RuntimeSirapManifest,
   RuntimeSolutionManifestEntry,
 } from '@core/models/layer-manifest.model';
+import { RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL } from '@core/config/runtime-manifest.constants';
 import { AppStateService } from './app-state.service';
 import {
   LayerManifestService,
   isSirapCatalogBatch,
   mergeCatalogReleaseBatches,
-  mergeRuntimeSolutionBatches,
   validateCatalogReleaseIndex,
 } from './layer-manifest.service';
 
@@ -105,34 +105,6 @@ function catalogIndex(
   };
 }
 
-describe('mergeRuntimeSolutionBatches', () => {
-  it('leaves the primary batch untouched when no SIRAP batch is configured', () => {
-    const national = nationalManifest();
-
-    expect(mergeRuntimeSolutionBatches(national, null)).toBe(national);
-  });
-
-  it('appends SIRAP solutions without changing primary URLs', () => {
-    const national = nationalManifest();
-    const merged = mergeRuntimeSolutionBatches(
-      national,
-      sirapManifest([solution('sirap', 'sirap')]),
-    );
-
-    expect(merged.solutions.map((item) => item.id)).toEqual(['national', 'sirap']);
-    expect(merged.solutions[0].displayUrl).toBe('https://example.test/national.tif');
-  });
-
-  it('fails closed on duplicate solution IDs', () => {
-    expect(() =>
-      mergeRuntimeSolutionBatches(
-        nationalManifest(),
-        sirapManifest([solution('national', 'sirap')]),
-      ),
-    ).toThrow('SIRAP manifest duplicates primary solution IDs: national');
-  });
-});
-
 describe('catalog release indexes', () => {
   it('sets the merged runtime catalog version and preserves batch artifact URLs', () => {
     const national = nationalManifest();
@@ -217,10 +189,9 @@ describe('catalog release indexes', () => {
 });
 
 describe('LayerManifestService SIRAP batch access', () => {
-  const indexUrl = 'https://example.test/catalog-release-index.json';
+  const indexUrl = RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL;
   const nationalUrl = 'https://example.test/national.json';
   const sirapUrl = 'https://example.test/sirap.json';
-  const runtimeWindow = globalThis as { __CATALOG_RELEASE_INDEX_BLOB_URL__?: string };
   let httpMock: HttpTestingController;
   let appState: AppStateService;
   let latestSolutionIds: string[] | null;
@@ -247,7 +218,6 @@ describe('LayerManifestService SIRAP batch access', () => {
   }
 
   beforeEach(() => {
-    runtimeWindow.__CATALOG_RELEASE_INDEX_BLOB_URL__ = indexUrl;
     latestSolutionIds = null;
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -258,7 +228,6 @@ describe('LayerManifestService SIRAP batch access', () => {
 
   afterEach(() => {
     httpMock.verify();
-    delete runtimeWindow.__CATALOG_RELEASE_INDEX_BLOB_URL__;
   });
 
   it('loads only national batches for a signed-out visitor', () => {

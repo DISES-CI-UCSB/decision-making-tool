@@ -165,10 +165,8 @@ flowchart TD
 | `frontend/layer-manifest/publish-manifest.mjs` / `listBlobByPrefix()` | Finds the current published `manifest/manifest.json`. | Used before archiving and replacing the main manifest. |
 | `frontend/layer-manifest/publish-manifest.mjs` / `copyBlob()` | Archives the previous manifest into `manifest/archive/`. | Keeps a rollback trail for published manifest changes. |
 | `frontend/layer-manifest/publish-manifest.mjs` / `putBlob()` | Uploads the new manifest to `manifest/manifest.json`. | Uses `--force` and the read/write token. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `resolveManifestUrl()` | Chooses the runtime manifest URL from `window.__MANIFEST_BLOB_URL__`, `environment.manifestBlobUrl`, or the public Blob URL. | Production currently points through `/api/blob-proxy/manifest/manifest.json`. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `loadManifestWithFallback()` | Loads the main manifest and falls back to local `/data/layer-manifest/manifest.json` if needed. | Adds cache busting for remote manifest requests. |
+| `frontend/src/app/core/services/layer-manifest.service.ts` / `loadCatalogRelease()` | Loads the Runtime Catalog Release Index named by `CATALOG_RELEASE_INDEX_BLOB_URL` (or the default), then its batch manifests. | The only loading path; SIRAP batches load only for users with SIRAP access. |
 | `frontend/src/app/core/services/layer-manifest.service.ts` / `getSpeciesManifest()` | Loads and caches the secondary species manifest. | The main manifest contains `speciesManifestUrl`; this function fetches that secondary file. |
-| `frontend/src/app/core/services/layer-manifest.service.ts` / `withProxiedBlobUrls()` | Rewrites public Blob URLs to a configured proxy path when `blobAssetProxyPath` is set. | Useful if Parques requires assets to be served through a controlled/proxied route. |
 
 ### Blob Ownership And Open Questions
 
