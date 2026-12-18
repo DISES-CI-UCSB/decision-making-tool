@@ -7402,25 +7402,30 @@
     </svg>
   </span>
 </ng-template>
-<!-- 17% (light green) and 30% (dark green) marks on a coverage bar, matching the Overview legend; a target that is
-     neither (Eje Cafetero wetlands' 70%) also gets a black mark. -->
+<!-- 17% (light green) and 30% (dark green) ticks on a coverage bar, matching the Overview legend; a target that is
+     neither (Eje Cafetero wetlands' 70%) also gets a black tick. Each tick has a wide hover area with a tooltip. -->
 <ng-template #coverageCheckpointMarks let-id="id" let-target="target">
-  <span
-    [id]="id + '-17'"
-    class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-300"
-    style="left: 17%"
-  ></span>
-  <span
-    [id]="id + '-30'"
-    class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-700"
-    style="left: 30%"
-  ></span>
-  @if (target !== null && !isCoverageCheckpoint(target)) {
+  @for (tick of coverageTicks(target); track tick.percent) {
     <span
-      [id]="id + '-target'"
-      class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900"
-      [style.left.%]="clampSirapBarPercent(target)"
-    ></span>
+      [id]="id + '-' + tick.key + '-area'"
+      class="group/tick absolute -inset-y-1.5 hover:z-10"
+      [style.left.%]="tick.areaStart"
+      [style.width.%]="tick.areaWidth"
+    >
+      <span
+        [id]="id + '-' + tick.key"
+        class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-100 group-hover/tick:scale-x-200 group-hover/tick:scale-y-125"
+        [class]="tick.colorClass"
+        [style.left.%]="tick.offsetInArea"
+      ></span>
+      <span
+        [id]="id + '-' + tick.key + '-tooltip'"
+        class="pointer-events-none invisible absolute top-full -translate-x-1/2 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] leading-3.5 font-semibold whitespace-nowrap text-white group-hover/tick:visible"
+        [style.left.%]="tick.offsetInArea"
+      >
+        {{ tick.labelKey | translate: { percent: getSirapProgressPercentLabel(tick.percent) } }}
+      </span>
+    </span>
   }
 </ng-template>
 <!-- One row per feature: check, name, coverage, marked bar. Shared by the national strategic ecosystems (UCS-238)
