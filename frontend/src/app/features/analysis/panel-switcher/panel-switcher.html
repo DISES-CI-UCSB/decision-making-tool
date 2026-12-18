@@ -247,7 +247,7 @@
                           <span
                             id="right-sidebar-v3-overview-goals-additional-legend-17-swatch"
                             aria-hidden="true"
-                            class="h-2 w-2 rounded-full bg-green-300"
+                            class="h-3 w-0.5 rounded-full bg-green-300"
                           ></span>
                           {{ 'analysis.overview.goalsWidget.legend17' | translate }}
                         </span>
@@ -258,7 +258,7 @@
                           <span
                             id="right-sidebar-v3-overview-goals-additional-legend-30-swatch"
                             aria-hidden="true"
-                            class="h-2 w-2 rounded-full bg-green-700"
+                            class="h-3 w-0.5 rounded-full bg-green-700"
                           ></span>
                           {{ 'analysis.overview.goalsWidget.legend30' | translate }}
                         </span>
@@ -400,7 +400,7 @@
                                       '-' +
                                       feature.id
                                     "
-                                    class="flex items-start gap-2 text-xs leading-5"
+                                    class="flex items-start gap-1.5 text-xs leading-5"
                                   >
                                     <span class="flex h-5 shrink-0 items-center">
                                       <ng-container
@@ -902,7 +902,7 @@
                                         'right-sidebar-v3-overview-goals-additional-strategic-feature-values-' +
                                         feature.id
                                       "
-                                      class="flex items-start gap-2 text-xs leading-5"
+                                      class="flex items-start gap-1.5 text-xs leading-5"
                                     >
                                       <span class="flex h-5 shrink-0 items-center">
                                         <ng-container
@@ -7424,14 +7424,14 @@
 <ng-template #sirapTargetStatusIcon let-met="met" let-id="id">
   <span
     [id]="id"
-    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-white"
+    class="flex h-3.5 w-3.5 shrink-0 -translate-y-px items-center justify-center rounded-full text-white"
     [class.bg-emerald-600]="met"
     [class.bg-amber-600]="!met"
     aria-hidden="true"
   >
     <svg
       viewBox="0 0 12 12"
-      class="block h-2.5 w-2.5"
+      class="block h-2 w-2"
       fill="none"
       stroke="currentColor"
       stroke-width="2"
@@ -7447,22 +7447,22 @@
   </span>
 </ng-template>
 <!-- 17% (light green) and 30% (dark green) marks on a coverage bar, matching the Overview legend; a target that is
-     neither (Eje Cafetero wetlands' 70%) also gets a black mark. The white ring keeps a mark visible over the fill. -->
+     neither (Eje Cafetero wetlands' 70%) also gets a black mark. -->
 <ng-template #coverageCheckpointMarks let-id="id" let-target="target">
   <span
     [id]="id + '-17'"
-    class="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-300 ring-1 ring-white"
+    class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-300"
     style="left: 17%"
   ></span>
   <span
     [id]="id + '-30'"
-    class="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-700 ring-1 ring-white"
+    class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-700"
     style="left: 30%"
   ></span>
   @if (target !== null && !isCoverageCheckpoint(target)) {
     <span
       [id]="id + '-target'"
-      class="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900 ring-1 ring-white"
+      class="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-900"
       [style.left.%]="clampSirapBarPercent(target)"
     ></span>
   }
