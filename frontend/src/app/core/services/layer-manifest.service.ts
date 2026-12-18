@@ -15,7 +15,6 @@ import {
   type RuntimeSpeciesManifest,
 } from '@core/models/layer-manifest.model';
 import { RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL } from '@core/config/runtime-manifest.constants';
-import { expandSharedTargetSets } from '@core/models/shared-target-sets.utils';
 import { AppStateService } from './app-state.service';
 import { environment } from '../../../environments/environment';
 import {
@@ -120,9 +119,7 @@ export function mergeCatalogReleaseBatches(
         throw new Error(`Catalog release duplicates solution ID: ${solution.id}`);
       }
       solutionIds.add(solution.id);
-      solutions.push(
-        expandSharedTargetSets(structuredClone(solution), manifest.targetSets, batch.id),
-      );
+      solutions.push(structuredClone(solution));
     }
   });
 
@@ -134,16 +131,12 @@ export function mergeCatalogReleaseBatches(
     throw new Error('Catalog release index expectedSolutionCount does not match loaded solutions');
   }
 
-  const merged: RuntimeLayerManifest = {
+  return {
     ...primaryManifest,
     releaseId: index.releaseId,
     catalogVersion: index.catalogVersion,
     solutions,
   };
-  // The lists are now in each solution, so the merged catalog does not carry the shared copies.
-  delete merged.targetSets;
-  delete merged.targetSetsFormat;
-  return merged;
 }
 
 @Injectable({ providedIn: 'root' })

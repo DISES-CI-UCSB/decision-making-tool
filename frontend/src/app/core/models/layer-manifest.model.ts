@@ -92,9 +92,6 @@ export interface RuntimeLayerManifest {
   layers: RuntimeLayerManifestLayer[];
   solutions: RuntimeSolutionManifestEntry[];
   hydrationPackage?: RuntimeHydrationPackage;
-  targetSetsFormat?: RuntimeSharedTargetSetsFormat;
-  /** Target lists stored once and named by ID from each solution's structuredTargets.targetSetIds. */
-  targetSets?: RuntimeSharedTargetSets;
 }
 
 export interface RuntimeHydrationPackage {
@@ -140,8 +137,6 @@ export interface RuntimeSirapManifest {
   expectedGoalSummaryArtifactCount: number;
   expectedSourceSummaryArtifactCount: number;
   solutions: RuntimeSolutionManifestEntry[];
-  targetSetsFormat?: RuntimeSharedTargetSetsFormat;
-  targetSets?: RuntimeSharedTargetSets;
 }
 
 /** Immutable runtime index that composes the complete app-visible solution inventory. */
@@ -240,24 +235,7 @@ export interface RuntimeSolutionStructuredTargets {
   ecosystemServices: RuntimeSolutionTargetEntry[];
   speciesRepresentation: RuntimeSolutionTargetEntry[];
   espRn: RuntimeSolutionTargetEntry[];
-  /**
-   * Published manifests may name a list by its ID in the batch's `targetSets` instead of repeating it.
-   * LayerManifestService replaces these IDs with the lists when it loads a batch, so the rest of the
-   * app always sees the lists.
-   */
-  targetSetIds?: Partial<Record<RuntimeStructuredTargetListField, string>>;
 }
-
-export type RuntimeStructuredTargetListField =
-  | 'ecosystems'
-  | 'strategicEcosystems'
-  | 'ecosystemServices'
-  | 'speciesRepresentation'
-  | 'espRn';
-
-export type RuntimeSharedTargetSetsFormat = 'shared-target-sets-v1';
-
-export type RuntimeSharedTargetSets = Record<string, RuntimeSolutionTargetEntry[]>;
 
 export interface RuntimeSolutionManifestSummaryMetrics {
   nSelected: number | null;
