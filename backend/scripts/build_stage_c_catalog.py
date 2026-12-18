@@ -23,8 +23,14 @@ Every other file (metrics, goals, rasters, GeoJSON, private files) keeps its Sta
 index follows the same rule: catalog-releases/3.8.0-test-site-stage-b/ becomes
 catalog-releases/3.8.0-test-site-stage-c/.
 
+--goals-dir publishes new goals files with the release (Stage D, UCS-241): each <solutionId>.goals.json
+in the folder is uploaded beside the Stage B file it replaces (goals/v4-stage-b/ becomes
+goals/v4-<suffix>/) and the manifest names the new address. Start Stage D from the Stage B index too,
+with --suffix stage-d. The files come from metrics_pipeline/conservation_goals.py.
+
 Before anything is uploaded, every rewritten manifest is expanded back and compared with its Stage B
-source. The only allowed difference is the species manifest address. Nothing is overwritten or
+source. The only allowed differences are the species manifest address and the addresses of the goals
+files in --goals-dir. Nothing is overwritten or
 deleted: uploads use if_generation_match=0, and a target that already exists is accepted only when
 its stored bytes match.
 
@@ -188,7 +194,59 @@ def species_manifest_urls(manifest: dict) -> list[str]:
     return sorted(set(urls))
 
 
-def plan_release(source_index_key: str, release_id: str, suffix: str, work_dir: Path) -> list[PlannedObject]:
+def read_goals_files(goals_dir: Path) -> dict[str, bytes]:
+    """{solution ID: file bytes} for every land goals file, each with the pre-existing/new split."""
+    files: dict[str, bytes] = {}
+    for path in sorted(goals_dir.rglob("*.goals.json")):
+        data = path.read_bytes()
+        document = json.loads(data)
+        solution_id = document.get("solutionId")
+        if path.name != f"{solution_id}.goals.json" or solution_id in files:
+            raise StageCError(f"{path} does not match its solutionId {solution_id!r}, or is a duplicate")
+        if (document.get("source") or {}).get("solutionDomain") != "land":
+            continue  # marine goals have no split, so they keep their Stage B address
+        for row in document["features"]["ecosystems"]:
+            parts = row.get("absolutePreExisting"), row.get("absoluteNewPrioritizr")
+            if None in parts or sum(parts) != row["absoluteHeld"]:
+                raise StageCError(f"{path}: {row.get('featureName')} has no split that adds up to absoluteHeld")
+        files[solution_id] = data
+    if not files:
+        raise StageCError(f"{goals_dir} holds no land goals files")
+    return files
+
+
+def goals_replacements(manifest: dict, goals: dict[str, bytes], suffix: str) -> tuple[dict[str, str], list[PlannedObject]]:
+    """New address for each land solution's goals file, plus the files to upload."""
+    replacements: dict[str, str] = {}
+    planned: list[PlannedObject] = []
+    for solution in manifest.get("solutions") or []:
+        if solution.get("domain") != "land":
+            continue
+        solution_id = solution.get("id")
+        if solution_id not in goals:
+            raise StageCError(f"--goals-dir has no goals file for {solution_id}")
+        url = solution["precomputedMetricUrls"]["goals"]
+        if url in replacements:
+            raise StageCError(f"two solutions share the goals file {url}")
+        key = stage_c_key(object_key_of(url), suffix)
+        if not key.endswith(f"/{solution_id}.goals.json"):
+            raise StageCError(f"{url} is not named after {solution_id}")
+        replacements[url] = public_url_of(key)
+        planned.append(PlannedObject(key, goals[solution_id], gzip_bytes(goals[solution_id]), "goals file"))
+    unused = sorted(set(goals) - {item.key.rpartition("/")[2].removesuffix(".goals.json") for item in planned})
+    if unused:
+        raise StageCError(f"--goals-dir has files for solutions the manifest does not list: {unused[:5]}")
+    return replacements, planned
+
+
+def plan_release(
+    source_index_key: str,
+    release_id: str,
+    suffix: str,
+    work_dir: Path,
+    goals_dir: Path | None = None,
+) -> list[PlannedObject]:
+    goals = read_goals_files(goals_dir) if goals_dir else {}
     source_index = json.loads(fetch_json_bytes(public_url_of(source_index_key)))
     if source_index.get("format") != "runtime-catalog-release-v1":
         raise StageCError(f"{source_index_key} is not a runtime-catalog-release-v1 index")
@@ -215,6 +273,10 @@ def plan_release(source_index_key: str, release_id: str, suffix: str, work_dir: 
                 planned.append(PlannedObject(new_species_key, data, gzip_bytes(data), "species manifest, compressed"))
                 copied_species[url] = public_url_of(new_species_key)
             replacements[url] = copied_species[url]
+        if goals and batch["id"] == "national":
+            goals_urls, goals_objects = goals_replacements(manifest, goals, suffix)
+            replacements.update(goals_urls)
+            planned.extend(goals_objects)
         manifest = replace_strings(manifest, replacements)
 
         set_count = share_target_sets(manifest)
@@ -240,6 +302,13 @@ def plan_release(source_index_key: str, release_id: str, suffix: str, work_dir: 
         "targetSetsFormat": TARGET_SETS_FORMAT,
         "contentEncoding": "gzip",
     }
+    if goals:
+        new_index["stageD"] = {
+            "replacedGoalsFileCount": sum(item.note == "goals file" for item in planned),
+            "reason": "UCS-241: ecosystem goals carry pre-existing and new held cells",
+        }
+        if not new_index["stageD"]["replacedGoalsFileCount"]:
+            raise StageCError("--goals-dir was given, but the release has no national batch")
     index_key = release_index_key(source_index_key, suffix)
     data = json.dumps(new_index, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     planned.append(PlannedObject(index_key, data, gzip_bytes(data), "catalog release index"))
@@ -289,6 +358,7 @@ def main() -> int:
     parser.add_argument("--release-id", required=True)
     parser.add_argument("--suffix", default=DEFAULT_SUFFIX)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--goals-dir", type=Path, help="folder of new <solutionId>.goals.json files")
     parser.add_argument("--credentials", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -296,7 +366,7 @@ def main() -> int:
         parser.error("--credentials is required unless --dry-run is given")
     args.work_dir.mkdir(parents=True, exist_ok=True)
 
-    planned = plan_release(args.source_index_key, args.release_id, args.suffix, args.work_dir)
+    planned = plan_release(args.source_index_key, args.release_id, args.suffix, args.work_dir, args.goals_dir)
     print("\nplanned objects:")
     for item in planned:
         exists = requests.head(public_url_of(item.key), timeout=60).status_code == 200

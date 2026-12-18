@@ -557,6 +557,8 @@ const SIRAP_CUSTOM_AOI_EXCLUDED_METRIC_IDS = new Set<CustomPolygonMetricId>([
 
 const CUSTOM_AOI_SPECIES_DELAYED_STAGE_MS = 10_000;
 const CUSTOM_AOI_SPECIES_EXTENDED_STAGE_MS = 60_000;
+/** Prioritizr planning grid cells are 1 km x 1 km (EPSG:9377, 1000 m transform). */
+const PLANNING_CELL_AREA_KM2 = 1;
 const GOALS_MODAL_VIRTUAL_ROW_SIZE_PX = 57;
 const GOALS_MODAL_VIRTUAL_MIN_BUFFER_PX = GOALS_MODAL_VIRTUAL_ROW_SIZE_PX * 4;
 const GOALS_MODAL_VIRTUAL_MAX_BUFFER_PX = GOALS_MODAL_VIRTUAL_ROW_SIZE_PX * 8;
@@ -3081,9 +3083,45 @@ export class PanelSwitcherComponent {
             };
           });
     return this.appendOffPlanningGridGoalRows(
-      this.applyMesaRelativeHeldToGoalRows(withExtent),
+      this.applyMesaRelativeHeldToGoalRows(this.applyPlanningGridHeldSplit(withExtent, features)),
       mecRows,
     );
+  }
+
+  /**
+   * Total coverage is the summary CSV's planning-cell `relative_held`. When the goals
+   * document also carries that held count split into pre-existing and new Prioritizr
+   * cells, show those shares in the Pre-existing and Candidate columns so the three
+   * columns add up (UCS-241). Without the split, the MEC map-area shares stay.
+   */
+  private applyPlanningGridHeldSplit(
+    rows: GoalsModalRow[],
+    features: GoalFeatureRow[],
+  ): GoalsModalRow[] {
+    const byId = new Map(features.map((feature) => [feature.featureId, feature]));
+    return rows.map((row) => {
+      const feature = byId.get(row.id);
+      const total = feature?.totalAmount;
+      const preExisting = feature?.absolutePreExisting;
+      const newPrioritizr = feature?.absoluteNewPrioritizr;
+      if (
+        typeof total !== 'number' ||
+        !(total > 0) ||
+        typeof preExisting !== 'number' ||
+        typeof newPrioritizr !== 'number' ||
+        !Number.isFinite(preExisting) ||
+        !Number.isFinite(newPrioritizr)
+      ) {
+        return row;
+      }
+      return {
+        ...row,
+        preExistingRelativeHeld: preExisting / total,
+        newRelativeHeld: newPrioritizr / total,
+        preExistingCoverageAreaKm2: preExisting * PLANNING_CELL_AREA_KM2,
+        newCoverageAreaKm2: newPrioritizr * PLANNING_CELL_AREA_KM2,
+      };
+    });
   }
 
   private applyMesaRelativeHeldToIavhView(
