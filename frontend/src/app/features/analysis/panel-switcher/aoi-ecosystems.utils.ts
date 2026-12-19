@@ -321,14 +321,17 @@ export function applyMesaRelativeHeldToIavhRows(
  * IAvH rows of a regional (SIRAP) scenario, counted on the region's own planning cells:
  * the cells its summary CSV counts (UCS-241). Areas, shares and the Pre-existing /
  * Candidate split all come from those cells, so the columns add up and match the CSV.
- * Only the national extent still comes from the MEC map. Returns null when the Mesa
- * document has no split (national scenarios, older releases).
+ * The national extent is IDEAM's official polygon area: counting Colombia on the MEC
+ * raster's ~1 km cells loses small ecosystems and put some regions above 100% of their
+ * national extent. Cell counts can still overshoot a polygon area by a rounding error, so
+ * that share stops at 100%. Returns null when the Mesa document has no split (national
+ * scenarios, older releases).
  */
 export function buildRegionalPlanningCellRows(
   mecRows: readonly MecCoverageRow[],
   cellRows: readonly MesaEcosystemCoverageRow[],
   cellAreaKm2: number | undefined,
-  nationalAreaKm2ByClass: ReadonlyMap<string, number>,
+  officialNationalAreaKm2ByClass: ReadonlyMap<string, number>,
   regionCellRows: readonly MesaEcosystemCoverageRow[] = [],
 ): MecCoverageRow[] | null {
   if (
@@ -349,8 +352,8 @@ export function buildRegionalPlanningCellRows(
       cells.totalAmount > 0 ? (count / cells.totalAmount) * 100 : null;
     const ecosystemAreaKm2 = cells.totalAmount * cellAreaKm2;
     const nationalExtentKm2 =
+      officialNationalAreaKm2ByClass.get(mecAreaReferenceKey('biomeRegion', cells.feature)) ??
       mecRow?.nationalExtentKm2 ??
-      nationalAreaKm2ByClass.get(mecAreaReferenceKey('biomeRegion', cells.feature)) ??
       null;
     const regionTotal = regionTotalByFeature.get(cells.featureId);
     const preExisting = cells.absolutePreExisting ?? 0;
@@ -363,7 +366,9 @@ export function buildRegionalPlanningCellRows(
       nationalExtentKm2,
       sirapExtentKm2: regionTotal === undefined ? null : regionTotal * cellAreaKm2,
       ecosystemSharePercent: (cells.totalAmount / allCells) * 100,
-      nationalClassPercent: nationalExtentKm2 ? (ecosystemAreaKm2 / nationalExtentKm2) * 100 : null,
+      nationalClassPercent: nationalExtentKm2
+        ? Math.min((ecosystemAreaKm2 / nationalExtentKm2) * 100, 100)
+        : null,
       sirapClassPercent: regionTotal ? (cells.totalAmount / regionTotal) * 100 : null,
       solutionCoverageKm2: cells.absoluteHeld * cellAreaKm2,
       solutionCoveragePercent: percentOf(cells.absoluteHeld),

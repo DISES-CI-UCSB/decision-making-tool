@@ -1181,7 +1181,7 @@ export class PanelSwitcherComponent {
       rowsByView.get('biomeRegion') ?? [],
       [...this.goalsModalMesaEcosystemRows().values()],
       this.goalsModalMesaEcosystemDocument()?.planningCellAreaKm2,
-      this.resolveGoalsModalNationalAreas() ?? new Map(),
+      this.nationalMecAreaKm2ByClass(),
     );
     return regionalRows ? new Map(rowsByView).set('biomeRegion', regionalRows) : rowsByView;
   });
