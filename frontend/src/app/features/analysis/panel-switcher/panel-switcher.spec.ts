@@ -23,6 +23,7 @@ import type {
   HydratedSpeciesGoalsRecord,
   MecCompactDocument,
   MecCompactV2Document,
+  MecNationalDenominatorDocument,
   MetricComparisonValue,
   MetricValue,
   Solution,
@@ -3507,6 +3508,121 @@ describe('PanelSwitcherComponent', () => {
     expect(rows[0].ecosystemAreaKm2).toBeCloseTo(29.97, 10);
     expect(rows[0].relativeHeld).toBeCloseTo(209 / 333, 10);
     expect(rows[0].preExistingRelativeHeld + rows[0].newRelativeHeld).toBeCloseTo(209 / 333, 10);
+  });
+
+  it('measures regional ecosystems against the official national area, never above 100% (UCS-241)', async () => {
+    const solution = buildTestSolution();
+    const maipures = 'Zonobioma Humedo Tropical Maipures';
+    const casanare = 'Helobioma Casanare';
+    httpClientSpy.get.mockReturnValue(
+      of({
+        classifications: [
+          {
+            view: 'biomeRegion',
+            values: [
+              { label: maipures, areaSquareKilometers: 4.749 },
+              { label: casanare, areaSquareKilometers: 27772.843 },
+            ],
+          },
+        ],
+      }),
+    );
+    goalsDocument = buildSirapGoalsDocument(solution.id);
+    vi.mocked(apiServiceSpy.getSolutionMetrics).mockReturnValue(
+      of(buildRegionalSirapMetricsDocument(solution.id, 'orinoquia')),
+    );
+    vi.spyOn(TestBed.inject(SolutionCatalogService), 'getById').mockReturnValue({
+      id: solution.id,
+      scope: 'sirap',
+      sirapId: 'orinoquia',
+      precomputedMetricUrls: {
+        goals: '/regional.goals.json',
+        mecV2ByGeography: { siraps: '/siraps.mec.json' },
+      },
+    } as CatalogSolution);
+    const mecDocument = buildFiveViewV2MecDocument(solution.id);
+    const biomeRegionView = mecDocument.viewCatalog.findIndex(([view]) => view === 'biomeRegion');
+    const classCatalog: [number, string, string][] = [
+      [biomeRegionView, 'biomeRegion:maipures', maipures],
+      [biomeRegionView, 'biomeRegion:casanare', casanare],
+    ];
+    vi.mocked(mecMetricsLoaderSpy.loadMecMetrics).mockReturnValue(
+      of({
+        status: 'loaded',
+        document: {
+          ...mecDocument,
+          geographyLevel: 'siraps',
+          scopeCatalog: [['territorial_territorial_orinoquia_7', 'Territorial Orinoquia']],
+          classCatalog,
+          rows: [
+            [0, 0, 1, 0, 0],
+            [0, 1, 27759, 0, 0],
+          ],
+        },
+        format: 'mec-compact-v2',
+      }),
+    );
+    // The ~1 km national count: too coarse for Maipures, which it put at 132% of its extent.
+    vi.mocked(mecMetricsLoaderSpy.loadNationalDenominator).mockReturnValue(
+      of({
+        status: 'loaded',
+        document: {
+          viewCatalog: mecDocument.viewCatalog,
+          classCatalog,
+          rows: [
+            [0, 1.707915],
+            [1, 27906.330734],
+          ],
+        } as unknown as MecNationalDenominatorDocument,
+      }),
+    );
+    vi.mocked(TestBed.inject(MesaEcosystemCoverageLoaderService).load).mockReturnValue(
+      of({
+        status: 'loaded',
+        document: {
+          format: 'mesa-ecosystem-coverage-compact-v1',
+          solutionId: solution.id,
+          geographyLevel: 'siraps',
+          features: [
+            [maipures, 1, 0.17, 'post-hoc'],
+            [casanare, 2, 0.17, 'post-hoc'],
+          ],
+          geographies: [['territorial_territorial_orinoquia_7', 'Territorial Orinoquia']],
+          rowLayout: [],
+          planningCellAreaKm2: 0.25,
+          rows: [
+            [0, 0, 9, 0, 0, 0, 0],
+            [0, 1, 111132, 0, 0, 0, 0],
+          ],
+        },
+      }),
+    );
+    appState.activeSolution$.set(solution);
+    appState.clearAOI();
+    appState.setRightSidebarMode('overview');
+
+    const fixture = TestBed.createComponent(PanelSwitcherComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance as unknown as {
+      openGoalsModal(domainId: string): void;
+      goalsModalRows(): {
+        name: string;
+        ecosystemAreaKm2: number;
+        nationalExtentKm2: number;
+        nationalEcosystemSharePercent: number;
+      }[];
+    };
+    component.openGoalsModal('ecosystems');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const rows = new Map(component.goalsModalRows().map((row) => [row.name, row]));
+    expect(rows.get(maipures)?.ecosystemAreaKm2).toBe(2.25);
+    expect(rows.get(maipures)?.nationalExtentKm2).toBe(4.749);
+    expect(rows.get(maipures)?.nationalEcosystemSharePercent).toBeCloseTo(47.38, 2);
+    // 27,783 km² of cells against 27,772.843 km² of polygons: a rounding overshoot.
+    expect(rows.get(casanare)?.nationalEcosystemSharePercent).toBe(100);
   });
 
   it('titles national overview coverage as National', async () => {
