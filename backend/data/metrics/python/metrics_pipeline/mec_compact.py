@@ -1,4 +1,10 @@
-"""Generate geography-partitioned compact MEC ecosystem coverage artifacts.
+"""Stage 4 ecosystem (national and SIRAP batches).
+Reads: scenario manifest (--manifest-url), MEC composite raster, crosswalk and provenance (--mec-raster, --crosswalk, --provenance), scenario rasters and AOI boundaries; optional solution catalog and release plan.
+Writes: <output-dir>/cache/<solution_id>/<geography_level>.mec.compact.json (default output dir data/metrics/generated/mec) and <output-dir>/publish-report.json.
+Next: stage 5 compact (compact_metrics.py).
+Pipeline overview: metrics_pipeline/README.md
+
+Generate geography-partitioned compact MEC ecosystem coverage artifacts.
 
 The output is intentionally separate from the general metric cache so the UI
 can lazy-load only the selected geography level. Generation is resumable at

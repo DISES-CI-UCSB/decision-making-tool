@@ -1,4 +1,10 @@
-"""Step 3: fill sparse-calculator species summaries from Calculator A sidecars.
+"""Stage 3 species (national batch; derives the ten species summary metrics).
+Reads: stage 2 metrics documents <metrics-dir>/cache/<id>.metrics.json, the species-goals catalog and compact sidecars (--species-goals-root, from run_species_goals_full_build.py), the pinned species metadata snapshot, and summary CSVs (cached under --cache-dir).
+Writes: the same metrics documents, patched in place (or copied to <output-dir>/cache/ with --output-dir), and an optional --report JSON.
+Next: stage 4 ecosystem (mec_compact.py).
+Pipeline overview: metrics_pipeline/README.md
+
+Step 3 (older numbering; stage 3 here): fill sparse-calculator species summaries from Calculator A sidecars.
 
 Run after ``main.py`` (default ``--species-calculator sparse``) and
 ``run_species_goals_full_build.py``. For each land solution's detailed metrics

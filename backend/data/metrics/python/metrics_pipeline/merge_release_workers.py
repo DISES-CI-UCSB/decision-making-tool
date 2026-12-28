@@ -1,4 +1,10 @@
-"""Fail-closed merge of disjoint regular-metrics worker outputs."""
+"""Stage 2 core, optional merge step (national batch, when main.py ran with --chunk-count above 1).
+Reads: solution catalog (--catalog), release plan (--release-plan) and the worker output directories (--worker-output, each holding publish-report.json and cache/).
+Writes: <output-dir>/cache/<solution_id>.metrics.json copies and a merged <output-dir>/publish-report.json; fails closed on overlap or gaps.
+Next: stage 3 species (or stage 5 compact if species were skipped).
+Pipeline overview: metrics_pipeline/README.md
+
+Fail-closed merge of disjoint regular-metrics worker outputs."""
 
 from __future__ import annotations
 

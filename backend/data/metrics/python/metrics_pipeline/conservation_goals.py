@@ -1,4 +1,10 @@
-"""Build solution-level conservation goal sidecars from Prioritizr summary CSVs.
+"""Stage 3 species (national batch; goals-file step, run before run_species_goals_full_build.py).
+Reads: scenario manifest (--manifest-file or --manifest-url) and each scenario's Prioritizr summary CSV plus the species lookup CSV (downloaded into --cache-dir).
+Writes: <output-dir>/cache/<solution_id>.goals.json (one goals file per scenario) and <output-dir>/goals-publish-report.json.
+Next: stage 3 species (run_species_goals_full_build.py --goals-dir <output-dir>).
+Pipeline overview: metrics_pipeline/README.md
+
+Build solution-level conservation goal sidecars from Prioritizr summary CSVs.
 
 The summary CSV is the canonical source for target-hit reporting. It contains
 one row per conservation feature with target, held, shortfall, and met fields.

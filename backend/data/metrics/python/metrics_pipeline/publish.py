@@ -1,4 +1,10 @@
-"""Publish locally generated cached metrics to Vercel Blob.
+"""Stage 9 publish (national batch).
+Reads: <output-dir>/publish-report.json (or --report) and the local files it lists; BLOB_READ_WRITE_TOKEN from .env.local. Runs the stage 6 inspection first unless --skip-inspect.
+Writes: objects in Vercel Blob at the paths in the report, through the Vercel CLI (nothing with --dry-run); no local files.
+Next: stage 10 verify (verify_artifacts.py).
+Pipeline overview: metrics_pipeline/README.md
+
+Publish locally generated cached metrics to Vercel Blob.
 
 Workflow (from repo root):
 

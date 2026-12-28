@@ -1,4 +1,10 @@
-"""Upload SIRAP Mesa compact shards and patch live manifest URLs only.
+"""Stage 9 publish (SIRAP batch; Mesa ecosystem shards only).
+Reads: <output-root>/publish/ compact shards from run_sirap_mesa_ecosystem_coverage.py and the live manifest of --release-id.
+Writes: with --upload, missing shards in Vercel Blob; with --manifest, the live manifest patched with precomputedMetricUrls.mesaEcosystemByGeography only.
+Next: none (last stage built; stage 8 compare is not built).
+Pipeline overview: metrics_pipeline/README.md
+
+Upload SIRAP Mesa compact shards and patch live manifest URLs only.
 
 doNotRetarget: the only live-manifest mutation is adding
 precomputedMetricUrls.mesaEcosystemByGeography. Rasters, goals, MEC, and

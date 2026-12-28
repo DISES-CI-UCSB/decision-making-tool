@@ -1,4 +1,10 @@
-"""Resumable Mesa ecosystem-coverage compute + compact for SIRAP catalog solutions.
+"""Stage 4 ecosystem (SIRAP batch).
+Reads: SIRAP release manifest (--manifest-url or the public manifest of --release-id), scenario rasters (--local-tif-dir or displayUrl), the national summary CSV with the 417 Mesa ecosystem rows, packet ecosystem rasters, the Mesa catalog and the boundary cache.
+Writes: <output-root>/publish/<solution_id>/<level>.mesa-ecosystem-coverage.compact.json and <output-root>/STATUS.json (default data/metrics/generated/local/sirap-mesa-ecosystem-coverage).
+Next: stage 9 publish (scripts/publish_sirap_mesa_ecosystem_coverage.py).
+Pipeline overview: metrics_pipeline/README.md
+
+Resumable Mesa ecosystem-coverage compute + compact for SIRAP catalog solutions.
 
 Computes mesa-ecosystem-coverage-compact-v1 shards for every SIRAP solution in
 one SIRAP release (``--release-id``, default sirap-2026-09-09-v7-endemic), using

@@ -1,4 +1,10 @@
-"""Emit local/remote integrity reports for regular and MEC metric artifacts."""
+"""Stage 10 verify (national batch).
+Reads: a publish report (positional argument), the local files it lists and the public URL of each entry (expectedPublicUrl).
+Writes: optional --output JSON (metric-artifact-verification-v1) and the same JSON on stdout.
+Next: none (last stage built; stage 8 compare is not built).
+Pipeline overview: metrics_pipeline/README.md
+
+Emit local/remote integrity reports for regular and MEC metric artifacts."""
 
 from __future__ import annotations
 

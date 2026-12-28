@@ -1,6 +1,12 @@
-"""Production pipeline: compact cached metric documents for Blob delivery.
+"""Stage 5 compact (national batch; the SIRAP batch does this inside sirap_release/main.py).
+Reads: <input-dir>/publish-report.json and the verbose <input-dir>/cache/<solution_id>.metrics.json documents; optional solution catalog, release plan and release selection.
+Writes: <output-dir>/cache/<solution_id>.metrics.compact.json and <output-dir>/publish-report.json.
+Next: stage 6 checks (inspect_metrics.py).
+Pipeline overview: metrics_pipeline/README.md
 
-Lifecycle: standard metrics release workflow (root README step 6), after verbose
+Production pipeline: compact cached metric documents for Blob delivery.
+
+Lifecycle: standard metrics release workflow (root README step 6, older numbering), after verbose
 regular metrics pass inspection. Also imported as a library by release assembly,
 backfill scripts, and patch-release utilities.
 

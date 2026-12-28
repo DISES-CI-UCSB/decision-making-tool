@@ -1,4 +1,10 @@
-"""Build and validate release-bound land species-goals sidecars (default three workers)."""
+"""Stage 3 species (national batch; species coverage breakdowns for land scenarios).
+Reads: goals files <goals-dir>/cache/<solution_id>.goals.json (from conservation_goals.py), stage 2 metrics in --release-cache, summary CSVs, the species exception contract, the solution catalog, sparse species matrices, and the published --parity-release-id for validation.
+Writes: --output-root: species-goals catalog and species-goals/compact/v1/<solution_id>/<geography_level>.species-goals.compact.json, plus a full-build report and worker logs.
+Next: stage 3 species (reconcile_species_summaries.py --species-goals-root <output-root>).
+Pipeline overview: metrics_pipeline/README.md
+
+Build and validate release-bound land species-goals sidecars (default three workers)."""
 
 from __future__ import annotations
 

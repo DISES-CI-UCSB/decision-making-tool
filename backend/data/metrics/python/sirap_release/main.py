@@ -1,4 +1,10 @@
-"""Build and validate an immutable, SIRAP-only runtime release."""
+"""Stages 5 compact, 6 checks (--validate) and 7 assemble (SIRAP batch).
+Reads: --sidecar-root (stage 2 metrics), --packet-manifest (the 56 scenarios), --species-goals-root, --mec-root and --mec-national-denominator.
+Writes: <output-root>/<release-id>/ with catalog.json, manifest.json, release-artifact-inventory.json and the compact, species-goals and MEC artifacts; --validate <root> checks an existing release and writes nothing.
+Next: stage 9 publish (sirap_release/publish.py).
+Pipeline overview: metrics_pipeline/README.md
+
+Build and validate an immutable, SIRAP-only runtime release."""
 
 from __future__ import annotations
 

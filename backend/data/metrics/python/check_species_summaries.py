@@ -1,6 +1,12 @@
-"""Post-run check: are the ten species summary metrics plausible?
+"""Stage 6 checks (national batch; species summary checks and the summary-CSV species-total gate).
+Reads: metrics documents (files or directories, detailed or compact); with --solution-manifest and --species-goals-root, also each scenario's summary CSV (cached under --cache-dir).
+Writes: optional --report JSON; exits 1 if any document fails.
+Next: stage 7 assemble (assemble_solution_release.py).
+Pipeline overview: metrics_pipeline/README.md
 
-Run after step 3 (``reconcile_species_summaries.py``), on the regular metrics
+Post-run check: are the ten species summary metrics plausible?
+
+Run after step 3 (older numbering; ``reconcile_species_summaries.py``, stage 3 here), on the regular metrics
 documents the run produced (detailed ``<output-dir>/cache/*.metrics.json``, or
 compact documents after step 6). Pass one or more files or directories;
 directories are searched recursively and non-metrics JSON is ignored.

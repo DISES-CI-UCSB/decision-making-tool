@@ -1,4 +1,10 @@
-"""Inspect local cached metric JSON before publishing to Vercel.
+"""Stage 6 checks (national batch).
+Reads: <output-dir>/publish-report.json and the metrics documents under <output-dir>/cache/ (default data/metrics/generated/tier1).
+Writes: nothing on disk; prints a summary and exits 1 if any document fails.
+Next: stage 7 assemble (assemble_solution_release.py), after check_species_summaries.py.
+Pipeline overview: metrics_pipeline/README.md
+
+Inspect local cached metric JSON before publishing to Vercel.
 
 Usage (from repo root):
 

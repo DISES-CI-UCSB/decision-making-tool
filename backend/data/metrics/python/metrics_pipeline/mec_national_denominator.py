@@ -1,4 +1,10 @@
-"""Build the shared Colombia-wide MEC denominator for a SIRAP release.
+"""Stage 4 ecosystem (SIRAP batch only).
+Reads: MEC composite raster, crosswalk and provenance (--mec-raster, --crosswalk, --provenance) and the national boundary.
+Writes: --output (default national-denominator.mec.json), the Colombia-wide MEC class areas for --release-id.
+Next: stage 7 assemble (sirap_release/main.py --mec-national-denominator).
+Pipeline overview: metrics_pipeline/README.md
+
+Build the shared Colombia-wide MEC denominator for a SIRAP release.
 
 This artifact is deliberately independent of every solution raster. It is the
 denominator for: MEC class area in a SIRAP / Colombia-wide MEC class area.

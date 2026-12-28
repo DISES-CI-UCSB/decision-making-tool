@@ -1,4 +1,10 @@
-"""Tier 1 metrics CLI — multi-geography cached output.
+"""Stage 2 core (national and SIRAP batches).
+Reads: scenario manifest (--manifest-url), solution catalog and release plan (--solution-catalog, --release-plan), scenario rasters, input layers, AOI boundaries and species inputs (downloaded into --cache-dir).
+Writes: <output-dir>/cache/<solution_id>.metrics.json (one verbose metrics document per scenario) and <output-dir>/publish-report.json; with --write-input-signatures-only, <output-dir>/solution-input-signatures.json; with --species-goals-output-dir, species-goals sidecars.
+Next: stage 3 species (national batch: run_species_goals_full_build.py, then reconcile_species_summaries.py); SIRAP batch goes to stage 4 ecosystem.
+Pipeline overview: metrics_pipeline/README.md
+
+Tier 1 metrics CLI — multi-geography cached output.
 
 Usage:
 

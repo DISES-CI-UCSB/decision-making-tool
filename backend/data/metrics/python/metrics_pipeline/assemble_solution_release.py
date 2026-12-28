@@ -1,6 +1,12 @@
-"""Production pipeline: assemble one immutable solution release for publish.
+"""Stage 7 assemble (national batch).
+Reads: solution catalog (--catalog), release plan (--release-plan), recomputed artifacts already under the release root (regular, goals, species-goals, MEC) and reused artifacts from --baseline-root via --baseline-inventory.
+Writes: <release-root> (default data/metrics/generated/releases/<releaseId>): release-artifact-inventory.json, release-publish-summary.json, publish-report.json and the reused artifact copies. No upload.
+Next: stage 9 publish (publish.py).
+Pipeline overview: metrics_pipeline/README.md
 
-Lifecycle: standard metrics release workflow (root README step 7), after
+Production pipeline: assemble one immutable solution release for publish.
+
+Lifecycle: standard metrics release workflow (root README step 7, older numbering), after
 ``inspect_metrics.py`` and with a ``plan_solution_release.py`` plan. Copies or
 validates recomputed artifacts, binds catalog-declared reuse from a baseline
 inventory, and writes release metadata locally. Does not upload to Blob.

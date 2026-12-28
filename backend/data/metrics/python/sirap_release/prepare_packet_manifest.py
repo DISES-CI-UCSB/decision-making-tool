@@ -1,4 +1,10 @@
-"""Upgrade a retained SIRAP packet manifest with approved metric bindings."""
+"""Stage 1 plan (SIRAP batch).
+Reads: a retained SIRAP packet manifest (--input-manifest) plus the regional carbon, land cover and legend, species lookup, and national RUNAP and legend files for --region-id.
+Writes: --output-manifest (sirap-approved-packet-manifest-v2) with approved metric bindings.
+Next: stage 2 core (metrics_pipeline/main.py).
+Pipeline overview: metrics_pipeline/README.md
+
+Upgrade a retained SIRAP packet manifest with approved metric bindings."""
 
 from __future__ import annotations
 

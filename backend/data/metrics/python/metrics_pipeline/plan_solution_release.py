@@ -1,4 +1,10 @@
-"""Preflight an immutable solution release without running metric calculations."""
+"""Stage 1 plan (national batch).
+Reads: solution catalog (--catalog), optional baseline catalog, and current and baseline input-signature inventories.
+Writes: release plan JSON (--output, default data/metrics/generated/solution-release-plan.json) with one reuse-or-recompute action per scenario.
+Next: stage 2 core (main.py --release-plan).
+Pipeline overview: metrics_pipeline/README.md
+
+Preflight an immutable solution release without running metric calculations."""
 
 from __future__ import annotations
 

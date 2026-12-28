@@ -1,4 +1,10 @@
-"""Publish a validated immutable SIRAP release and verify every uploaded byte."""
+"""Stages 9 publish and 10 verify (SIRAP batch).
+Reads: --release-root (validated first with sirap_release/main.py validate) and BLOB_READ_WRITE_TOKEN from the environment or <repo-root>/.env.local.
+Writes: objects in Vercel Blob (through the Vercel CLI) and <release-root>/remote-verification.json after re-downloading and hashing every uploaded byte.
+Next: none (last stage built; stage 8 compare is not built).
+Pipeline overview: metrics_pipeline/README.md
+
+Publish a validated immutable SIRAP release and verify every uploaded byte."""
 
 from __future__ import annotations
 
