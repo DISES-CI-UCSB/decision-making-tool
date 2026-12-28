@@ -1,5 +1,7 @@
 # data/metrics/
 
+> **New here? Start with [`python/metrics_pipeline/README.md`](python/metrics_pipeline/README.md)**, the overview of the metrics pipeline. This page is older reference material; where the two disagree, trust the new one.
+
 Durable home for the DISES metric calculation pipeline. All metric code,
 fixtures, tests, generated outputs, and publishing reports live here.
 
