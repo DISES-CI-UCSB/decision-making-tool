@@ -665,7 +665,7 @@ describe('SolutionLayerService', () => {
   it('ignores a stale single-solution load after comparison layers are shown', async () => {
     const singleLoaded = createLoadedSolution('baseline');
     const candidateLoaded = createLoadedSolution('candidate');
-    const loadResolvers: Array<(value: LoadedSolution) => void> = [];
+    const loadResolvers: ((value: LoadedSolution) => void)[] = [];
     loaderMock.loadSolution.mockImplementation(
       () =>
         new Promise((resolve) => {

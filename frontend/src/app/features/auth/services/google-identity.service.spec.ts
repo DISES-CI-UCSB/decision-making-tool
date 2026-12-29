@@ -28,7 +28,16 @@ describe('GoogleIdentityService', () => {
     return { initialize, renderButton, fire: (credential: string) => callback?.({ credential }) };
   }
 
+  // The committed environments leave googleClientId empty; each deployment supplies its own.
+  const testEnvironment = environment as { googleClientId: string };
+  const committedClientId = testEnvironment.googleClientId;
+
+  beforeEach(() => {
+    testEnvironment.googleClientId = 'test-client-id';
+  });
+
   afterEach(() => {
+    testEnvironment.googleClientId = committedClientId;
     delete (window as { google?: unknown }).google;
     document.getElementById('google-accounts-id')?.remove();
     vi.useRealTimers();
@@ -46,7 +55,7 @@ describe('GoogleIdentityService', () => {
 
     await TestBed.inject(GoogleIdentityService).renderButton(host, buttonOptions, onCredential);
 
-    expect(gis.initialize.mock.calls[0][0]).toMatchObject({ client_id: environment.googleClientId });
+    expect(gis.initialize.mock.calls[0][0]).toMatchObject({ client_id: 'test-client-id' });
     expect(gis.renderButton).toHaveBeenCalledWith(
       host,
       expect.objectContaining({ type: 'standard', text: 'continue_with', locale: 'es', width: 320 }),

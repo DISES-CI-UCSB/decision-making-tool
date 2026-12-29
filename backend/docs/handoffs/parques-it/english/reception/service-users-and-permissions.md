@@ -45,7 +45,7 @@ A Google-signed-in person may create only their own default user record: `role: 
 | **SIRAP regional admin** | Active user, `role: sirap-admin`, with `administeredSirapIds` set, and **not** a super-admin | List active users who hold an administered SIRAP. Read an active user who has a pending request for one. Decide matching `sirapAccessRequests`, except their own approval. Grant a region only to someone who already holds one of theirs or has a pending request for that region. Revoke a region **only** for administered regions. | Change a role directly (a grant or revoke moves someone between Standard user and SIRAP user because the role must match their regions). Appoint SIRAP admins or super-admins. Reset authenticators. Administer a SIRAP they were not assigned. The Administrator-assignments UI is super-admin only. |
 | **Super-admin** | Active user, `role: super-admin` (older records: `isSuperAdmin`, `isAdmin`, or `role: admin`), tier 3, authenticator set up | Change any active user's role and regions. Assign SIRAP regional admins (`administeredSirapIds`) and other super-admins. Grant or revoke any accepted SIRAP and decide any SIRAP request except their own. List users and directory records. Reset another person's lost authenticator. See all regions. | Approve their own SIRAP request. Reset their own authenticator. |
 
-Tier 3 (Manager) belongs to super-admins only. The earlier separate Manager role (`science_publisher`) is retired. The leftover manifest style-editor publisher is **not** a GTIC operator workflow.
+Tier 3 (Manager) belongs to super-admins only. The earlier separate Manager role (`science_publisher`) is retired.
 
 Promote at least two Parques super-admins so one departure cannot lock role changes and authenticator resets.
 
@@ -114,7 +114,7 @@ Rules deny unmatched access by default. Client deletes are denied on these colle
 | `users/{uid}/savedSolutionScenarios/{id}` | Signed-in users’ saved scenarios (user data; include in backups) | The owning user, with TOTP | The owning user, with TOTP. Fields: `id`, `solutionId`, `label` (1–80 chars), `solutionName`, `updatedAt`. |
 | `mail` | Reserved for admin-notification documents; nothing in the app writes it now | None from the client | None from the client. Rules `allow read, write: if false`. |
 
-A leftover `manifestStyleRequests` collection still has rules for the retired style editor. It is not a GTIC operator workflow.
+A leftover `manifestStyleRequests` collection still has rules from the removed style editor. Nothing in the app reads or writes it.
 
 ## Accepted SIRAP IDs
 
@@ -137,10 +137,10 @@ These are platform and process credentials, not human EcoPlan roles. **Names onl
 
 | Name | Role | Required permission / use |
 | --- | --- | --- |
-| **Vercel** | Hosts and deploys the Angular SPA; may hold server env for the retired publisher | Project deploy, env-var custody, and preview/production domains. Confirm whether Parques will own this project. |
+| **Vercel** | Hosts and deploys the Angular SPA | Project deploy, env-var custody, and preview/production domains. Confirm whether Parques will own this project. |
 | **`BLOB_READ_WRITE_TOKEN`** | Vercel Blob read/write for publish and list scripts | Needed to publish or list objects. Public reads do not use this token. Never print the value. |
 | **`dmt-metrics-api-firebase`** (service account; setup guide step 11) | The Metrics API's own Firebase key: reads `users/{uid}`, checks each sign-in's Firebase Authentication account, and resets lost authenticators. Key file named by `DMT_FIREBASE_SERVICE_ACCOUNT_FILE`. | **Firebase Authentication Admin** and **Cloud Datastore User** on the Firebase project, nothing more. Do not reuse the default Firebase Admin SDK account. See the [Metrics API VM runbook](./metrics-api-vm-runbook.md#service-account-keys). |
-| **Firebase Admin** | Server-side token verification and privileged Firestore access (retired publisher path). Env names: `FIREBASE_SERVICE_ACCOUNT_JSON`, or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Same Firebase project as the web app; Firestore access if that path is ever used. |
+| **Firebase Admin** | Server-side token verification and privileged Firestore access for operator scripts. Env name: `FIREBASE_SERVICE_ACCOUNT_JSON` | Same Firebase project as the web app; Firestore access. |
 | **`DMT_OPS_TOKEN`** | Shared secret for the metrics VM ops probe `GET /ops/custom-polygon` (`X-DMT-Ops-Token` header) | Operators who may see queue diagnostics. Unset or mismatch returns HTTP 404. Not a GTIC user-facing feature. |
 | **`DMT_CORS_ORIGINS`** | Extra comma-separated frontend origins allowed by the metrics API CORS (Cross-Origin Resource Sharing) policy | Production and preview hosts are **not** allowed unless listed here (in addition to localhost defaults). Example shape: `https://decision-making-tool-tau.vercel.app`. |
 

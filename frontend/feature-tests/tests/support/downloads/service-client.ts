@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
-import { VERCEL_BLOB_HOST } from '../../../../shared/runtime-manifest.constants.mjs';
 import { serviceConfig } from './service-config.ts';
+import { VERCEL_BLOB_HOST } from './regional-files.ts';
 
 export interface SignedUrlReply {
   status: number;

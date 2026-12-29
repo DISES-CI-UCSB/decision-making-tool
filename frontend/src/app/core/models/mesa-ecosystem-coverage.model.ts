@@ -10,6 +10,8 @@ export interface MesaEcosystemCoverageCompactDocument {
   geographies: MesaEcosystemGeographyTuple[];
   rowLayout: readonly string[];
   rows: MesaEcosystemSparseRow[];
+  /** Regional (SIRAP) documents only: area of one planning cell on the region's grid. */
+  planningCellAreaKm2?: number;
 }
 
 export type MesaEcosystemFeatureTuple = [
@@ -25,6 +27,8 @@ export type MesaEcosystemSparseRow = [
   totalAmount: number,
   absoluteHeld: number,
   relativeHeld: number | null,
+  absolutePreExisting?: number,
+  absoluteNewPrioritizr?: number,
 ];
 
 export interface MesaEcosystemCoverageRow {
@@ -36,6 +40,9 @@ export interface MesaEcosystemCoverageRow {
   met: boolean | null;
   totalAmount: number;
   absoluteHeld: number;
+  /** Held cells split by origin; null when the document does not carry the split. */
+  absolutePreExisting: number | null;
+  absoluteNewPrioritizr: number | null;
 }
 
 const GEOGRAPHY_LEVELS = new Set<GeographyLevel>([
@@ -105,7 +112,8 @@ export function hydrateMesaEcosystemCoverageRows(
   }
   return document.rows
     .filter((row) => row[0] === geographyIndex)
-    .map(([, featureIndex, totalAmount, absoluteHeld, relativeHeld]) => {
+    .map((row) => {
+      const [, featureIndex, totalAmount, absoluteHeld, relativeHeld] = row;
       const feature = document.features[featureIndex];
       const relativeTarget = feature?.[2] ?? null;
       return {
@@ -120,6 +128,8 @@ export function hydrateMesaEcosystemCoverageRows(
             : relativeHeld + Number.EPSILON >= relativeTarget,
         totalAmount,
         absoluteHeld,
+        absolutePreExisting: row[5] ?? null,
+        absoluteNewPrioritizr: row[6] ?? null,
       };
     })
     .filter((row) => row.feature.length > 0);

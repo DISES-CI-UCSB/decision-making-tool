@@ -393,7 +393,8 @@
         >
           @if (selectedLayers().length === 0) {
             <p
-              @selectedLayerRow
+              (animate.enter)="animateSelectedLayerRowEnter($event)"
+              (animate.leave)="animateSelectedLayerRowLeave($event)"
               id="map-layers-selected-layers-empty-copy"
               class="px-3 py-2.5 text-[11px] text-slate-600"
             >
@@ -407,7 +408,8 @@
               let isLast = $last
             ) {
               <article
-                @selectedLayerRow
+                (animate.enter)="animateSelectedLayerRowEnter($event)"
+                (animate.leave)="animateSelectedLayerRowLeave($event)"
                 [id]="'map-layers-selected-layer-row-' + selected.id"
                 data-ui="selected-layer-row"
                 [attr.data-layer-id]="selected.id"

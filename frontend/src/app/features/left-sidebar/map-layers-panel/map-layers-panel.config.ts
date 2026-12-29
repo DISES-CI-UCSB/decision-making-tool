@@ -136,6 +136,15 @@ export const SIDEBAR_MANIFEST_CATEGORY_BINDINGS = [
     },
   },
   {
+    sidebarGroupId: 'group-environmental-services',
+    manifestCategoryId: 'environmental_services',
+    rowSource: 'generic-manifest',
+    supportsLiveRendering: true,
+    defaultCollapsed: true,
+    defaultComingSoon: false,
+    palette: { colors: ['#0f766e', '#0369a1'], fallbackColor: '#475569' },
+  },
+  {
     sidebarGroupId: 'group-cultural-ethnic',
     manifestCategoryId: 'cultural_and_ethnic_territories',
     rowSource: 'generic-manifest',

@@ -9,6 +9,12 @@ rebuild to known inputs; their defaults keep the original local layout.
 Geography denominators are real boundary masks (or the full packet grid for
 the "national" level). solution_data_valid_mask is never used as a denominator.
 
+In the "siraps" level, the solution's own region is its whole planning area (every
+cell of the packet ecosystem raster), not the boundary polygon, because that is what
+the region's summary CSV counts. ``--source-summaries-dir`` checks each of those rows
+against <solutionId>.summary.csv and fails the solution on any difference. Every row
+also splits its held cells into pre-existing and new Prioritizr cells (UCS-241).
+
 The "national" compact geography id stays "colombia" so the existing UI overlay
 can resolve it. That id is packet-wide (the regional SIRAP grid), not
 catalog-v3-7-0 Colombia parity.
@@ -31,6 +37,7 @@ Examples (from the repository root):
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import shutil
@@ -63,6 +70,7 @@ from mesa_ecosystem_coverage import (  # noqa: E402
     load_summary_ecosystems,
 )
 from raster_metrics import RasterFingerprint, SolutionRaster, read_solution_raster  # noqa: E402
+from regional_planning_area import region_scope_index  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
 PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
@@ -80,7 +88,15 @@ DEFAULT_OUTPUT = REPO / "data/metrics/generated/local/sirap-mesa-ecosystem-cover
 STATUS_FORMAT = "sirap-mesa-ecosystem-coverage-status-v1"
 COMPACT_FORMAT = "mesa-ecosystem-coverage-compact-v1"
 RELATIVE_HELD_DEFINITION = "held_e1_planning_cells / e1_planning_cells_in_geography"
-ROW_LAYOUT = ["geographyIndex", "featureIndex", "totalAmount", "absoluteHeld", "relativeHeld"]
+ROW_LAYOUT = [
+    "geographyIndex",
+    "featureIndex",
+    "totalAmount",
+    "absoluteHeld",
+    "relativeHeld",
+    "absolutePreExisting",
+    "absoluteNewPrioritizr",
+]
 GEOGRAPHY_LEVELS = (
     "national",
     "departments",
@@ -108,7 +124,10 @@ DEFAULT_BOUNDARY_CACHE_DIR = REPO / "data/metrics/cache/tier1"
 NATIONAL_TEMPLATE: Path | None = None
 PACKET_SOURCES_ROOT = DEFAULT_PACKET_SOURCES_ROOT
 MESA_CATALOG = DEFAULT_MESA_CATALOG
+SOURCE_SUMMARIES_DIR: Path | None = None
 EXPECTED_FEATURE_COUNT = 417
+# The target every post-hoc ecosystem carries in the national list.
+POST_HOC_TARGET = 0.17
 OROBIOMA_ANDINO_CC = "Orobioma Andino Cordillera Central"
 PACKET_NATIONAL_NOTE = (
     "Packet-wide relative_held on the regional SIRAP grid. "
@@ -157,6 +176,16 @@ class PacketContext:
     feature_index: np.ndarray
     n_features: int
 
+    @property
+    def planning_area(self) -> np.ndarray:
+        return np.isfinite(self.category_values)
+
+    @property
+    def cell_area_km2(self) -> float:
+        """Planning cell area; the packet grids are projected in metres."""
+        a, b, _c, d, e, _f = self.fingerprint.transform
+        return round(abs(a * e - b * d) / 1e6, 9)
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -197,10 +226,12 @@ def configure_inputs(
     national_template: Path | None = None,
     packet_sources_root: Path = DEFAULT_PACKET_SOURCES_ROOT,
     mesa_catalog: Path = DEFAULT_MESA_CATALOG,
+    source_summaries_dir: Path | None = None,
 ) -> None:
     """Bind the release id and input paths this run reads and stamps."""
 
     global RELEASE_ID, LOCAL_TIF_DIRS, NATIONAL_TEMPLATE, PACKET_SOURCES_ROOT, MESA_CATALOG
+    global SOURCE_SUMMARIES_DIR
     RELEASE_ID = release_id
     LOCAL_TIF_DIRS = dict(
         DEFAULT_LOCAL_TIF_DIRS if local_tif_dirs is None else local_tif_dirs
@@ -208,6 +239,7 @@ def configure_inputs(
     NATIONAL_TEMPLATE = national_template
     PACKET_SOURCES_ROOT = packet_sources_root
     MESA_CATALOG = mesa_catalog
+    SOURCE_SUMMARIES_DIR = source_summaries_dir
 
 
 def find_national_template() -> tuple[Path, list[dict[str, str]]]:
@@ -259,6 +291,53 @@ def load_feature_template(output_root: Path) -> FeatureTemplate:
         feature_names=feature_names,
         relative_targets=targets,
         evaluated=evaluated,
+    )
+
+
+def summary_csv_path(solution_id: str) -> Path | None:
+    if SOURCE_SUMMARIES_DIR is None:
+        return None
+    return SOURCE_SUMMARIES_DIR / f"{solution_id}.summary.csv"
+
+
+def read_summary_ecosystems(path: Path) -> dict[str, dict[str, str]]:
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        return {
+            row["feature"]: row
+            for row in csv.DictReader(source)
+            if row["feature_type"].strip().lower() == "ecosystem"
+        }
+
+
+def region_template(
+    template: FeatureTemplate, sirap_id: str, solution_ids: Sequence[str]
+) -> FeatureTemplate:
+    """The national list plus ecosystems only this region's summary CSVs name.
+
+    Orinoquia has "Litobioma Casanare" (2 cells), which is too small for the national grid.
+    """
+
+    known = set(template.feature_names)
+    extra: list[str] = []
+    for solution_id in solution_ids:
+        path = summary_csv_path(solution_id)
+        if path is not None:
+            extra.extend(name for name in read_summary_ecosystems(path) if name not in known)
+            known.update(extra)
+    if not extra:
+        return template
+    catalog = load_ecosystem_catalog(packet_catalog(sirap_id))
+    rows = [
+        {"feature": name, "relative_target": str(POST_HOC_TARGET), "evaluated": "post-hoc"}
+        for name in extra
+    ]
+    ids, names, targets, evaluated = _feature_specs(rows, catalog)
+    return FeatureTemplate(
+        path=template.path,
+        feature_ids=[*template.feature_ids, *ids],
+        feature_names=[*template.feature_names, *names],
+        relative_targets=[*template.relative_targets, *targets],
+        evaluated=[*template.evaluated, *evaluated],
     )
 
 
@@ -526,6 +605,7 @@ def write_compact(
     features: list[list[Any]],
     geographies: list[list[str]],
     rows: list[list[Any]],
+    cell_area_km2: float | None = None,
 ) -> Path:
     document: dict[str, Any] = {
         "format": COMPACT_FORMAT,
@@ -540,6 +620,8 @@ def write_compact(
         "rowLayout": ROW_LAYOUT,
         "rows": rows,
     }
+    if cell_area_km2 is not None:
+        document["planningCellAreaKm2"] = cell_area_km2
     if level == "national":
         document["geographyNote"] = PACKET_NATIONAL_NOTE
     path = compact_path(output_root, solution_id, level)
@@ -550,15 +632,16 @@ def write_compact(
 def sparse_rows_from_counts(
     geo_index: int,
     totals: np.ndarray,
-    held: np.ndarray,
+    pre_existing: np.ndarray,
+    new_prioritizr: np.ndarray,
 ) -> list[list[Any]]:
     rows: list[list[Any]] = []
     for feat_i, total in enumerate(totals):
         total_i = int(total)
         if total_i <= 0:
             continue
-        abs_held = int(held[feat_i])
-        rows.append([geo_index, feat_i, total_i, abs_held, abs_held / total_i])
+        pre, new = int(pre_existing[feat_i]), int(new_prioritizr[feat_i])
+        rows.append([geo_index, feat_i, total_i, pre + new, (pre + new) / total_i, pre, new])
     return rows
 
 
@@ -575,8 +658,47 @@ def sparse_rows_from_aoi(
             continue
         held = int(row.absolute_held_aoi)
         rel = row.coverage_within_aoi
-        rows.append([geo_index, name_to_index[row.feature], total, held, rel])
+        pre = int(row.absolute_pre_existing_aoi)
+        new = int(row.absolute_new_prioritizr_aoi)
+        if pre + new != held:
+            raise MesaEcosystemCoverageError(f"{row.feature}: {pre} + {new} != held {held}")
+        rows.append([geo_index, name_to_index[row.feature], total, held, rel, pre, new])
     return rows
+
+
+def selected_feature_counts(
+    packet: PacketContext, cells: np.ndarray, selected: np.ndarray
+) -> np.ndarray:
+    """Selected cells per feature among ``cells`` (flat indexes)."""
+
+    chosen = cells[np.asarray(selected, dtype=bool).ravel()[cells]]
+    features = packet.feature_index[chosen]
+    return np.bincount(features[features >= 0], minlength=packet.n_features)
+
+
+def check_against_summary_csv(
+    path: Path, features: Sequence[str], rows: Sequence[Sequence[Any]]
+) -> int:
+    """Compare the region's rows with every ecosystem row of its summary CSV; return the count."""
+
+    expected = read_summary_ecosystems(path)
+    observed = {features[row[1]]: row for row in rows}
+    if not expected or set(expected) != set(observed):
+        raise MesaEcosystemCoverageError(
+            f"{path.name}: ecosystems differ from the CSV: {sorted(set(expected) ^ set(observed))[:5]}"
+        )
+    for name, want in expected.items():
+        _geo, _feature, total, held, relative, _pre, _new = observed[name]
+        if (
+            total != float(want["total_amount"])
+            or held != float(want["absolute_held"])
+            or abs(relative - float(want["relative_held"])) > 1e-9
+        ):
+            raise MesaEcosystemCoverageError(
+                f"{path.name}: {name} is {held}/{total}, the CSV says "
+                f"{want['absolute_held']}/{want['total_amount']}"
+            )
+    return len(expected)
 
 
 def refuse_if_tautology(aoi_mask: np.ndarray, selected_mask: np.ndarray) -> None:
@@ -617,20 +739,20 @@ def compute_national(
         evaluated=template.evaluated,
     )
     name_to_index = {name: index for index, name in enumerate(template.feature_names)}
+    cells = np.arange(packet.feature_index.size)
+    pre_existing = selected_feature_counts(packet, cells, solution.pre_existing_mask)
+    new_prioritizr = selected_feature_counts(packet, cells, solution.new_prioritizr_mask)
     compact_rows: list[list[Any]] = []
     for row in rows:
         total = int(row.total_amount)
         if total <= 0:
             continue
-        compact_rows.append(
-            [
-                0,
-                name_to_index[row.feature],
-                total,
-                int(row.absolute_held or 0),
-                row.relative_held,
-            ]
-        )
+        index = name_to_index[row.feature]
+        held = int(row.absolute_held or 0)
+        pre, new = int(pre_existing[index]), int(new_prioritizr[index])
+        if pre + new != held:
+            raise MesaEcosystemCoverageError(f"{row.feature}: {pre} + {new} != held {held}")
+        compact_rows.append([0, index, total, held, row.relative_held, pre, new])
     return [["colombia", "Colombia"]], compact_rows
 
 
@@ -660,8 +782,17 @@ def compute_level_with_calculator(
     geographies = [[feat.boundary_id, feat.name] for feat in boundaries]
     collected: dict[str, list[list[Any]]] = {spec.solution_id: [] for spec, _raster in solutions}
     errors: dict[str, str] = {}
+    own_region = (
+        region_scope_index(packet.sirap_id, [(item[0], item[1]) for item in geographies])
+        if level == "siraps"
+        else None
+    )
     for geo_i, feat in enumerate(boundaries):
-        aoi_mask = rasterize_one(feat, packet.fingerprint)
+        aoi_mask = (
+            packet.planning_area
+            if geo_i == own_region
+            else rasterize_one(feat, packet.fingerprint)
+        )
         for spec, raster in solutions:
             if spec.solution_id in errors:
                 continue
@@ -677,9 +808,14 @@ def compute_level_with_calculator(
                     pre_existing_mask=raster.pre_existing_mask,
                     new_prioritizr_mask=raster.new_prioritizr_mask,
                 )
-                collected[spec.solution_id].extend(
-                    sparse_rows_from_aoi(geo_i, template.feature_names, name_to_index, aoi_rows)
+                rows = sparse_rows_from_aoi(
+                    geo_i, template.feature_names, name_to_index, aoi_rows
                 )
+                summary = summary_csv_path(spec.solution_id)
+                if geo_i == own_region and summary is not None:
+                    matched = check_against_summary_csv(summary, template.feature_names, rows)
+                    log(f"CSV MATCH {spec.solution_id} ecosystems={matched}", log_path)
+                collected[spec.solution_id].extend(rows)
             except Exception as exc:
                 errors[spec.solution_id] = f"{type(exc).__name__}: {exc}"
         del aoi_mask
@@ -702,6 +838,7 @@ def compute_level_with_calculator(
             features=template.features,
             geographies=geographies,
             rows=collected[spec.solution_id],
+            cell_area_km2=packet.cell_area_km2,
         )
         mark_entry(
             status,
@@ -729,7 +866,8 @@ def compute_level_with_npz(
     geo_ids = [feat.boundary_id for feat in boundaries]
     geo_names = [feat.name for feat in boundaries]
     totals_stack = np.zeros((len(boundaries), n_features), dtype=np.int64)
-    held_stack = np.zeros((len(solutions), len(boundaries), n_features), dtype=np.int32)
+    pre_stack = np.zeros((len(solutions), len(boundaries), n_features), dtype=np.int32)
+    new_stack = np.zeros_like(pre_stack)
     errors: dict[str, str] = {}
     verified = False
     for geo_i, feat in enumerate(boundaries):
@@ -773,10 +911,12 @@ def compute_level_with_npz(
                                 f"{row.feature}."
                             )
                     verified = True
-                held_stack[sol_i, geo_i] = np.bincount(
-                    packet.feature_index[cells][selected_flat[cells] & (packet.feature_index[cells] >= 0)],
-                    minlength=n_features,
-                ).astype(np.int32)
+                pre_stack[sol_i, geo_i] = selected_feature_counts(
+                    packet, cells, raster.pre_existing_mask
+                )
+                new_stack[sol_i, geo_i] = selected_feature_counts(
+                    packet, cells, raster.new_prioritizr_mask
+                )
             except Exception as exc:
                 errors[spec.solution_id] = f"{type(exc).__name__}: {exc}"
         del aoi_mask
@@ -793,7 +933,9 @@ def compute_level_with_npz(
         featureIds=np.array(template.feature_ids, dtype=np.int32),
         featureNames=np.array(template.feature_names),
         totals=totals_stack.astype(np.int32),
-        held=held_stack,
+        held=pre_stack + new_stack,
+        preExisting=pre_stack,
+        newPrioritizr=new_stack,
     )
     geographies = [[gid, name] for gid, name in zip(geo_ids, geo_names, strict=True)]
     for sol_i, (spec, _raster) in enumerate(solutions):
@@ -811,7 +953,9 @@ def compute_level_with_npz(
         rows: list[list[Any]] = []
         for geo_i in range(len(geographies)):
             rows.extend(
-                sparse_rows_from_counts(geo_i, totals_stack[geo_i], held_stack[sol_i, geo_i])
+                sparse_rows_from_counts(
+                    geo_i, totals_stack[geo_i], pre_stack[sol_i, geo_i], new_stack[sol_i, geo_i]
+                )
             )
         path = write_compact(
             output_root=output_root,
@@ -820,6 +964,7 @@ def compute_level_with_npz(
             features=template.features,
             geographies=geographies,
             rows=rows,
+            cell_area_km2=packet.cell_area_km2,
         )
         mark_entry(
             status,
@@ -941,6 +1086,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="root holding <sirapId>/sources/ecosistemas_IAVH_2024.tif",
     )
     parser.add_argument("--mesa-catalog", type=Path, default=DEFAULT_MESA_CATALOG)
+    parser.add_argument(
+        "--source-summaries-dir",
+        type=Path,
+        default=None,
+        help="folder of <solutionId>.summary.csv; every region ecosystem row must match its CSV",
+    )
     parser.add_argument("--boundary-cache-dir", type=Path, default=DEFAULT_BOUNDARY_CACHE_DIR)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--solution-id", action="append", dest="solution_ids")
@@ -968,6 +1119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         national_template=args.national_template,
         packet_sources_root=args.packet_sources_root,
         mesa_catalog=args.mesa_catalog,
+        source_summaries_dir=args.source_summaries_dir,
     )
     manifest_url = args.manifest_url or release_manifest_url(args.release_id)
     output_root = args.output_root if args.output_root.is_absolute() else REPO / args.output_root
@@ -1011,6 +1163,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             continue
         log(f"  boundaries {level}: {len(boundaries_by_level.get(level) or [])}", log_path)
 
+    templates = {
+        packet_id: region_template(template, packet_id, [spec.solution_id for spec in specs])
+        for packet_id, specs in by_packet.items()
+    }
     packets: dict[str, PacketContext] = {}
     rasters: dict[str, SolutionRaster] = {}
 
@@ -1020,6 +1176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         packet_solutions = by_packet.get(packet_id) or []
         if not packet_solutions:
             continue
+        template = templates[packet_id]
         entries = status_map(status)
         pending = [
             spec
@@ -1065,6 +1222,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                             features=template.features,
                             geographies=geographies,
                             rows=rows,
+                            cell_area_km2=packet.cell_area_km2,
                         )
                         mark_entry(
                             status,

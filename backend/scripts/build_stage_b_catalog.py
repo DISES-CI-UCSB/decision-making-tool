@@ -25,7 +25,12 @@ rule used by copy_public_files_to_public_bucket.py. Query strings and fragments
 are kept.
 
 Nothing is overwritten or deleted: uploads use if_generation_match=0, and a
-target that already exists is accepted only when its MD5 matches.
+target that already exists is accepted only when it holds the same JSON bytes.
+
+Every file is stored gzipped (Content-Encoding: gzip), because GCS never
+compresses on its own: the 3.8.0 national manifest is 72 MB plain and 11 MB
+gzipped, and the web app waits for it before a scenario can be opened (UCS-418).
+GCS unpacks it for clients that do not ask for gzip, such as urllib.
 
 Every referenced JSON file is downloaded once and scanned; results and the
 files that need rewriting are cached in --work-dir, so a real run after a dry
@@ -363,29 +368,40 @@ def finish_release_index(text: str, rewritten_file_count: int, release_id: str) 
     return json.dumps(index, indent=2) + "\n"
 
 
+def holds_same_json(existing: storage.Blob, data: bytes) -> bool:
+    """Whether an uploaded object holds data, stored plain or gzipped.
+
+    Gzipped objects are compared unpacked: their MD5 covers the compressed bytes, which differ between zlib builds.
+    """
+    if existing.content_encoding == "gzip":
+        return existing.download_as_bytes(timeout=600) == data
+    return existing.md5_hash == base64.b64encode(hashlib.md5(data).digest()).decode()
+
+
 def upload(bucket: Bucket, target: str, data: bytes) -> str:
-    """Creates target without overwriting; an existing target must already hold the same bytes.
+    """Creates target, gzipped, without overwriting; an existing target must already hold the same bytes.
 
     A failed attempt leaves no object (uploads are atomic), so it is retried; a retry that finds the
-    object already written by the failed attempt is accepted through the MD5 check.
+    object already written by the failed attempt is accepted through holds_same_json.
     """
-    md5 = base64.b64encode(hashlib.md5(data).digest()).decode()
     existing = bucket.get().get_blob(target)
     if existing is not None:
-        if existing.md5_hash == md5:
+        if holds_same_json(existing, data):
             return "already present"
         raise StageBError(f"{target} already exists with different content; refusing to overwrite.")
+    compressed = gzip.compress(data, compresslevel=9, mtime=0)
     for attempt in range(1, UPLOAD_ATTEMPTS + 1):
         blob = bucket.get().blob(target, chunk_size=UPLOAD_CHUNK_BYTES)
         blob.cache_control = CACHE_CONTROL
+        blob.content_encoding = "gzip"
         try:
             blob.upload_from_string(
-                data, content_type="application/json", if_generation_match=0, timeout=900
+                compressed, content_type="application/json", if_generation_match=0, timeout=900
             )
             return "uploaded"
         except PreconditionFailed:
             existing = bucket.get().get_blob(target)
-            if existing is not None and existing.md5_hash == md5:
+            if existing is not None and holds_same_json(existing, data):
                 return "already present"
             raise StageBError(f"{target} already exists with different content; refusing to overwrite.")
         except (ConnectionError, RetryError, requests.exceptions.ConnectionError) as error:

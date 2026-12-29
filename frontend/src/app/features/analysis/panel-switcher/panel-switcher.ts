@@ -176,6 +176,7 @@ import {
 } from '../utils/metric-presentation.utils';
 import {
   applyMesaRelativeHeldToIavhRows,
+  buildRegionalPlanningCellRows,
   buildCustomMecData,
   buildDummyCoverageRows,
   buildMecCoverageRowsByView,
@@ -216,6 +217,7 @@ import {
   type SpeciesReferenceSplit,
   type SpeciesReferenceSummary,
 } from './overview-metrics.utils';
+import { isEcosystemServiceFeatureId } from '@core/models/ecosystem-service-layers';
 import { classifyOverviewTargetDomains } from './overview-target-domains.utils';
 import {
   CustomAoiSpeciesInventoryComponent,
@@ -261,7 +263,24 @@ interface OverviewMetricDisplayEntry {
   unavailable: boolean;
 }
 
+/** National groundwater recharge zone on the 1 km planning grid. The metrics release
+ * publishes the selected recharge area but no percent-of-national value. */
+const NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2 = 291_623;
+
+function ecosystemServiceGoalRows(document: SolutionGoalsDocument): GoalFeatureRow[] {
+  return document.features.other.filter(
+    (feature) => feature.relativeTarget !== null && isEcosystemServiceFeatureId(feature.featureId),
+  );
+}
+
+const serviceLabelKey = (featureId: string) =>
+  `analysis.overview.goalsWidget.services.${featureId}`;
+
 interface OverviewGoalsDomainEntry {
+  /** One row per feature, for domains small enough to list in the card. */
+  featureRows?: CoverageFeature[];
+  /** The rows already say everything, so the card offers no breakdown. */
+  hideBreakdown?: boolean;
   id: string;
   featureType: GoalFeatureType;
   labelKey: string;
@@ -269,6 +288,8 @@ interface OverviewGoalsDomainEntry {
   /** True when this domain was part of the solution's target set (prioritizr optimized for it). */
   targeted: boolean;
   targetLabel: string;
+  /** The one target every feature shares; null when they differ or none is published. */
+  targetPercent: number | null;
   metCount: number;
   totalCount: number;
   pctMet: number | null;
@@ -419,6 +440,67 @@ interface SirapOverviewTargetFeature {
   met: boolean;
 }
 
+interface CoverageFeature {
+  id: string;
+  labelKey: string;
+  achievedPercent: number;
+  achievedAreaKm2: number | null;
+  /** Reached its target, or the 17% checkpoint when the scenario did not target it. */
+  met: boolean;
+  /** Null when the scenario did not target the feature. */
+  targetPercent: number | null;
+  reached17: boolean;
+  reached30: boolean;
+}
+
+interface CoverageTick {
+  key: '17' | '30' | 'target';
+  percent: number;
+  colorClass: string;
+  labelKey: string;
+  /** Hover area, as percentages of the bar. */
+  areaStart: number;
+  areaWidth: number;
+  /** Where the tick sits inside its hover area, in percent. */
+  offsetInArea: number;
+}
+
+/** How far the last tick's hover area reaches to its right, in percent of the bar. */
+const LAST_TICK_HOVER_REACH = 17;
+
+/** Neighboring hover areas meet halfway between their ticks, so a tick never needs a precise aim. */
+function buildCoverageTicks(target: number | null): CoverageTick[] {
+  const isTarget = (percent: number) => target !== null && Math.abs(target - percent) < 0.01;
+  const ticks: Pick<CoverageTick, 'key' | 'percent' | 'colorClass'>[] = [
+    { key: '17', percent: 17, colorClass: 'bg-green-300' },
+    { key: '30', percent: 30, colorClass: 'bg-green-700' },
+  ];
+  if (target !== null && !isTarget(17) && !isTarget(30)) {
+    const percent = Math.min(100, Math.max(0, target));
+    ticks.push({ key: 'target', percent, colorClass: 'bg-slate-900' });
+    ticks.sort((a, b) => a.percent - b.percent);
+  }
+  return ticks.map((tick, index) => {
+    const previous = ticks[index - 1];
+    const next = ticks[index + 1];
+    const areaStart = previous ? (previous.percent + tick.percent) / 2 : 0;
+    const areaEnd = next
+      ? (tick.percent + next.percent) / 2
+      : Math.min(100, tick.percent + LAST_TICK_HOVER_REACH);
+    const areaWidth = areaEnd - areaStart;
+    return {
+      ...tick,
+      labelKey:
+        tick.key === 'target' || isTarget(tick.percent)
+          ? 'analysis.overview.goalsWidget.sirap.targetLabel'
+          : `analysis.overview.goalsWidget.legend${tick.key}`,
+      areaStart,
+      areaWidth,
+      offsetInArea: ((tick.percent - areaStart) / areaWidth) * 100,
+    };
+  });
+}
+
 interface SirapOverviewTargetGroup {
   id: string;
   label: string;
@@ -476,6 +558,8 @@ const SIRAP_CUSTOM_AOI_EXCLUDED_METRIC_IDS = new Set<CustomPolygonMetricId>([
 
 const CUSTOM_AOI_SPECIES_DELAYED_STAGE_MS = 10_000;
 const CUSTOM_AOI_SPECIES_EXTENDED_STAGE_MS = 60_000;
+/** Prioritizr planning grid cells are 1 km x 1 km (EPSG:9377, 1000 m transform). */
+const PLANNING_CELL_AREA_KM2 = 1;
 const GOALS_MODAL_VIRTUAL_ROW_SIZE_PX = 57;
 const GOALS_MODAL_VIRTUAL_MIN_BUFFER_PX = GOALS_MODAL_VIRTUAL_ROW_SIZE_PX * 4;
 const GOALS_MODAL_VIRTUAL_MAX_BUFFER_PX = GOALS_MODAL_VIRTUAL_ROW_SIZE_PX * 8;
@@ -757,6 +841,9 @@ export class PanelSwitcherComponent {
   );
   protected readonly selectedAoi = this.appState.selectedAOI$;
   protected readonly customAoiGeometry = this.appState.customAOIGeometry$;
+  protected readonly customAoiUpload = this.appState.customAoiUpload$;
+  protected readonly isReadingCustomAoiUpload = signal(false);
+  protected readonly customAoiUploadErrorKey = signal<string | null>(null);
   protected readonly comparisonSolution = this.appState.comparisonSolution$;
   protected readonly comparisonCandidateName = computed(
     () =>
@@ -891,6 +978,16 @@ export class PanelSwitcherComponent {
           ]
         : [];
     });
+  });
+  protected readonly sirapTargetSummary = computed(() => {
+    const features = this.sirapOverviewTargetGroups().flatMap((group) => group.features);
+    const met = features.filter((feature) => feature.met).length;
+    return { met, total: features.length, notMet: features.length - met };
+  });
+  /** The one target every SIRAP group shares, shown once by the summary; null when groups differ. */
+  protected readonly sirapSharedTargetPercent = computed<number | null>(() => {
+    const targets = new Set(this.sirapOverviewTargetGroups().map((group) => group.targetPercent));
+    return targets.size === 1 ? [...targets][0] : null;
   });
   protected readonly sirapOverviewEcosystemMetrics = computed<SirapOverviewMetricEntry[]>(() =>
     this.buildSirapOverviewMetricEntries([
@@ -1073,13 +1170,20 @@ export class PanelSwitcherComponent {
         : nationalScopeIndex >= 0
           ? nationalScopeIndex
           : 0;
-    return buildMecCoverageRowsByView(
+    const rowsByView = buildMecCoverageRowsByView(
       document,
       scopeIndex,
       null,
       this.isSirapPrimaryGoalsModal() ? 'sirap' : 'national',
       this.resolveGoalsModalNationalAreas(),
     );
+    const regionalRows = buildRegionalPlanningCellRows(
+      rowsByView.get('biomeRegion') ?? [],
+      [...this.goalsModalMesaEcosystemRows().values()],
+      this.goalsModalMesaEcosystemDocument()?.planningCellAreaKm2,
+      this.nationalMecAreaKm2ByClass(),
+    );
+    return regionalRows ? new Map(rowsByView).set('biomeRegion', regionalRows) : rowsByView;
   });
   private readonly goalsModalSourceRows = computed<GoalsModalRow[]>(() => {
     const domain = this.goalsModalDomain();
@@ -1413,6 +1517,10 @@ export class PanelSwitcherComponent {
   });
   private readonly knownAoiMesaEcosystemDocument =
     signal<MesaEcosystemCoverageCompactDocument | null>(null);
+  /** The active region's own Mesa document, for "SIRAP extent" in a boundary's IAvH rows. */
+  private readonly knownAoiMesaRegionDocument = signal<MesaEcosystemCoverageCompactDocument | null>(
+    null,
+  );
   private readonly mecCoverageRowsByView = computed<ReadonlyMap<MecViewId, MecCoverageRow[]>>(
     () => {
       const state = this.mecPanelState();
@@ -1657,6 +1765,13 @@ export class PanelSwitcherComponent {
   ];
 
   constructor() {
+    // A failed upload's message is stale once the user draws instead (from the card or the map button).
+    effect(() => {
+      if (this.customAoiDrawStatus() === 'drawing') {
+        this.customAoiUploadErrorKey.set(null);
+      }
+    });
+
     effect(() => {
       if (!this.customAoiSpeciesInventoryRequested()) {
         return;
@@ -1858,6 +1973,7 @@ export class PanelSwitcherComponent {
           }
 
           this.knownAoiMesaEcosystemDocument.set(null);
+          this.knownAoiMesaRegionDocument.set(null);
           this.loadKnownAoiMesaDocument(request);
           return concat(
             of<MecPanelState>({ status: 'loading' }),
@@ -2200,6 +2316,27 @@ export class PanelSwitcherComponent {
     this.appState.requestCustomAoiDrawClear();
   }
 
+  protected async uploadCustomAoiShapefile(input: HTMLInputElement): Promise<void> {
+    const files = Array.from(input.files ?? []);
+    input.value = ''; // so picking the same file again still fires (change)
+    if (files.length === 0 || !this.activeSolution()) {
+      return;
+    }
+
+    this.customAoiUploadErrorKey.set(null);
+    this.isReadingCustomAoiUpload.set(true);
+    try {
+      // Loaded on demand: most visitors never upload a file.
+      const { readShapefileAoi } = await import('@features/map/utils/shapefile-aoi');
+      this.appState.requestCustomAoiUpload(await readShapefileAoi(files));
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? 'unreadable';
+      this.customAoiUploadErrorKey.set(`analysis.aoi.selection.uploadErrors.${code}`);
+    } finally {
+      this.isReadingCustomAoiUpload.set(false);
+    }
+  }
+
   protected hasOverviewMetricsCsvRows(): boolean {
     return !this.isOverviewLoading() && this.buildOverviewMetricsCsvRows().length > 0;
   }
@@ -2357,6 +2494,36 @@ export class PanelSwitcherComponent {
     });
   }
 
+  /** "3.2% shortfall", shown only when a targeted feature missed its target, as in the SIRAP rows. */
+  protected coverageFeatureShortfall(feature: CoverageFeature): string | null {
+    if (feature.met || feature.targetPercent === null) {
+      return null;
+    }
+    return this.translate.instant('analysis.overview.goalsWidget.sirap.status.shortfall', {
+      percent: this.getSirapProgressPercentLabel(feature.targetPercent - feature.achievedPercent),
+    });
+  }
+
+  /**
+   * "53% (14.5K km²)": rounds the percent down, so a row never reads as reaching a 17% or 30% checkpoint it missed
+   * (29.8% shows 29%, not 30%). The area uses the same format as the coverage breakdown.
+   */
+  protected formatCoverageFeatureProgress(feature: CoverageFeature): string {
+    const percent = `${this.formatNumber(Math.floor(feature.achievedPercent + 1e-9), this.metricNumberFormatMode(), 0, 0)}%`;
+    return feature.achievedAreaKm2 === null
+      ? percent
+      : `${percent} (${this.formatMecEcosystemArea(feature.achievedAreaKm2)})`;
+  }
+
+  /** Ticks for a coverage bar: 17%, 30%, and the feature's own target when it is neither. */
+  protected coverageTicks(target: number | null): CoverageTick[] {
+    return buildCoverageTicks(target);
+  }
+
+  protected clampSirapBarPercent(percent: number): number {
+    return Math.min(100, Math.max(0, percent));
+  }
+
   protected getSirapProgressPercentLabel(pctMet: number | null): string {
     if (pctMet === null) {
       return '--';
@@ -2468,13 +2635,37 @@ export class PanelSwitcherComponent {
     const strategicRelativeTarget = this.singleRelativeTarget(
       document.targetContext.relativeTargetsByType['strategicEcosystems'],
     );
-    const strategicMetCount =
-      strategicRelativeTarget === null
-        ? 0
-        : strategicRasterRows.filter(
-            (row) => row.coverageFraction + Number.EPSILON >= strategicRelativeTarget,
-          ).length;
-    const strategicTotalCount = strategicRasterRows.length;
+    // Marine has no raster outcome rows; its mangrove targets come from the solver.
+    const strategicRows =
+      this.isMarineSolution() && strategicTargeted
+        ? document.features.strategicEcosystems.map((feature) =>
+            this.coverageFeature(
+              feature.featureId,
+              feature.featureId === 'manglares'
+                ? 'analysis.overview.goalsWidget.strategicFeatures.mangroves'
+                : feature.featureName,
+              feature.relativeHeld ?? 0,
+              { relativeTarget: feature.relativeTarget, met: feature.met === true },
+            ),
+          )
+        : strategicRasterRows.map((row) =>
+            this.coverageFeature(
+              row.featureId,
+              row.labelKey,
+              row.coverageFraction,
+              strategicTargeted
+                ? {
+                    relativeTarget: strategicRelativeTarget,
+                    met:
+                      strategicRelativeTarget !== null &&
+                      row.coverageFraction + Number.EPSILON >= strategicRelativeTarget,
+                  }
+                : null,
+              row.coveredAreaKm2,
+            ),
+          );
+    const strategicTotalCount = strategicRows.length;
+    const strategicMetCount = strategicRows.filter((row) => row.met).length;
     const strategicRasterCheckpoints = {
       reached17Count: strategicRasterRows.filter((row) => row.reached17).length,
       reached30Count: strategicRasterRows.filter((row) => row.reached30).length,
@@ -2496,6 +2687,21 @@ export class PanelSwitcherComponent {
     const ecosystemTotalCount =
       ecosystemSummary.totalCount || (this.hasSirapMecCoverageBreakdown() ? 1 : 0);
 
+    // Solver rows exist only when the scenario targeted these services; otherwise
+    // report what the scenario covers anyway from its published metrics.
+    const targetedServiceRows = ecosystemServiceGoalRows(document);
+    const servicesTargeted = targetedServiceRows.length > 0;
+    const serviceRows = servicesTargeted
+      ? targetedServiceRows.map((feature) =>
+          this.coverageFeature(
+            feature.featureId,
+            serviceLabelKey(feature.featureId),
+            feature.relativeHeld ?? 0,
+            { relativeTarget: feature.relativeTarget, met: feature.met === true },
+          ),
+        )
+      : this.untargetedServiceRows();
+
     const entries: OverviewGoalsDomainEntry[] = [
       {
         id: 'strategic-ecosystems',
@@ -2507,7 +2713,7 @@ export class PanelSwitcherComponent {
               methodLabelKey: 'analysis.overview.goalsWidget.strategicRasterDerivedMethod',
             }),
         targeted: strategicTargeted,
-        targetLabel: this.formatGoalsRelativeTargetLabel(
+        ...this.goalsTargetLabels(
           document.targetContext.relativeTargetsByType['strategicEcosystems'],
         ),
         metCount: strategicTargeted ? strategicMetCount : 0,
@@ -2517,15 +2723,18 @@ export class PanelSwitcherComponent {
             ? (strategicMetCount / strategicTotalCount) * 100
             : null,
         ...strategicCheckpoints,
+        // Without one shared target the rows could not say whether each was met.
+        ...(strategicTargeted && strategicRelativeTarget === null
+          ? {}
+          : { featureRows: strategicRows }),
+        hideBreakdown: this.isMarineSolution(),
       },
       {
         id: 'ecosystems',
         featureType: 'ecosystems',
         labelKey: 'analysis.overview.goalsWidget.ecosystems',
         targeted: targetedDomains.has('ecosystems'),
-        targetLabel: this.formatGoalsRelativeTargetLabel(
-          document.targetContext.relativeTargetsByType['ecosystems'],
-        ),
+        ...this.goalsTargetLabels(document.targetContext.relativeTargetsByType['ecosystems']),
         metCount: ecosystemSummary.metCount,
         totalCount: ecosystemTotalCount,
         pctMet: ecosystemSummary.pctMet,
@@ -2540,9 +2749,7 @@ export class PanelSwitcherComponent {
           ? { methodLabelKey: 'analysis.overview.goalsWidget.speciesReferenceMethod' }
           : {}),
         targeted: speciesTargeted,
-        targetLabel: this.formatGoalsRelativeTargetLabel(
-          document.targetContext.relativeTargetsByType['species'],
-        ),
+        ...this.goalsTargetLabels(document.targetContext.relativeTargetsByType['species']),
         metCount: speciesTargeted ? document.summary.byType.species.metSpeciesCount : 0,
         totalCount: speciesTotalCount,
         pctMet: speciesTargeted ? document.summary.byType.species.pctMet : null,
@@ -2558,12 +2765,80 @@ export class PanelSwitcherComponent {
               }
             : this.countRangeCoverageCheckpoints(document.features.species)),
       },
+      {
+        id: 'ecosystem-services',
+        featureType: 'other',
+        labelKey: 'analysis.overview.goalsWidget.ecosystemServices',
+        ...(servicesTargeted
+          ? {}
+          : { methodLabelKey: 'analysis.overview.goalsWidget.ecosystemServicesMetricsMethod' }),
+        targeted: servicesTargeted,
+        // Not relativeTargetsByType['other']: that also covers non-service rows, and
+        // the solver writes 17% as both 0.17 and 0.17000000000000004.
+        ...this.goalsTargetLabels([
+          ...new Set(
+            targetedServiceRows.map((feature) => Number((feature.relativeTarget ?? 0).toFixed(4))),
+          ),
+        ]),
+        metCount: serviceRows.filter((row) => row.met).length,
+        totalCount: serviceRows.length,
+        pctMet: null,
+        reached17Count: serviceRows.filter((row) => row.reached17).length,
+        reached30Count: serviceRows.filter((row) => row.reached30).length,
+        featureRows: serviceRows,
+        hideBreakdown: true,
+      },
     ];
 
     const visibleEntries = this.isMarineSolution()
-      ? entries.filter((entry) => entry.featureType === 'ecosystems')
+      ? entries.filter(
+          (entry) =>
+            entry.featureType === 'ecosystems' ||
+            (entry.featureType === 'strategicEcosystems' && entry.targeted),
+        )
       : entries;
     return visibleEntries.filter((entry) => entry.totalCount > 0);
+  }
+
+  private untargetedServiceRows(): CoverageFeature[] {
+    // SIRAP reporting excludes percent-of-national carbon.
+    if (this.isSirapScopedSolution()) {
+      return [];
+    }
+    const carbonPct = displayableMetricValue(this.findOverviewMetric('carbon_pct_of_national'));
+    const rechargeKm2 = displayableMetricValue(this.findOverviewMetric('water_regulation_area'));
+    return [
+      { id: 'carbono', relativeHeld: carbonPct === null ? null : carbonPct / 100 },
+      {
+        id: 'agua_dulce',
+        relativeHeld:
+          rechargeKm2 === null ? null : rechargeKm2 / NATIONAL_GROUNDWATER_RECHARGE_AREA_KM2,
+      },
+    ].flatMap(({ id, relativeHeld }) =>
+      relativeHeld === null
+        ? []
+        : [this.coverageFeature(id, serviceLabelKey(id), relativeHeld, null)],
+    );
+  }
+
+  private coverageFeature(
+    id: string,
+    labelKey: string,
+    relativeHeld: number,
+    target: { relativeTarget: number | null; met: boolean } | null,
+    achievedAreaKm2: number | null = null,
+  ): CoverageFeature {
+    const reached17 = this.reachesRangeCoverageCheckpoint(relativeHeld, 17);
+    return {
+      id,
+      labelKey,
+      achievedPercent: relativeHeld * 100,
+      achievedAreaKm2: this.sirapAchievedAreaKm2(achievedAreaKm2),
+      met: target ? target.met : reached17,
+      targetPercent: target?.relativeTarget != null ? target.relativeTarget * 100 : null,
+      reached17,
+      reached30: this.reachesRangeCoverageCheckpoint(relativeHeld, 30),
+    };
   }
 
   /** Counts, from real measured relativeHeld values, how many features reached each
@@ -2604,6 +2879,16 @@ export class PanelSwitcherComponent {
       );
     }),
   );
+
+  private goalsTargetLabels(
+    targets: number[] | undefined,
+  ): Pick<OverviewGoalsDomainEntry, 'targetLabel' | 'targetPercent'> {
+    const validTargets = (targets ?? []).filter((target) => Number.isFinite(target));
+    return {
+      targetLabel: this.formatGoalsRelativeTargetLabel(targets),
+      targetPercent: validTargets.length === 1 ? validTargets[0] * 100 : null,
+    };
+  }
 
   private formatGoalsRelativeTargetLabel(targets: number[] | undefined): string {
     const validTargets = (targets ?? []).filter((target) => Number.isFinite(target));
@@ -2811,9 +3096,45 @@ export class PanelSwitcherComponent {
             };
           });
     return this.appendOffPlanningGridGoalRows(
-      this.applyMesaRelativeHeldToGoalRows(withExtent),
+      this.applyMesaRelativeHeldToGoalRows(this.applyPlanningGridHeldSplit(withExtent, features)),
       mecRows,
     );
+  }
+
+  /**
+   * Total coverage is the summary CSV's planning-cell `relative_held`. When the goals
+   * document also carries that held count split into pre-existing and new Prioritizr
+   * cells, show those shares in the Pre-existing and Candidate columns so the three
+   * columns add up (UCS-241). Without the split, the MEC map-area shares stay.
+   */
+  private applyPlanningGridHeldSplit(
+    rows: GoalsModalRow[],
+    features: GoalFeatureRow[],
+  ): GoalsModalRow[] {
+    const byId = new Map(features.map((feature) => [feature.featureId, feature]));
+    return rows.map((row) => {
+      const feature = byId.get(row.id);
+      const total = feature?.totalAmount;
+      const preExisting = feature?.absolutePreExisting;
+      const newPrioritizr = feature?.absoluteNewPrioritizr;
+      if (
+        typeof total !== 'number' ||
+        !(total > 0) ||
+        typeof preExisting !== 'number' ||
+        typeof newPrioritizr !== 'number' ||
+        !Number.isFinite(preExisting) ||
+        !Number.isFinite(newPrioritizr)
+      ) {
+        return row;
+      }
+      return {
+        ...row,
+        preExistingRelativeHeld: preExisting / total,
+        newRelativeHeld: newPrioritizr / total,
+        preExistingCoverageAreaKm2: preExisting * PLANNING_CELL_AREA_KM2,
+        newCoverageAreaKm2: newPrioritizr * PLANNING_CELL_AREA_KM2,
+      };
+    });
   }
 
   private applyMesaRelativeHeldToIavhView(
@@ -2825,17 +3146,32 @@ export class PanelSwitcherComponent {
     if (!document || !aoi || !iavhRows) {
       return rowsByView;
     }
+    const cellRows = hydrateMesaEcosystemCoverageRows(
+      document,
+      extractRawAoiScopeId(aoi.id),
+      aoi.name,
+    );
+    const regionDocument = this.knownAoiMesaRegionDocument();
+    const sirapId = this.findActiveCatalogSolution(this.activeSolution())?.sirapId;
+    const regionalRows = buildRegionalPlanningCellRows(
+      iavhRows,
+      cellRows,
+      document.planningCellAreaKm2,
+      this.nationalMecAreaKm2ByClass(),
+      regionDocument && sirapId ? hydrateMesaEcosystemCoverageRows(regionDocument, sirapId) : [],
+    );
+    if (regionalRows) {
+      return new Map(rowsByView).set('biomeRegion', regionalRows);
+    }
     const mesaRows = new Map(
-      hydrateMesaEcosystemCoverageRows(document, extractRawAoiScopeId(aoi.id), aoi.name).map(
-        (row) => [
-          slugify(row.feature),
-          {
-            relativeHeld: row.relativeHeld,
-            totalAmount: row.totalAmount,
-            absoluteHeld: row.absoluteHeld,
-          },
-        ],
-      ),
+      cellRows.map((row) => [
+        slugify(row.feature),
+        {
+          relativeHeld: row.relativeHeld,
+          totalAmount: row.totalAmount,
+          absoluteHeld: row.absoluteHeld,
+        },
+      ]),
     );
     if (mesaRows.size === 0) {
       return rowsByView;
@@ -3064,6 +3400,7 @@ export class PanelSwitcherComponent {
             document.targetContext.relativeTargetsByType['species'],
           )
         : this.localizedText('analysis.overview.goalsWidget.targetUnknown'),
+      targetPercent: null,
       metCount: 0,
       totalCount: 0,
       pctMet: null,
@@ -4624,6 +4961,21 @@ export class PanelSwitcherComponent {
           return;
         }
         this.knownAoiMesaEcosystemDocument.set(result.status === 'loaded' ? result.document : null);
+        this.loadKnownAoiMesaRegionDocument(request);
+      });
+  }
+
+  private loadKnownAoiMesaRegionDocument(request: Extract<MecRequest, { kind: 'load' }>): void {
+    if (!this.knownAoiMesaEcosystemDocument()?.planningCellAreaKm2) {
+      return;
+    }
+    this.mesaEcosystemCoverage
+      .load(request.solutionId, 'siraps')
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe((result) => {
+        if (this.knownAoiMesaEcosystemDocument()?.solutionId === request.solutionId) {
+          this.knownAoiMesaRegionDocument.set(result.status === 'loaded' ? result.document : null);
+        }
       });
   }
 

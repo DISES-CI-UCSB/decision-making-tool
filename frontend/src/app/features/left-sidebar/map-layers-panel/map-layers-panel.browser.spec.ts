@@ -1,6 +1,5 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
   provideTranslateLoader,
   provideTranslateService,
@@ -43,7 +42,6 @@ describeInBrowser('MapLayersPanel Add responsiveness in Chromium', () => {
     await TestBed.configureTestingModule({
       imports: [MapLayersPanelComponent],
       providers: [
-        provideNoopAnimations(),
         provideTranslateService({
           lang: 'en',
           fallbackLang: 'en',

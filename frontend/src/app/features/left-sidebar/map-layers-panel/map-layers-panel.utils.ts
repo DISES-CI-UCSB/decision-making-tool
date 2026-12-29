@@ -1,3 +1,4 @@
+import { ECOSYSTEM_SERVICE_FEATURE_IDS } from '@core/models/ecosystem-service-layers';
 import { canShowSirapScopedLayer, type RuntimeLayerManifestRenderingConfig } from '@core/models';
 import { solutionIndicatesOmec } from '@core/models/solution-included-areas.utils';
 import type { MapSyncDescriptor } from './map-layers-panel-map-sync';
@@ -394,7 +395,10 @@ const SCENARIO_CONSIDERABLE_LAYER_IDS = buildConsideredLayerIdSet([
   'soc-human-footprint',
   'layer-species',
   'species',
+  ...ECOSYSTEM_SERVICE_FEATURE_IDS,
 ]);
+
+const ECOSYSTEM_SERVICE_FAMILY_IDS = buildConsideredLayerIdSet([...ECOSYSTEM_SERVICE_FEATURE_IDS]);
 
 const STRATEGIC_ECOSYSTEM_FAMILY_IDS = buildConsideredLayerIdSet([
   'layer-strategic-ecosystems',
@@ -531,6 +535,11 @@ export function scenarioLayerStatus(
 
   const isStrategicEcosystemRow = aliases.some((id) => STRATEGIC_ECOSYSTEM_FAMILY_IDS.has(id));
   if (isStrategicEcosystemRow && consideredIds.has('strategic_ecosystems')) {
+    return 'considered';
+  }
+
+  const isEcosystemServiceRow = aliases.some((id) => ECOSYSTEM_SERVICE_FAMILY_IDS.has(id));
+  if (isEcosystemServiceRow && consideredIds.has('ecosystem_services')) {
     return 'considered';
   }
 

@@ -4,6 +4,10 @@ The summary CSV is the canonical source for target-hit reporting. It contains
 one row per conservation feature with target, held, shortfall, and met fields.
 This module reshapes those rows into a JSON document that is easier for the app
 to load than a large CSV while keeping the existing metrics cache lightweight.
+
+The CSV does not say how much of an ecosystem's held amount was already
+protected. For land solutions the CLI counts that from the solution raster and
+adds it to each ecosystem row (see ecosystem_held_split.py).
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from path_contracts import (
     solution_public_url,
 )
 from solution_domain import SolutionDomain, is_batch_solution, solution_domain
+from public_data_host import public_data_url
 from release_config import load_release_config
 from solution_catalog import (
     SolutionCatalog,
@@ -53,6 +58,8 @@ GOALS_FORMAT = "conservation-goals-v1"
 # Bumping this invalidates resumable goals documents built under an older policy.
 GOALS_SPECIES_ROW_POLICY = "exclude-met-with-zero-held-and-zero-range-v2"
 GOALS_PROVENANCE_FORMAT = "conservation-goals-provenance-v1"
+#: Bumping this invalidates resumable land goals documents built without the current split.
+GOALS_ECOSYSTEM_SPLIT_POLICY = "planning-cells-by-solution-raster-value-v1"
 GOALS_SUFFIX = ".goals.json"
 GENERATED_ROOT = Path("data/metrics/generated")
 DEFAULT_GOALS_OUTPUT_DIR = GENERATED_ROOT / "goals"
@@ -60,9 +67,11 @@ DEFAULT_GOALS_BLOB_DIRECTORY = "metrics/goals"
 DEFAULT_LOCAL_MANIFEST = Path(
     "development-artifacts/layer-manifest/staging/nick-runs-2026-05-27-compact-metrics.json"
 )
-PUBLIC_BLOB_HOST = "https://aagibolq28slyfof.public.blob.vercel-storage.com"
-SPECIES_CSV_URL = (
-    f"{PUBLIC_BLOB_HOST}/inputs/features/species/biomod_spp_ranges_updatedIUCN.csv"
+SPECIES_CSV_URL = public_data_url("inputs/features/species/biomod_spp_ranges_updatedIUCN.csv")
+#: Pins the science team's ecosystem raster on the 1 km planning grid (address and SHA-256).
+#: inputs/features/ecosystems/ecosistemas_IAVH_2024.tif has the same name but is the EPSG:4326 map.
+PLANNING_GRID_INPUTS_CONTRACT = Path(
+    "data/metrics/release-specs/solutions-v3-0-0/coverage-parity-contract.json"
 )
 THREATENED_IUCN_STATUSES = frozenset({"CR", "EN", "VU"})
 EXCLUDED_SPECIES_CLASSES = frozenset({"Actinopteri"})
@@ -370,6 +379,7 @@ def _goals_provenance(
     summary_csv_url: str,
     summary_csv_sha256: str,
     species_csv_sha256: str | None,
+    ecosystem_split: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     catalog_entry = catalog.by_id[str(solution["id"])]
     descriptor = {
@@ -391,7 +401,9 @@ def _goals_provenance(
             "sha256": species_csv_sha256,
         },
     }
-    return {
+    if ecosystem_split is not None:
+        descriptor["ecosystemSplit"] = ecosystem_split
+    provenance = {
         "format": GOALS_PROVENANCE_FORMAT,
         "releaseId": catalog.release_id,
         "catalogBinding": catalog_binding(catalog),
@@ -402,6 +414,24 @@ def _goals_provenance(
         "speciesCsvSha256": species_csv_sha256,
         "inputSignature": canonical_sha256(descriptor),
     }
+    if ecosystem_split is not None:
+        provenance["ecosystemSplit"] = ecosystem_split
+    return provenance
+
+
+def _ecosystem_split_is_valid(feature: dict[str, Any]) -> bool:
+    """A row either has no split, or both parts and they add up to its held amount."""
+
+    if "absolutePreExisting" not in feature and "absoluteNewPrioritizr" not in feature:
+        return True
+    parts = (
+        feature.get("absolutePreExisting"),
+        feature.get("absoluteNewPrioritizr"),
+        feature.get("absoluteHeld"),
+    )
+    return all(
+        isinstance(part, (int, float)) and not isinstance(part, bool) for part in parts
+    ) and abs(parts[0] + parts[1] - parts[2]) <= 1e-6
 
 
 def _goal_count_is_valid(value: Any, *, species: bool = False) -> bool:
@@ -491,6 +521,11 @@ def goals_document_is_complete(
             by_type[key]["totalCount"] == row_counts[key]
             for key in ("strategicEcosystems", "ecosystems", "other")
         )
+    ):
+        return False
+    if not all(
+        isinstance(feature, dict) and _ecosystem_split_is_valid(feature)
+        for feature in features["ecosystems"]
     ):
         return False
     required_feature_fields = {
@@ -903,6 +938,47 @@ def _sha256_path(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _pinned_ecosystem_input(
+    repo_root: Path,
+    kind: str,
+    override: Path | None,
+    cache_dir: Path,
+    *,
+    force: bool,
+) -> tuple[Path, str]:
+    """Path and SHA-256 of the contract's ecosystem "raster" or "catalog", checked against its pin."""
+
+    contract = json.loads((repo_root / PLANNING_GRID_INPUTS_CONTRACT).read_text(encoding="utf-8"))
+    pin = contract["ecosystems"][kind]
+    path = override or cached_download(pin["url"], cache_dir, force=force).path
+    sha256 = _sha256_path(path)
+    if sha256 != pin["sha256"]:
+        raise SystemExit(
+            f"[goals] ERROR: ecosystem {kind} {path} has SHA-256 {sha256}, expected {pin['sha256']}"
+        )
+    return path, sha256
+
+
+def _solution_raster_path(
+    solution: dict[str, Any],
+    cache_dir: Path,
+    *,
+    expected_sha256: str | None,
+    force: bool,
+) -> Path:
+    url = str(solution.get("displayUrl") or "")
+    if not url:
+        raise ValueError("solution has no displayUrl, so its ecosystem split cannot be counted")
+    if not url.startswith(("http://", "https://")):
+        path, sha256 = Path(url), _sha256_path(Path(url))
+    else:
+        download = cached_download(url, cache_dir, force=force)
+        path, sha256 = download.path, download.sha256
+    if expected_sha256 and sha256 != expected_sha256:
+        raise ValueError(f"solution raster {url} has SHA-256 {sha256}, expected {expected_sha256}")
+    return path
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     manifest_source = parser.add_mutually_exclusive_group()
@@ -939,6 +1015,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_GOALS_BLOB_DIRECTORY,
         help=f"Future Blob prefix recorded in the report (default: {DEFAULT_GOALS_BLOB_DIRECTORY}).",
     )
+    for flag, what in (("--ecosystem-raster", "raster"), ("--ecosystem-ids", "ID table")):
+        parser.add_argument(
+            flag,
+            type=Path,
+            default=None,
+            help=f"Local copy of the pinned ecosystem {what}; downloaded when omitted.",
+        )
     parser.add_argument("--release-id", default=None)
     parser.add_argument("--solution-catalog", type=Path, default=None)
     parser.add_argument("--release-plan", type=Path, default=None)
@@ -1058,6 +1141,28 @@ def main(argv: list[str] | None = None) -> int:
         species_csv_sha256 = species_download.sha256
         species_records = load_goal_species_records(species_download.path)
 
+    splitter = None
+    ecosystem_split: dict[str, str] | None = None
+    if any(solution_domain(solution) == "land" for solution in solutions):
+        # Imported here so reading or checking goals documents needs no raster libraries.
+        from ecosystem_held_split import EcosystemHeldSplitter
+
+        raster_path, raster_sha256 = _pinned_ecosystem_input(
+            repo_root, "raster", args.ecosystem_raster, cache_dir, force=args.force_download
+        )
+        ids_path, ids_sha256 = _pinned_ecosystem_input(
+            repo_root, "catalog", args.ecosystem_ids, cache_dir, force=args.force_download
+        )
+        splitter = EcosystemHeldSplitter(
+            ecosystem_raster_path=raster_path,
+            ecosystem_ids_path=ids_path,
+        )
+        ecosystem_split = {
+            "policy": GOALS_ECOSYSTEM_SPLIT_POLICY,
+            "ecosystemRasterSha256": raster_sha256,
+            "ecosystemIdsSha256": ids_sha256,
+        }
+
     entries: list[dict[str, Any]] = []
     failures: list[dict[str, str]] = []
     for solution in solutions:
@@ -1079,6 +1184,11 @@ def main(argv: list[str] | None = None) -> int:
                     summary_csv_sha256=summary_csv_sha256,
                     species_csv_sha256=(
                         species_csv_sha256
+                        if solution_domain(solution) == "land"
+                        else None
+                    ),
+                    ecosystem_split=(
+                        ecosystem_split
                         if solution_domain(solution) == "land"
                         else None
                     ),
@@ -1105,6 +1215,20 @@ def main(argv: list[str] | None = None) -> int:
                     species_records=species_records,
                     summary_csv_url=summary_csv_url,
                 )
+                if splitter is not None and solution_domain(solution) == "land":
+                    splitter.add_to(
+                        doc,
+                        _solution_raster_path(
+                            solution,
+                            cache_dir,
+                            expected_sha256=(
+                                catalog.by_id[solution_id].raster_sha256
+                                if catalog is not None
+                                else solution.get("rasterSha256")
+                            ),
+                            force=args.force_download,
+                        ),
+                    )
                 if goals_provenance is not None:
                     doc["goalsProvenance"] = goals_provenance
                 local_path = write_goals_document(output_dir, solution_id, doc)

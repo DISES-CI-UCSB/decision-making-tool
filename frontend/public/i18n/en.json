@@ -403,6 +403,12 @@
         "targetUnknown": "Target pending",
         "loading": "Loading target breakdown...",
         "unavailable": "Target breakdown is not available for this scenario yet.",
+        "ecosystemServices": "Ecosystem services",
+        "ecosystemServicesMetricsMethod": "Share of each service's national total inside this scenario, from its published metrics. Can differ by about 1 point from the figure used when the service is targeted.",
+        "services": {
+          "carbono": "Carbon storage",
+          "agua_dulce": "Groundwater recharge"
+        },
         "strategicEcosystems": "Strategic ecosystems",
         "ecosystems": "Ecosystems",
         "species": "Species",
@@ -415,6 +421,10 @@
           "targetProgressTitle": "Selected target progress",
           "targetProgressUnavailable": "Authoritative target progress is unavailable for this regional scenario.",
           "targetLabel": "Target {{percent}}",
+          "summary": {
+            "met": "{{met}} of {{total}} targets met",
+            "notMet": "{{count}} not met"
+          },
           "targets": {
             "strategic-ecosystems": "Strategic ecosystems",
             "dry-forest": "Tropical dry forest",
@@ -464,8 +474,11 @@
           "dryForest": "Tropical dry forest",
           "mangroves": "Mangroves"
         },
-        "legend17": "Reached 17% coverage",
-        "legend30": "Reached 30% coverage",
+        "legend17": "17% coverage",
+        "legend30": "30% coverage",
+        "below17": "Below 17% coverage",
+        "reached17": "Reached 17% coverage",
+        "reached30": "Reached 30% coverage",
         "ofTotal": "of {{total}}",
         "rangeCoverageAriaLabel": "{{reached17}} of {{total}} features reached 17% coverage; {{reached30}} reached 30% coverage.",
         "modal": {
@@ -834,7 +847,7 @@
         "custom": "Custom AOI"
       },
       "selection": {
-        "title": "Click a known AOI on the map or draw a custom polygon",
+        "title": "Click a known AOI on the map, or draw or upload a custom polygon",
         "layerHintPrefix": "To click on a known AOI, first add a layer from the ",
         "layerHintBoundariesLabel": "Administrative Boundaries",
         "layerHintMiddle": " section on the left by clicking ",
@@ -848,7 +861,22 @@
         "cancelButton": "Cancel",
         "cancelAriaLabel": "Cancel drawing the custom area",
         "clearButton": "Clear area",
-        "clearAriaLabel": "Clear the custom area"
+        "clearAriaLabel": "Clear the custom area",
+        "uploadButton": "Upload shapefile",
+        "uploadAriaLabel": "Upload a shapefile as the area of interest",
+        "uploadReading": "Reading file…",
+        "uploadHint": "To upload, choose a .zip, or the .shp and .prj files together.",
+        "simplifiedNotice": "The uploaded shape was very detailed, so it was simplified slightly.",
+        "assumedLonLatNotice": "No .prj file was included, so the coordinates were read as longitude and latitude.",
+        "uploadErrors": {
+          "noShp": "No .shp file found. Choose a .zip, or the .shp and .prj files together.",
+          "missingPrj": "This shapefile needs its .prj file. Select it together with the .shp.",
+          "badProjection": "The map projection in the .prj file could not be read. Re-export the shapefile in WGS 84.",
+          "noPolygons": "The shapefile has no polygons.",
+          "tooLarge": "The files are over 50 MB.",
+          "tooDetailed": "This shape is too detailed. Simplify it and upload it again.",
+          "unreadable": "The shapefile could not be read."
+        }
       },
       "emptyMetricsTitle": "AOI metrics are not ready",
       "emptyMetricsDescription": "AOI metrics appear here once both a scenario and an area of interest are available.",
@@ -1761,6 +1789,7 @@
       "speciesBiodiversity": "Species & Biodiversity",
       "ecosystems": "Ecosystems",
       "marineEcosystems": "Marine Ecosystems",
+      "environmentalServices": "Environmental Services",
       "culturalEthnicTerritories": "Collective territories and peasant reserve zones",
       "costs": "Human Activity and Land Use"
     },

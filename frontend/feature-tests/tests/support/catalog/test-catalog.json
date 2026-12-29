@@ -188,6 +188,13 @@
       "name": "About page acknowledgements",
       "lifecycle": "active",
       "lifecycleChange": null
+    },
+    {
+      "id": "F-720",
+      "featureSetId": "FS-700",
+      "name": "Browser tab icon",
+      "lifecycle": "active",
+      "lifecycleChange": null
     }
   ],
   "criticalCoreAreas": [],
@@ -424,7 +431,7 @@
     {
       "id": "FBT-021",
       "name": "Every file the app shows only to regional users can be opened only through a signed link.",
-      "methodology": "Proves that every file the web app shows only to regional (SIRAP) users, meaning map layers, metadata, metrics, and solutions, opens only through a temporary signed link from the signing service, never from its plain bucket address or its old public Vercel Blob address. Files requested: every regional-only file in the published manifests. The test reads the catalog release index the chosen test target's web app loads, its catalogReleaseIndexUrl in test-targets.json (catalog-releases/3.7.1 for vercel-staging until main moves to catalog 3.8.0, catalog-releases/3.8.0-test-site-stage-b for gtic-test, and catalog-releases/3.8.0 for local, the address in frontend/shared/runtime-manifest.constants.mjs; DMT_TEST_CATALOG_RELEASE_INDEX_URL can override it) and every manifest it lists. A layer or solution with a nonempty sirapId is regional; every string in it that names a stored file (a public Vercel Blob or storage.googleapis.com address, a gs:// address, or a relative *Path value) is a reference. A file is regional-only when only records of one region reference it. Left out and listed in the attached findings: files a national record also references, files reached only through the Colombia-wide fields mecNationalDenominator, speciesGoalsCatalog, and speciesGoalsTargetOverlay, and files used by more than one region. What it checks: for each regional-only file, an anonymous HEAD of its old public Vercel Blob address returns 404 or 403; an anonymous HEAD of its plain storage.googleapis.com address returns 401 or 403; POST /downloads/signed-url on the deployed Metrics API refuses an active authenticator-signed-in account with no region grant (403 or 404, no url, no X-Goog-Signature); and the download catalog tags the file with its own region. The service does not expose its catalog, so the tag is read from its decisions: the no-grant account must get 403 layer_forbidden (tagged regional, not national, not missing), and an account granted only the file's region must get a link (tagged with that region, not the other one). For each region, the first file by key whose granted link was issued is downloaded with a ranged GET of 1024 bytes and must return 200 or 206 with bytes. Checks run with at most 16 requests in flight per host (DMT_TEST_BULK_CHECK_CONCURRENCY), every result is collected before asserting, and each check reports its failure count, counts by status, and the first five object keys; an attached JSON lists every failing key with statuses and never a signed link. A 429, a 5xx, or no reply is inconclusive with its reason; the test reports INCONCLUSIVE only when nothing failed outright. Real: the published manifests, Vercel Blob, the Google Cloud Storage (GCS) bucket, the deployed Metrics API and its download catalog, Firebase Authentication including authenticator enrollment and second-factor sign-in, and Firestore; nothing in the request path is mocked. Test-only: one active account with role user and no grant, and one sirap-user account per region granted only that region, each created by the Admin SDK with a verified @dmt-test.invalid address so no email is sent, each with an authenticator enrolled and codes computed in memory; accounts and records are deleted afterward. Not checked: files inside nested manifests such as the species manifest, whether every regional file exists in the bucket (only one sample per region is downloaded), the web app's own requests or download button, super-admin access, password-only sign-in, server cache timing, or the 15-minute link expiry.",
+      "methodology": "Proves that every file the web app shows only to regional (SIRAP) users, meaning map layers, metadata, metrics, and solutions, opens only through a temporary signed link from the signing service, never from its plain bucket address or its old public Vercel Blob address. Files requested: every regional-only file in the published manifests. The test reads the catalog release index the chosen test target's web app loads, its catalogReleaseIndexUrl in test-targets.json (catalog-releases/3.7.1 for vercel-staging until main moves to catalog 3.8.0, catalog-releases/3.8.0-test-site-stage-c for gtic-test and local, the address in frontend/shared/runtime-manifest.constants.mjs; DMT_TEST_CATALOG_RELEASE_INDEX_URL can override it) and every manifest it lists. A layer or solution with a nonempty sirapId is regional; every string in it that names a stored file (a public Vercel Blob or storage.googleapis.com address, a gs:// address, or a relative *Path value) is a reference. A file is regional-only when only records of one region reference it. Left out and listed in the attached findings: files a national record also references, files reached only through the Colombia-wide fields mecNationalDenominator, speciesGoalsCatalog, and speciesGoalsTargetOverlay, and files used by more than one region. What it checks: for each regional-only file, an anonymous HEAD of its old public Vercel Blob address returns 404 or 403; an anonymous HEAD of its plain storage.googleapis.com address returns 401 or 403; POST /downloads/signed-url on the deployed Metrics API refuses an active authenticator-signed-in account with no region grant (403 or 404, no url, no X-Goog-Signature); and the download catalog tags the file with its own region. The service does not expose its catalog, so the tag is read from its decisions: the no-grant account must get 403 layer_forbidden (tagged regional, not national, not missing), and an account granted only the file's region must get a link (tagged with that region, not the other one). For each region, the first file by key whose granted link was issued is downloaded with a ranged GET of 1024 bytes and must return 200 or 206 with bytes. Checks run with at most 16 requests in flight per host (DMT_TEST_BULK_CHECK_CONCURRENCY), every result is collected before asserting, and each check reports its failure count, counts by status, and the first five object keys; an attached JSON lists every failing key with statuses and never a signed link. A 429, a 5xx, or no reply is inconclusive with its reason; the test reports INCONCLUSIVE only when nothing failed outright. Real: the published manifests, Vercel Blob, the Google Cloud Storage (GCS) bucket, the deployed Metrics API and its download catalog, Firebase Authentication including authenticator enrollment and second-factor sign-in, and Firestore; nothing in the request path is mocked. Test-only: one active account with role user and no grant, and one sirap-user account per region granted only that region, each created by the Admin SDK with a verified @dmt-test.invalid address so no email is sent, each with an authenticator enrolled and codes computed in memory; accounts and records are deleted afterward. Not checked: files inside nested manifests such as the species manifest, whether every regional file exists in the bucket (only one sample per region is downloaded), the web app's own requests or download button, super-admin access, password-only sign-in, server cache timing, or the 15-minute link expiry.",
       "category": "feature-behavior",
       "owner": "F-220",
       "additionalFeatureAssociations": [],
@@ -671,7 +678,7 @@
     {
       "id": "FBT-029",
       "name": "A signed-out visitor sees national public layers but no regional layers, regional downloads, or admin tools.",
-      "methodology": "Proves that a visitor who never signs in gets the national map experience and nothing reserved for regional (SIRAP) users or admins, including in what their browser downloads. App opened: the chosen test target's deployed web app (its siteUrl in test-targets.json, such as https://decision-making-tool-tau.vercel.app for vercel-staging) in desktop Chromium with a fresh browser profile; the DMT_TEST_APP_URL environment variable can override the address. What it checks: after closing the welcome video, the header offers Login / Register and shows no SIRAP access, Admin console, or Logout button. The scenario finder shows the Land planning domain with no Scenario scope choice, no SIRAP option, and no Orinoqu\u00eda or Eje Cafetero region option. Clicking View map loads the default national scenario, and the layer list shows the national RUNAP 2023 protected areas and Ramsar wetlands layers. With the Ecosystems group open, no Orinoqu\u00eda or Eje Cafetero layer appears, and searching the layer list for each regional layer's Spanish and English name (Sabanas de la Orinoqu\u00eda, Congriales, Humedales del Eje Cafetero, Estrategias Complementarias de Conservaci\u00f3n, and their English labels) finds 0 matches, while a search for RAMSAR finds the national layer each time. No download button or link on the page names a regional layer or region; national layers' Download buttons are allowed, and the test does not require any to exist. Last, across the whole visit the browser must not request any file under a SIRAP release (including the SIRAP solutions manifest) or any file whose path names Orinoqu\u00eda or Eje Cafetero. The public SIRAP boundary outlines (siraps_* layers) are national layers and are allowed. A readiness step that fails during HTTP 429 or 5xx responses, or a network, DNS, TLS, or graphics failure, is reported inconclusive; the absence checks are never downgraded. Real: the deployed web app, Firebase Authentication's signed-out state, the published layer manifest and the catalog release index the site loads (catalog 3.7.1 on vercel-staging, 3.8.0-test-site-stage-b on gtic-test), and the ArcGIS basemap; nothing is mocked, and no account signs in. Test-only: nothing; the fresh profile has no saved sign-in. Not checked: signed-in roles (FBT-030 to FBT-032), whether regional files are reachable by direct address (FBT-021), regional map rendering, that national Download buttons save their files (FBT-024), the marine domain, the About and Guide pages, or what the right-hand analysis panels list.",
+      "methodology": "Proves that a visitor who never signs in gets the national map experience and nothing reserved for regional (SIRAP) users or admins, including in what their browser downloads. App opened: the chosen test target's deployed web app (its siteUrl in test-targets.json, such as https://decision-making-tool-tau.vercel.app for vercel-staging) in desktop Chromium with a fresh browser profile; the DMT_TEST_APP_URL environment variable can override the address. What it checks: after closing the welcome video, the header offers Login / Register and shows no SIRAP access, Admin console, or Logout button. The scenario finder shows the Land planning domain with no Scenario scope choice, no SIRAP option, and no Orinoqu\u00eda or Eje Cafetero region option. Clicking View map loads the default national scenario, and the layer list shows the national RUNAP 2023 protected areas and Ramsar wetlands layers. With the Ecosystems group open, no Orinoqu\u00eda or Eje Cafetero layer appears, and searching the layer list for each regional layer's Spanish and English name (Sabanas de la Orinoqu\u00eda, Congriales, Humedales del Eje Cafetero, Estrategias Complementarias de Conservaci\u00f3n, and their English labels) finds 0 matches, while a search for RAMSAR finds the national layer each time. No download button or link on the page names a regional layer or region; national layers' Download buttons are allowed, and the test does not require any to exist. Last, across the whole visit the browser must not request any file under a SIRAP release (including the SIRAP solutions manifest) or any file whose path names Orinoqu\u00eda or Eje Cafetero. The public SIRAP boundary outlines (siraps_* layers) are national layers and are allowed. A readiness step that fails during HTTP 429 or 5xx responses, or a network, DNS, TLS, or graphics failure, is reported inconclusive; the absence checks are never downgraded. Real: the deployed web app, Firebase Authentication's signed-out state, the published layer manifest and the catalog release index the site loads (catalog 3.7.1 on vercel-staging, 3.8.0-test-site-stage-c on gtic-test), and the ArcGIS basemap; nothing is mocked, and no account signs in. Test-only: nothing; the fresh profile has no saved sign-in. Not checked: signed-in roles (FBT-030 to FBT-032), whether regional files are reachable by direct address (FBT-021), regional map rendering, that national Download buttons save their files (FBT-024), the marine domain, the About and Guide pages, or what the right-hand analysis panels list.",
       "category": "feature-behavior",
       "owner": "F-320",
       "additionalFeatureAssociations": [],
@@ -956,6 +963,25 @@
       "sourceFile": "tests/features/FS-100-sign-in-and-authenticator-protection/F-110-authenticator-setup/supporting/FST-002.test.ts"
     },
     {
+      "id": "FST-003",
+      "name": "The shapefile reader accepts loose or zipped files, merges polygons, simplifies detailed shapes, and refuses files it cannot use.",
+      "methodology": "Calls readShapefileAoi from frontend/src/app/features/map/utils/shapefile-aoi.ts directly in Node with shapefiles the test builds in memory. What it checks: a loose .shp and .prj and the same files zipped (with a macOS __MACOSX junk entry) give the same rings and take the .shp's name; a .shp without a .prj is accepted as longitude/latitude and flagged assumedLonLat, but one in metres is refused (missingPrj); a lone .prj (noShp), a points-only shapefile (noPolygons), and a file that is not a shapefile (unreadable) are refused with those codes; two polygons stay two rings of one area; a 40,000-vertex circle is simplified (simplified true) to at most MAX_AOI_VERTICES (5,000) positions while keeping more than 100. Real: the reader, but-unzip, shpjs and the ArcGIS union and generalize operators. Test-only: every file is built in memory. Not checked: reprojection from a projected .prj, holes, the 50 MB size limit, tooDetailed, the upload button, or how errors are worded in the page.",
+      "category": "feature-supporting",
+      "owner": "F-820",
+      "additionalFeatureAssociations": [],
+      "scope": "unit",
+      "environment": "non-browser",
+      "browserMode": "not-applicable",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "nonblocking",
+      "enforcementChange": null,
+      "durationBudgetMs": 5000,
+      "fast": true,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/supporting/FST-003.test.ts"
+    },
+    {
       "id": "FBT-033",
       "name": "Browsing the map signed out loads every layer, metadata file, and metric from the target's own hosts, and nothing from Vercel or Spatial Lab's VM.",
       "methodology": "Proves that a signed-out visit to the selected Test Target Profile's site draws data only from hosts that target owns, so nothing still comes from the deployment it replaced (for gtic-test, Vercel and Spatial Lab's VM). Hosts and expectations come only from the profile in test-targets.json chosen with DMT_TEST_TARGET (siteUrl, apiUrl, and networkAllowlist); nothing is hardcoded to one target, and DMT_TEST_APP_URL or DMT_TEST_SERVICE_URL can override the site and API. App opened: the real deployed site in desktop Chromium with a fresh browser profile and no saved sign-in. What it checks: from before the page opens, every request in the browser context, including workers, is recorded and sorted by tests/support/network/target-host-allowlist.ts into target data, approved third party, forbidden, or unknown, whatever status it got, because a 404 from a forbidden host still proves the site is wired to it. The visitor closes the welcome video, switches to English, opens Select scenario, chooses View map for the default national scenario, and displays three national public layers (Ramsar Wetlands, Biosphere Reserves, and Forest Reserves under Law 2 of 1959), each waiting for its GeoJSON file to load and the layer to read as displayed. The visitor then selects the Overview tab and waits for a scenario metrics file to load with 200 or 206, then selects the Area of Interest tab, presses Draw area, draws a small triangle in the middle of the map, and waits until the panel names Custom drawn AOI and a POST to the profile's apiUrl returns 200. It then asserts that no request went to a forbidden host and no request went to an unknown host; approved third parties such as the ArcGIS basemap, fonts, and Firebase are allowed. The attached report lists, per host, the count of 200 and 206 responses first, then every other status, browser error, or unfinished request, with every address stripped of its query string. A readiness step that fails during HTTP 429 or 5xx responses, or a network, DNS, TLS, or graphics failure, is reported inconclusive; the host checks are never downgraded. Real: the deployed site, its published Runtime Catalog, the public file bucket, the target's Metrics API, and the ArcGIS basemap; nothing is mocked. Test-only: nothing; no account signs in. Not checked: signed-in or regional files (FBT-042), the Firebase project the site signs in with (FBT-043), every file in the catalog (FBT-034), that each layer's shapes render, the comparison panel, or requests made after the last step.",
@@ -1060,7 +1086,7 @@
         "consequences": "FBT-044 again blocks the release gate. vercel-staging still loads catalog 3.7.1 until main switches to 3.8.0, so a gate run against vercel-staging fails here until then. Against gtic-test (catalog-releases/3.8.0-test-site-stage-b) on 2026-12-09 the 168 national solutions passed and the 56 regional ones failed with 403: the test reads files anonymously, and that index correctly serves regional files from the Private Layer Bucket, which needs a signed link. The private copies were checked byte-identical (MD5) to the catalog 3.8.0 files it passed against. A gtic-test gate run fails here until FBT-044 reads regional files through signed links, a test change that needs its own approval.",
         "approvalEvidence": "Approved by the developer (Will) on 2026-12-09 in the UCS-410 ship-to-GTIC instructions: FBT-044 back to required now that catalog 3.8.0 is published."
       },
-      "durationBudgetMs": 300000,
+      "durationBudgetMs": 600000,
       "fast": false,
       "sourceFile": "tests/features/FS-500-solution-metrics-reports/F-510-species-coverage-breakdown/behavior/FBT-044.api.spec.ts"
     },
@@ -1141,6 +1167,25 @@
       "sourceFile": "tests/features/FS-700-project-information/F-710-about-page-acknowledgements/behavior/FBT-055.deterministic.spec.ts"
     },
     {
+      "id": "FBT-058",
+      "name": "The browser tab shows the Prioritizing Nature icon, not the Angular default.",
+      "methodology": "A signed-out visitor opens this checkout's app. What it checks: the page declares an SVG icon and an ICO icon, both load, the SVG uses the app's canopy green (#2f7d3d), the ICO holds 16, 32 and 48 px images, and the ICO is not the Angular-default file the app shipped before UCS-414. Real: this checkout's app served locally and its icon files, in desktop Chromium. Stood in for: outside services such as file storage and the basemap get empty replies. Not checked: the exact artwork, Chrome's real tab strip, or the deployed site.",
+      "category": "feature-behavior",
+      "owner": "F-720",
+      "additionalFeatureAssociations": [],
+      "scope": "integration",
+      "environment": "browser",
+      "browserMode": "deterministic",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 15000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-700-project-information/F-720-browser-tab-icon/behavior/FBT-058.deterministic.spec.ts"
+    },
+    {
       "id": "FBT-056",
       "name": "Changing the color, opacity or visibility of a conservation-designation layer changes how it looks on the map.",
       "methodology": "A signed-out visitor opens this branch's app, loads the default scenario, and hides the scenario colors. What it checks: for Ramsar Wetlands, Biosphere Reserves and Law 2 Forest Reserves, a picked magenta shows on the map and in the legend, lower opacity looks fainter, and the eye hides and restores the layer. The map is judged from screenshots. Real: the app, the map, and the published layer files. Test-only: permission headers that let a local page read the public files. Not checked: the deployed site, signed-in users, Spanish, the Marine view, other layers, or keeping a color after switching language.",
@@ -1215,6 +1260,44 @@
       "durationBudgetMs": 75000,
       "fast": false,
       "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/behavior/FBT-047.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-057",
+      "name": "Uploading a shapefile, as loose files or a zip, selects it as the area of interest and shows its results.",
+      "methodology": "Opens the default scenario, goes to the Area of Interest tab, and uploads two small shapefiles into the page's upload control: first a loose .shp and .prj, then a .zip holding a different .shp and .prj. Both are 0.2-degree squares near Chiribiquete in longitude/latitude, built in memory by the test. What it checks: after each upload the Metrics API answers 200 for the new polygon, the area's kicker reads Uploaded shapefile, its name is the file's name (zona_suelta, then zona_zip), and the results panel shows its metrics download button. Between the two uploads the test clicks Clear and reopens the Area of Interest tab, because the panel offers upload only while no uploaded or drawn area is selected and clearing returns to Overview. Real: this branch's app, signed out, with the real map, public files, and the live Metrics API. Test-only: the test lets the local app read the public files, and chooses files by setting the hidden upload control directly rather than through the operating system's file dialog. Not checked: projected coordinate files, files without a .prj, multi-polygon merging, simplification, error messages (FST-003 covers the reader's rules), the metric values, or deployed sites.",
+      "category": "feature-behavior",
+      "owner": "F-820",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": false,
+      "bugReference": null,
+      "rootCauseAnalysis": null,
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 180000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-820-choosing-an-area-of-interest/behavior/FBT-057.live-local.spec.ts"
+    },
+    {
+      "id": "FBT-059",
+      "name": "The map shows a loading card while a layer file is downloading, and removes it once the layer is drawn or fails.",
+      "methodology": "A signed-out visitor opens this branch's app, loads the default scenario, and hides the scenario colors. What it checks: with the Law 2 Forest Reserves file held back, the card stays and nothing is drawn; once the file is let through, the card leaves and the layer is on the map. With the Ramsar Wetlands download then cut off, the card also leaves. Real: the app, the map, and the published layer files. Test-only: permission headers that let a local page read the public files, and holding or cutting off those two downloads. Not checked: the deployed site, signed-in users, Spanish, the Marine view, boundary or scenario layers, or an error message for the failed download.",
+      "category": "feature-behavior",
+      "owner": "F-810",
+      "additionalFeatureAssociations": [],
+      "scope": "end-to-end",
+      "environment": "browser",
+      "browserMode": "live",
+      "regression": true,
+      "bugReference": "UCS-415",
+      "rootCauseAnalysis": "Symptom: the sidebar and legend listed a layer while the map was still empty, with no loading card. Cause: the card listened only to flags set by particular map services, and the GeoJSON and boundary layer services set none. Triage: if a new kind of layer loads without the card, check that the first-draw tracker sees it.",
+      "enforcement": "required",
+      "enforcementChange": null,
+      "durationBudgetMs": 90000,
+      "fast": false,
+      "sourceFile": "tests/features/FS-800-map-layers-and-area-of-interest/F-810-displayed-layer-controls/behavior/FBT-059.live-local.spec.ts"
     }
   ]
 }

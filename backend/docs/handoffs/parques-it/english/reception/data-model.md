@@ -31,7 +31,7 @@ Principal collections (document IDs in braces):
 | `users/{uid}/savedSolutionScenarios/{id}` | Signed-in users’ saved scenarios (user data; include in backups) |
 | `mail` | Reserved for admin-notification documents; nothing in the app writes it now, and client access is denied by rules |
 
-`firestore.rules` also define `manifestStyleRequests`. That collection belongs to the **retired** in-app style editor, not a GTIC operator workflow, and is omitted from the diagram. `accessRequests/{uid}` is the retired account-approval collection: old documents stay stored, rules deny all client access, and it is omitted from the diagram.
+`firestore.rules` also define `manifestStyleRequests`. That collection is left over from the **removed** in-app style editor (nothing reads or writes it), and is omitted from the diagram. `accessRequests/{uid}` is the retired account-approval collection: old documents stay stored, rules deny all client access, and it is omitted from the diagram.
 
 Rules deny unmatched access by default. Super-admin, regional-admin, SIRAP-request, and saved-scenario writes additionally require a Time-based One-Time Password (TOTP) second factor (`sign_in_second_factor` / `second_factor_identifier` on the Firebase token). Those token claims are not Firestore fields.
 

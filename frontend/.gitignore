@@ -41,7 +41,6 @@ firebase-debug.log
 .history/*
 
 # Miscellaneous
-/api/dev/.secrets-probe-handler.cjs
 /.angular/
 .sass-cache/
 /connect.lock
