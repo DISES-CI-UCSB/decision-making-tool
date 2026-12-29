@@ -288,15 +288,15 @@ def admin_revoke_sirap_access(
     sirap_id: str,
     response: Response,
     authorization: str | None = Header(default=None),
-) -> dict[str, Any]:
+) -> dict[str, str]:
     response.headers["Cache-Control"] = "no-store"
     try:
-        user = resolve_workspace_service().revoke_user_sirap_access(
+        result = resolve_workspace_service().revoke_user_sirap_access(
             read_bearer(authorization),
             target_uid=uid,
             sirap_id=sirap_id,
         )
         _invalidate_broker_principal(uid)
-        return {"user": user}
+        return result
     except BrokerError as exc:
         raise _http_error(exc) from None

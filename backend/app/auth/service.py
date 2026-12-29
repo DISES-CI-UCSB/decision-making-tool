@@ -10,7 +10,7 @@ from ..db.database import Database, decode_string_list, encode_string_list, form
 from ..downloads.access import read_app_role
 from ..downloads.errors import BrokerError
 from .google import GoogleTokenVerifier
-from .settings import AuthSettings
+from .settings import TOTP_LOCKOUT_SECONDS, TOTP_MAX_FAILED_ATTEMPTS, AuthSettings
 from .tokens import AuthTokenIssuer, PostgresTokenVerifier, generate_refresh_token, hash_refresh_token
 from .totp import (
     TOTP_ALGORITHM,
@@ -114,11 +114,21 @@ class AuthFlowService:
             row = cur.fetchone()
             if row is None:
                 cur.execute(
-                    "SELECT * FROM users WHERE lower(email) = lower(%s) ORDER BY created_at ASC LIMIT 1",
+                    "SELECT * FROM users WHERE lower(email) = lower(%s) ORDER BY created_at ASC FOR UPDATE",
                     (google_user.email,),
                 )
-                row = cur.fetchone()
-                if row is not None and not row.get("google_sub"):
+                same_email = cur.fetchall()
+                # An email can move to another Google account. Only the Google account ID proves
+                # who this is, so an account that already has one is never opened by email.
+                if any(candidate.get("google_sub") for candidate in same_email):
+                    raise BrokerError(
+                        403,
+                        "google_account_mismatch",
+                        "This email belongs to an account that uses a different Google sign-in. "
+                        "Contact an administrator for help.",
+                    )
+                if same_email:
+                    row = same_email[0]
                     cur.execute(
                         "UPDATE users SET google_sub = %s, updated_at = %s WHERE uid = %s",
                         (google_user.sub, now_db, row["uid"]),
@@ -423,6 +433,7 @@ class AuthFlowService:
         now = self._now_dt()
         now_db = format_timestamp(now, dialect=self._db.dialect)
 
+        # A wrong code is raised after the transaction, so its count is saved, not rolled back.
         with self._db.transaction() as cur:
             cur.execute("SELECT * FROM users WHERE uid = %s", (challenge.uid,))
             user_row = cur.fetchone()
@@ -437,6 +448,7 @@ class AuthFlowService:
                 """
                 SELECT * FROM user_mfa_factors
                 WHERE id = %s AND uid = %s AND factor_type = 'totp' AND status = 'active'
+                FOR UPDATE
                 """,
                 (challenge.factor_id, challenge.uid),
             )
@@ -447,6 +459,9 @@ class AuthFlowService:
                     "auth/missing-multi-factor-info",
                     "This sign-in challenge is no longer valid. Sign in with Google again.",
                 )
+            locked_until = parse_timestamp(factor["locked_until"])
+            if locked_until is not None and locked_until > now:
+                raise self._too_many_codes(locked_until - now)
 
             secret_key = decrypt_totp_secret(str(factor["secret_ciphertext"]), enc_key)
             matched_step = verify_totp_code(
@@ -458,28 +473,64 @@ class AuthFlowService:
                 algorithm=str(factor["algorithm"]),
             )
             if matched_step is None:
-                raise BrokerError(
-                    400,
-                    "auth/invalid-verification-code",
-                    "That code was incorrect or expired. Try the current 6-digit code.",
+                rejection = self._count_wrong_code(cur, factor, now=now)
+            else:
+                self._record_used_step(
+                    cur,
+                    uid=challenge.uid,
+                    factor_id=challenge.factor_id,
+                    step=matched_step,
+                    now_db=now_db,
                 )
+                cur.execute(
+                    "UPDATE user_mfa_factors SET failed_attempts = 0, locked_until = NULL WHERE id = %s",
+                    (challenge.factor_id,),
+                )
+                _, access_token, access_exp, refresh_token = self._create_session_row(
+                    cur,
+                    uid=challenge.uid,
+                    totp_verified=True,
+                    second_factor_id=challenge.factor_id,
+                    now=now,
+                )
+                return {
+                    "status": "authenticated",
+                    "accessToken": access_token,
+                    "expiresAt": access_exp,
+                    "refreshToken": refresh_token,
+                    "user": user_view_from_row(user_row).to_dict(),
+                }
+        raise rejection
 
-            self._record_used_step(cur, uid=challenge.uid, factor_id=challenge.factor_id, step=matched_step, now_db=now_db)
+    def _count_wrong_code(self, cur: Any, factor: dict[str, Any], *, now: datetime) -> BrokerError:
+        """Save one wrong code against the authenticator and return the error to raise."""
+        failed = int(factor["failed_attempts"]) + 1
+        lockout = timedelta(seconds=TOTP_LOCKOUT_SECONDS)
+        locked = failed >= TOTP_MAX_FAILED_ATTEMPTS
+        cur.execute(
+            "UPDATE user_mfa_factors SET failed_attempts = %s, locked_until = %s WHERE id = %s",
+            (
+                0 if locked else failed,
+                format_timestamp(now + lockout, dialect=self._db.dialect) if locked else None,
+                factor["id"],
+            ),
+        )
+        if locked:
+            return self._too_many_codes(lockout)
+        return BrokerError(
+            400,
+            "auth/invalid-verification-code",
+            "That code was incorrect or expired. Try the current 6-digit code.",
+        )
 
-            _, access_token, access_exp, refresh_token = self._create_session_row(
-                cur,
-                uid=challenge.uid,
-                totp_verified=True,
-                second_factor_id=challenge.factor_id,
-                now=now,
-            )
-            return {
-                "status": "authenticated",
-                "accessToken": access_token,
-                "expiresAt": access_exp,
-                "refreshToken": refresh_token,
-                "user": user_view_from_row(user_row).to_dict(),
-            }
+    @staticmethod
+    def _too_many_codes(wait: timedelta) -> BrokerError:
+        return BrokerError(
+            429,
+            "auth/too-many-requests",
+            "Too many incorrect codes. Wait 15 minutes, then try again.",
+            retry_after_seconds=max(1, int(wait.total_seconds())),
+        )
 
     def refresh_session(self, refresh_token: str) -> dict[str, Any]:
         if not refresh_token or len(refresh_token) > 512:

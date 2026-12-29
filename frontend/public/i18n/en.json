@@ -167,13 +167,15 @@
         "popupBlocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site, then try again.",
         "network": "Google sign-in could not reach the network. Check your connection and try again.",
         "tooManyRequests": "Too many sign-in attempts. Wait a few minutes, then try again.",
-        "accountNotActive": "This Google account is not active. Contact an administrator for help."
+        "accountNotActive": "This Google account is not active. Contact an administrator for help.",
+        "googleAccountMismatch": "This email belongs to an account that uses a different Google sign-in. Contact an administrator for help."
       },
       "totpErrors": {
         "retry": "That code was incorrect or expired. Try the current 6-digit code.",
         "format": "Enter the 6-digit code from your authenticator app.",
         "noAuthenticator": "This account needs an authenticator app. SMS is not supported.",
         "restart": "This sign-in challenge expired. Sign in with Google again.",
+        "tooManyCodes": "Too many incorrect codes. Wait 15 minutes, then try again.",
         "userTokenExpired": "This sign-in expired. Sign in with Google again to continue authenticator setup.",
         "unconfirmed": "The authenticator code was not confirmed yet. Keep this QR code and enter the current 6-digit code again.",
         "replaceWarning": "Creating a new QR code stops the Eco Plan Tool entry already in Duo Mobile from working.",

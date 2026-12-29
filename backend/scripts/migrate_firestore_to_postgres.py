@@ -23,6 +23,7 @@ from app.downloads.credentials import load_service_account_info
 @dataclass
 class MigrationSummary:
     users: int = 0
+    inactive_users: int = 0
     sirap_requests: int = 0
     saved_scenarios: int = 0
     manifest_style_requests: int = 0
@@ -53,7 +54,8 @@ def migrate_snapshot(snapshot: dict[str, Any], db: Database) -> MigrationSummary
                 continue
             email = str(raw.get("email") or "").strip() or f"{uid}@migrated.invalid"
             display_name = str(raw.get("displayName") or email).strip()
-            status = "denied" if raw.get("status") == "denied" else "active"
+            # Firestore let in only accounts marked 'active'. Anything else stays locked out.
+            status = "active" if raw.get("status") == "active" else "denied"
             raw_allowed = current_sirap_ids(list(raw.get("allowedSirapIds") or []))
             raw_administered = current_sirap_ids(list(raw.get("administeredSirapIds") or []))
             legacy_is_admin = bool(raw.get("isAdmin") is True or raw.get("isSuperAdmin") is True)
@@ -110,6 +112,7 @@ def migrate_snapshot(snapshot: dict[str, Any], db: Database) -> MigrationSummary
                 ),
             )
             summary.users += 1
+            summary.inactive_users += status != "active"
 
         for uid, updated_by in pending_updated_by:
             cur.execute("UPDATE users SET updated_by = %s WHERE uid = %s", (updated_by, uid))
@@ -292,7 +295,7 @@ def main() -> None:
         db.close()
 
     print(
-        f"Migrated users={summary.users}, sirap_requests={summary.sirap_requests}, "
+        f"Migrated users={summary.users} (not active: {summary.inactive_users}), sirap_requests={summary.sirap_requests}, "
         f"saved_scenarios={summary.saved_scenarios}, manifest_style_requests={summary.manifest_style_requests}"
     )
 

@@ -14,6 +14,7 @@ export const AUTH_ERROR_REQUIRES_RECENT_LOGIN = 'auth/requires-recent-login';
 export const AUTH_ERROR_USER_TOKEN_EXPIRED = 'auth/user-token-expired';
 export const AUTH_ERROR_MISSING_MFA_INFO = 'auth/missing-multi-factor-info';
 export const AUTH_ERROR_SECOND_FACTOR_ALREADY_ENROLLED = 'auth/second-factor-already-in-use';
+export const AUTH_ERROR_TOO_MANY_REQUESTS = 'auth/too-many-requests';
 export const TOTP_ENROLLMENT_EXPIRED_CODE = 'totp/enrollment-expired';
 
 export const TOTP_ISSUER = 'Eco Plan Tool';
@@ -69,6 +70,9 @@ export const TOTP_FORMAT_MESSAGE = 'Enter the 6-digit code from your authenticat
 export const TOTP_NO_HINT_MESSAGE =
   'This account needs an authenticator app. SMS is not supported.';
 export const TOTP_RESTART_MESSAGE = 'This sign-in challenge expired. Sign in with Google again.';
+/** Same text as the backend's lockout error (backend/app/auth/service.py). */
+export const TOTP_TOO_MANY_CODES_MESSAGE =
+  'Too many incorrect codes. Wait 15 minutes, then try again.';
 export const TOTP_USER_TOKEN_EXPIRED_MESSAGE =
   'This sign-in expired. Sign in with Google again to continue authenticator setup.';
 export const TOTP_ENROLLMENT_UNCONFIRMED_CODE = 'totp/enrollment-unconfirmed';
@@ -92,6 +96,7 @@ const TOTP_MESSAGE_KEYS = new Map<string, string>(
     [TOTP_FORMAT_MESSAGE, 'format'],
     [TOTP_NO_HINT_MESSAGE, 'noAuthenticator'],
     [TOTP_RESTART_MESSAGE, 'restart'],
+    [TOTP_TOO_MANY_CODES_MESSAGE, 'tooManyCodes'],
     [TOTP_USER_TOKEN_EXPIRED_MESSAGE, 'userTokenExpired'],
     [TOTP_ENROLLMENT_UNCONFIRMED_MESSAGE, 'unconfirmed'],
     [TOTP_ENROLLMENT_REPLACE_WARNING, 'replaceWarning'],
@@ -194,6 +199,7 @@ export function classifyTotpErrorCode(code: string): TotpErrorKind {
     code === AUTH_ERROR_INVALID_VERIFICATION_ID ||
     code === AUTH_ERROR_CODE_EXPIRED ||
     code === AUTH_ERROR_REQUIRES_RECENT_LOGIN ||
+    code === AUTH_ERROR_TOO_MANY_REQUESTS ||
     code === TOTP_INVALID_FORMAT_CODE
   ) {
     return 'retry';
@@ -205,6 +211,9 @@ export function classifyTotpErrorCode(code: string): TotpErrorKind {
 }
 
 export function totpErrorMessage(code: string, kind: TotpErrorKind): string {
+  if (code === AUTH_ERROR_TOO_MANY_REQUESTS) {
+    return TOTP_TOO_MANY_CODES_MESSAGE;
+  }
   if (code === AUTH_ERROR_REQUIRES_RECENT_LOGIN) {
     return TOTP_RECENT_LOGIN_FAILED_MESSAGE;
   }

@@ -25,7 +25,9 @@ import {
   requireSixDigitTotpCode,
   reuseOpenEnrollment,
   toTotpMfaError,
+  TOTP_TOO_MANY_CODES_MESSAGE,
   totpAccountLabel,
+  totpMessageKey,
   totpSupportCode,
 } from './totp-mfa.service';
 
@@ -70,6 +72,11 @@ describe('TOTP MFA guards', () => {
     expect(totpSupportCode('auth/invalid-verification-code')).toBe('auth/invalid-verification-code');
     expect(totpSupportCode('bad secret')).toBeNull();
     expect(toTotpMfaError(new BackendApiError(400, AUTH_ERROR_INVALID_OTP, TOTP_RETRY_MESSAGE)).kind).toBe('retry');
+    const locked = toTotpMfaError(
+      new BackendApiError(429, 'auth/too-many-requests', TOTP_TOO_MANY_CODES_MESSAGE),
+    );
+    expect(locked.kind).toBe('retry');
+    expect(totpMessageKey(locked.message)).toBe('auth.modal.totpErrors.tooManyCodes');
     expect(TOTP_USER_TOKEN_EXPIRED_MESSAGE).toBeTruthy();
     expect(TOTP_RESTART_MESSAGE).toBeTruthy();
     expect(TOTP_ENROLLMENT_UNCONFIRMED_MESSAGE).toBeTruthy();

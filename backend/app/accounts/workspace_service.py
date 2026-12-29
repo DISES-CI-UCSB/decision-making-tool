@@ -712,17 +712,23 @@ class WorkspaceAccountService:
         *,
         target_uid: str,
         sirap_id: str,
-    ) -> dict[str, Any]:
+    ) -> dict[str, str]:
         identity = self._require_session(bearer_token, require_totp=True)
         now_db = self._now_db()
 
         with self._db.transaction() as cur:
-            self._load_active_actor(cur, identity.uid, require_admin=True, require_sirap_id=sirap_id)
-            cur.execute("SELECT * FROM users WHERE uid = %s", (target_uid,))
+            actor = self._load_active_actor(cur, identity.uid, require_admin=True, require_sirap_id=sirap_id)
+            cur.execute("SELECT * FROM users WHERE uid = %s FOR UPDATE", (target_uid,))
             target_row = cur.fetchone()
-            if target_row is None:
-                raise BrokerError(404, "user_not_found", "User account was not found.")
-            target_view = user_view_from_row(target_row)
+            target_view = user_view_from_row(target_row) if target_row is not None else None
+            # One answer for "no such person", "not in this region" and "super admin", so a
+            # regional admin learns nothing about people outside the region.
+            if (
+                target_view is None
+                or sirap_id not in target_view.allowed_sirap_ids
+                or (target_view.role == "super-admin" and not actor["is_super_admin"])
+            ):
+                raise BrokerError(404, "access_not_found", "That person does not have access to this SIRAP.")
             next_allowed = [item for item in current_sirap_ids(target_view.allowed_sirap_ids) if item != sirap_id]
             next_role = role_for_scopes(
                 next_allowed,
@@ -763,7 +769,4 @@ class WorkspaceAccountService:
                 """,
                 (now_db, identity.uid, now_db, target_uid, sirap_id),
             )
-            cur.execute("SELECT * FROM users WHERE uid = %s", (target_uid,))
-            updated_user = cur.fetchone()
-            assert updated_user is not None
-            return user_view_from_row(updated_user).to_dict()
+        return {"uid": target_uid, "sirapId": sirap_id, "status": "revoked"}

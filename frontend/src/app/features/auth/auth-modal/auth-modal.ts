@@ -73,6 +73,7 @@ const GOOGLE_ERROR_KEYS: Readonly<Record<string, string>> = {
   'auth/user-disabled': ACCOUNT_NOT_ACTIVE_KEY,
   account_disabled: ACCOUNT_NOT_ACTIVE_KEY,
   account_inactive: ACCOUNT_NOT_ACTIVE_KEY,
+  google_account_mismatch: 'auth.modal.errors.googleAccountMismatch',
 };
 
 export type AuthModalState = 'entry' | 'scannerRemovalNotice' | 'mfaEnroll' | 'mfaChallenge';

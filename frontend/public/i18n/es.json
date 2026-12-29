@@ -167,13 +167,15 @@
         "popupBlocked": "Su navegador bloqueó la ventana de inicio de sesión de Google. Permita las ventanas emergentes para este sitio e inténtelo de nuevo.",
         "network": "El inicio de sesión con Google no pudo conectarse a la red. Revise su conexión e inténtelo de nuevo.",
         "tooManyRequests": "Demasiados intentos de inicio de sesión. Espere unos minutos e inténtelo de nuevo.",
-        "accountNotActive": "Esta cuenta de Google no está activa. Contacte a un administrador para obtener ayuda."
+        "accountNotActive": "Esta cuenta de Google no está activa. Contacte a un administrador para obtener ayuda.",
+        "googleAccountMismatch": "Este correo pertenece a una cuenta que usa otro inicio de sesión de Google. Contacte a un administrador para obtener ayuda."
       },
       "totpErrors": {
         "retry": "Ese código era incorrecto o ya venció. Pruebe con el código actual de 6 dígitos.",
         "format": "Ingrese el código de 6 dígitos de su aplicación de autenticación.",
         "noAuthenticator": "Esta cuenta necesita una aplicación de autenticación. No se admiten mensajes SMS.",
         "restart": "Esta verificación de inicio de sesión venció. Inicie sesión con Google de nuevo.",
+        "tooManyCodes": "Demasiados códigos incorrectos. Espere 15 minutos e inténtelo de nuevo.",
         "userTokenExpired": "Este inicio de sesión venció. Inicie sesión con Google de nuevo para continuar la configuración del autenticador.",
         "unconfirmed": "Todavía no se confirmó el código del autenticador. Conserve este código QR e ingrese de nuevo el código actual de 6 dígitos.",
         "replaceWarning": "Si crea un código QR nuevo, la entrada de Eco Plan Tool que ya está en Duo Mobile dejará de funcionar.",

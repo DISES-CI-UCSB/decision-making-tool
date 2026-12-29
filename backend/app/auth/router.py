@@ -134,7 +134,8 @@ def resolve_token_verifier() -> PostgresTokenVerifier:
 
 
 def _http_error(exc: BrokerError) -> HTTPException:
-    headers = {"Retry-After": "10"} if exc.status_code == 503 else None
+    retry_after = exc.retry_after_seconds or (10 if exc.status_code == 503 else None)
+    headers = {"Retry-After": str(retry_after)} if retry_after is not None else None
     return HTTPException(
         status_code=exc.status_code,
         detail={"status": exc.code, "message": exc.message},

@@ -5,10 +5,7 @@ import {
   type SirapAccessRequestStatus,
   type SirapRegionId,
 } from '@core/models';
-import {
-  BackendSessionService,
-  type BackendUserRecord,
-} from '@core/services/backend-session.service';
+import { BackendSessionService } from '@core/services/backend-session.service';
 
 export interface SirapAccessRequestRecord {
   id: string;
@@ -136,7 +133,7 @@ export class SirapAccessService {
   }
 
   async revokeUserAccess(uid: string, sirapId: SirapRegionId): Promise<void> {
-    await this.backendSession.authenticatedJson<{ user: BackendUserRecord }>(
+    await this.backendSession.authenticatedJson<{ status: 'revoked' }>(
       `/admin/users/${encodeURIComponent(uid)}/sirap-access/${encodeURIComponent(sirapId)}/revoke`,
       { method: 'POST' },
     );
