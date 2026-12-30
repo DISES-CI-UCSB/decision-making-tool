@@ -168,7 +168,8 @@
         "network": "Google sign-in could not reach the network. Check your connection and try again.",
         "tooManyRequests": "Too many sign-in attempts. Wait a few minutes, then try again.",
         "accountNotActive": "This Google account is not active. Contact an administrator for help.",
-        "googleAccountMismatch": "This email belongs to an account that uses a different Google sign-in. Contact an administrator for help."
+        "googleAccountMismatch": "This email belongs to an account that uses a different Google sign-in. Contact an administrator for help.",
+        "signInNotAvailable": "Sign-in is not available yet. You can keep using the national maps and metrics without an account."
       },
       "totpErrors": {
         "retry": "That code was incorrect or expired. Try the current 6-digit code.",

@@ -16,6 +16,7 @@ The Spanish end-user manual is still missing (REQ-16). Formal vulnerability anal
 | Common problems and solutions | EXISTS | [faq-and-troubleshooting.md](./faq-and-troubleshooting.md#common-problems-and-solutions) |
 | Frequently asked questions | EXISTS | [faq-and-troubleshooting.md](./faq-and-troubleshooting.md) |
 | Hardware sizing study | EXISTS | [system-administration.md](./system-administration.md#hardware-sizing) plus [performance-results-2026-09-07.md](../performance-results-2026-09-07.md) |
+| Turn on sign-in (PostgreSQL, Google, authenticator) | EXISTS | [turn-on-sign-in.md](./turn-on-sign-in.md) |
 | Firebase project setup (GTIC builds its own project) | EXISTS | [firebase-project-setup.md](./firebase-project-setup.md) (scripts in `frontend/scripts/firebase-setup/`) |
 | Service users and their required permissions | EXISTS | [service-users-and-permissions.md](./service-users-and-permissions.md) (also `firestore.rules`, [usability-testing.md](../usability-testing.md)) |
 | Other | EXISTS | Source repository https://github.com/DISES-CI-UCSB/decision-making-tool.git |

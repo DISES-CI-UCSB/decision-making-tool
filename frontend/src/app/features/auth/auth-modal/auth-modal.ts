@@ -61,6 +61,7 @@ const GOOGLE_BUTTON_UNAVAILABLE_KEY = 'auth.modal.errors.googleButtonUnavailable
 const GOOGLE_BUTTON_MIN_WIDTH = 200;
 const GOOGLE_BUTTON_MAX_WIDTH = 400;
 const SIGN_IN_CANCELLED_KEY = 'auth.modal.errors.signInCancelled';
+const SIGN_IN_NOT_AVAILABLE_KEY = 'auth.modal.errors.signInNotAvailable';
 
 const GOOGLE_ERROR_KEYS: Readonly<Record<string, string>> = {
   'auth/popup-closed-by-user': SIGN_IN_CANCELLED_KEY,
@@ -74,6 +75,9 @@ const GOOGLE_ERROR_KEYS: Readonly<Record<string, string>> = {
   account_disabled: ACCOUNT_NOT_ACTIVE_KEY,
   account_inactive: ACCOUNT_NOT_ACTIVE_KEY,
   google_account_mismatch: 'auth.modal.errors.googleAccountMismatch',
+  auth_not_configured: SIGN_IN_NOT_AVAILABLE_KEY,
+  database_not_configured: SIGN_IN_NOT_AVAILABLE_KEY,
+  database_unavailable: SIGN_IN_NOT_AVAILABLE_KEY,
 };
 
 export type AuthModalState = 'entry' | 'scannerRemovalNotice' | 'mfaEnroll' | 'mfaChallenge';

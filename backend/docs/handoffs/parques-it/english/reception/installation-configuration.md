@@ -99,7 +99,8 @@ Two pointers are easy to mix up. Set both explicitly. Committed defaults differ 
 | `DMT_EXPECTED_COVERAGE_RELEASE_ID` | Optional coverage-contract pin |
 | `DMT_EXPECTED_COVERAGE_CONTRACT_SHA256` | Optional coverage-contract pin |
 | `DMT_SOLUTION_CACHE_DIR` | Solution cache directory |
-| `DMT_CUSTOM_POLYGON_JOB_DB` | SQLite path for species-coverage jobs |
+| `DATABASE_URL` | PostgreSQL for accounts and species-coverage jobs. Optional: without it the API runs with sign-in off. See [turn-on-sign-in.md](./turn-on-sign-in.md) |
+| `DMT_CUSTOM_POLYGON_JOB_DB` | SQLite path for species-coverage jobs when PostgreSQL is not available |
 | `DMT_OPS_TOKEN` | Internal ops probe. Not a GTIC user-facing feature. |
 | `DMT_CORS_ORIGINS` | Extra CORS (Cross-Origin Resource Sharing) origins. Production hosts must be listed. |
 | `DMT_MAX_POLYGON_VERTICES` | Vertex cap (default `5000`) |

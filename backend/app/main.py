@@ -11,6 +11,7 @@ from typing import Any, Callable
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 import psycopg
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -29,8 +30,10 @@ from .artifacts import (
 from .accounts.router import router as accounts_router
 from .accounts.workspace_router import router as workspace_router
 from .auth.router import router as auth_router
-from .config import get_settings
-from .db.database import DatabaseError, create_database
+from .auth.status import sign_in_status
+from .config import Settings, get_settings
+from .db.database import Database, DatabaseError, create_database, resolve_database_url
+from .db.local_jobs import LocalJobStore
 from .downloads.router import router as downloads_router
 from .downloads.settings import get_download_settings
 from .runtime_bootstrap import current_bootstrap_status, start_runtime_bootstrap
@@ -144,6 +147,31 @@ def _artifact_version_conflict(
     )
 
 
+def _detailed_species_job_storage(settings: Settings) -> Database | LocalJobStore:
+    """PostgreSQL when it works, else a local file: maps and metrics must not depend on accounts."""
+    if resolve_database_url() is not None:
+        try:
+            return create_database()
+        except DatabaseError:
+            LOGGER.error(
+                "PostgreSQL is unavailable. Starting without it: sign-in answers 503, "
+                "and species jobs use a local file until the next restart."
+            )
+    return LocalJobStore(settings.custom_polygon_job_db)
+
+
+def _log_sign_in_status() -> None:
+    state = sign_in_status()
+    if state["signInReady"]:
+        LOGGER.info("Sign-in is configured.")
+        return
+    LOGGER.warning(
+        "Sign-in is off. Missing settings: %s. Settings that do not work: %s.",
+        ", ".join(state["missingSettings"]) or "none",
+        ", ".join(state["invalidSettings"]) or "none",
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _DETAILED_SPECIES_QUEUE
@@ -152,10 +180,11 @@ async def lifespan(app: FastAPI):
     # Builds missing artifacts in a background thread, so /health answers during a long first boot.
     start_runtime_bootstrap(settings, get_download_settings().catalog_path)
     _DETAILED_SPECIES_QUEUE = DetailedSpeciesJobQueue(
-        create_database(),
+        _detailed_species_job_storage(settings),
         _calculate_detailed_species_coverage,
     )
     _DETAILED_SPECIES_QUEUE.start()
+    _log_sign_in_status()
     try:
         yield
     finally:
@@ -213,6 +242,22 @@ async def security_http_exception_handler(
 ):
     maybe_log_http_exception(request, exc.status_code)
     return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(psycopg.OperationalError)
+@app.exception_handler(DatabaseError)
+async def database_unavailable(request: Request, exc: Exception) -> Response:
+    LOGGER.error("PostgreSQL failed during %s: %s", request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": {
+                "status": "database_unavailable",
+                "message": "The account database is unavailable.",
+            }
+        },
+        headers={"Retry-After": "10"},
+    )
 
 
 @app.get("/health", response_model=HealthResponse)

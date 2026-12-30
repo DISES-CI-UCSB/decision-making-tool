@@ -168,7 +168,8 @@
         "network": "El inicio de sesión con Google no pudo conectarse a la red. Revise su conexión e inténtelo de nuevo.",
         "tooManyRequests": "Demasiados intentos de inicio de sesión. Espere unos minutos e inténtelo de nuevo.",
         "accountNotActive": "Esta cuenta de Google no está activa. Contacte a un administrador para obtener ayuda.",
-        "googleAccountMismatch": "Este correo pertenece a una cuenta que usa otro inicio de sesión de Google. Contacte a un administrador para obtener ayuda."
+        "googleAccountMismatch": "Este correo pertenece a una cuenta que usa otro inicio de sesión de Google. Contacte a un administrador para obtener ayuda.",
+        "signInNotAvailable": "El inicio de sesión todavía no está disponible. Puede seguir usando los mapas y las métricas nacionales sin una cuenta."
       },
       "totpErrors": {
         "retry": "Ese código era incorrecto o ya venció. Pruebe con el código actual de 6 dígitos.",

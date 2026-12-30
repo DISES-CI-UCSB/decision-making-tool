@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+# Any fixed number works; every API pod must use the same one.
+_MIGRATION_LOCK_ID = 7_402_026
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "db" / "migrations"
 
 
@@ -13,6 +15,8 @@ def run_postgres_migrations(conn: Any) -> list[str]:
         return applied_now
     with conn.transaction():
         with conn.cursor() as cur:
+            # Pods that start together take turns, so only one applies each file.
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_MIGRATION_LOCK_ID,))
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS schema_migrations (

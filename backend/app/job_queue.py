@@ -15,6 +15,7 @@ from typing import Any, Callable, TypeVar
 import psycopg
 
 from .db.database import Database, DatabaseError
+from .db.local_jobs import LocalJobStore
 
 TERMINAL_STATUSES = {"complete", "failed", "cancelled"}
 JobCalculator = Callable[[dict[str, Any], Callable[[], bool]], dict[str, Any]]
@@ -45,11 +46,11 @@ class JobSnapshot:
 
 
 class DetailedSpeciesJobQueue:
-    """PostgreSQL-backed asynchronous queue for custom AOI species coverage jobs."""
+    """Asynchronous queue for custom AOI species coverage jobs, in PostgreSQL or a local file."""
 
     def __init__(
         self,
-        database: Database,
+        database: Database | LocalJobStore,
         calculator: JobCalculator,
         *,
         max_queued_jobs: int = 10,

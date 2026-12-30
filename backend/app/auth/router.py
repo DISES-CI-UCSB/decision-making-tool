@@ -13,6 +13,7 @@ from ..downloads.verifier import read_bearer
 from .google import GoogleOAuthIdTokenVerifier, GoogleTokenVerifier
 from .service import AuthFlowService
 from .settings import AuthSettings, get_auth_settings
+from .status import sign_in_status
 from .tokens import AuthTokenIssuer, PostgresTokenVerifier
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -141,6 +142,13 @@ def _http_error(exc: BrokerError) -> HTTPException:
         detail={"status": exc.code, "message": exc.message},
         headers=headers,
     )
+
+
+@router.get("/status")
+def auth_status(response: Response) -> dict[str, Any]:
+    """Which sign-in settings are missing or not working. Shows setting names, never values."""
+    response.headers["Cache-Control"] = "no-store"
+    return sign_in_status()
 
 
 @router.post("/google")

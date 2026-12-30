@@ -7,6 +7,7 @@ import {
 } from '@ngx-translate/core';
 import { AuthService } from '@core/services/auth.service';
 import {
+  BackendApiError,
   BackendSessionService,
   type BackendUserRecord,
 } from '@core/services/backend-session.service';
@@ -261,6 +262,22 @@ describe('AuthModalComponent', () => {
     expect(comp.loginError()).toBe('auth.modal.errors.accountNotActive');
     expect(comp.state()).toBe('entry');
   });
+
+  it.each(['auth_not_configured', 'database_not_configured', 'database_unavailable'])(
+    'says sign-in is not available yet when the backend answers %s',
+    async (code) => {
+      googleIdentity.signIn.mockRejectedValueOnce(new BackendApiError(503, code, 'Not set up.'));
+      const comp = fixture.componentInstance as unknown as {
+        chooseGoogleFromEntry: () => Promise<void>;
+        loginError: () => string | null;
+        loginSupportCode: () => string | null;
+      };
+
+      await comp.chooseGoogleFromEntry();
+      expect(comp.loginError()).toBe('auth.modal.errors.signInNotAvailable');
+      expect(comp.loginSupportCode()).toBeNull();
+    },
+  );
 
   it('holds enrollment for recovery when confirmation remains unconfirmed', async () => {
     const comp = fixture.componentInstance as unknown as {

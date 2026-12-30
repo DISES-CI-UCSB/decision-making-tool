@@ -1,14 +1,21 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterator, Sequence
 
 from .migrate import run_postgres_migrations
+
+LOGGER = logging.getLogger(__name__)
+CONNECT_TIMEOUT_SECONDS = 10.0
+# After a failed connection, requests fail at once for this long instead of each waiting for the timeout.
+RECONNECT_COOLDOWN_SECONDS = 15.0
 
 
 class DatabaseError(RuntimeError):
@@ -130,8 +137,13 @@ class Database:
             kwargs={"row_factory": dict_row},
             open=True,
         )
-        with self._pg_pool.connection() as conn:
-            run_postgres_migrations(conn)
+        try:
+            with self._pg_pool.connection(timeout=CONNECT_TIMEOUT_SECONDS) as conn:
+                run_postgres_migrations(conn)
+        except BaseException:
+            # Otherwise the pool's background threads keep retrying after we give up.
+            self.close()
+            raise
 
     @contextmanager
     def transaction(self) -> Iterator[SqlCursorAdapter]:
@@ -151,6 +163,8 @@ class Database:
 _DB_LOCK = threading.Lock()
 _CACHED_DB: Database | None = None
 _CACHED_DSN: str | None = None
+_FAILED_DSN: str | None = None
+_RETRY_AT = 0.0
 
 
 def resolve_database_url() -> str | None:
@@ -158,26 +172,45 @@ def resolve_database_url() -> str | None:
     return url or None
 
 
+_UNAVAILABLE_MESSAGE = "PostgreSQL could not be reached with DATABASE_URL."
+
+
 def create_database(dsn: str | None = None) -> Database:
     target = (dsn or resolve_database_url() or "").strip()
     if not target:
         raise DatabaseError("DATABASE_URL (PostgreSQL) is not configured.")
+    import psycopg
+
     normalized = normalize_postgres_dsn(target)
-    global _CACHED_DB, _CACHED_DSN
+    global _CACHED_DB, _CACHED_DSN, _FAILED_DSN, _RETRY_AT
     with _DB_LOCK:
         if _CACHED_DB is not None and _CACHED_DSN == normalized:
             return _CACHED_DB
+        if _FAILED_DSN == normalized and time.monotonic() < _RETRY_AT:
+            raise DatabaseError(_UNAVAILABLE_MESSAGE)
         if _CACHED_DB is not None:
             _CACHED_DB.close()
-        _CACHED_DB = Database(normalized)
+            _CACHED_DB = None
+        try:
+            _CACHED_DB = Database(normalized)
+        except psycopg.Error as exc:
+            _FAILED_DSN = normalized
+            _RETRY_AT = time.monotonic() + RECONNECT_COOLDOWN_SECONDS
+            # A server error (such as a missing permission) is safe to print. Other messages can
+            # quote DATABASE_URL, so only their type is logged.
+            reason = exc.diag.message_primary if exc.sqlstate else type(exc).__name__
+            LOGGER.error("PostgreSQL setup failed: %s", reason)
+            raise DatabaseError(_UNAVAILABLE_MESSAGE) from exc
+        _FAILED_DSN = None
         _CACHED_DSN = normalized
         return _CACHED_DB
 
 
 def reset_database_cache() -> None:
-    global _CACHED_DB, _CACHED_DSN
+    global _CACHED_DB, _CACHED_DSN, _FAILED_DSN
     with _DB_LOCK:
         if _CACHED_DB is not None:
             _CACHED_DB.close()
         _CACHED_DB = None
         _CACHED_DSN = None
+        _FAILED_DSN = None

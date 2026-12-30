@@ -3,11 +3,13 @@ from __future__ import annotations
 import os
 import threading
 import time
+from pathlib import Path
 
 import psycopg
 import pytest
 
 from app.db.database import Database
+from app.db.local_jobs import LocalJobStore
 from app.job_queue import DetailedSpeciesJobQueue, JobQueueFullError
 
 
@@ -34,9 +36,17 @@ def pg_db():
         db.close()
 
 
-def test_job_queue_coalesces_completed_work(pg_db: Database) -> None:
+@pytest.fixture(params=["postgres", "local"])
+def job_store(request: pytest.FixtureRequest, tmp_path: Path):
+    """The queue must behave the same in PostgreSQL and in the local file."""
+    if request.param == "local":
+        return LocalJobStore(tmp_path / "jobs.sqlite3")
+    return request.getfixturevalue("pg_db")
+
+
+def test_job_queue_coalesces_completed_work(job_store: Database | LocalJobStore) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: {"value": payload["value"]},
     )
     queue.start()
@@ -73,7 +83,7 @@ def test_job_queue_returns_every_postgres_connection_to_pool(pg_db: Database) ->
     assert stats.get("requests_waiting", 0) == 0
 
 
-def test_job_queue_reports_capacity_and_cancels_waiting_work(pg_db: Database) -> None:
+def test_job_queue_reports_capacity_and_cancels_waiting_work(job_store: Database | LocalJobStore) -> None:
     release_worker = threading.Event()
 
     def calculate(
@@ -84,7 +94,7 @@ def test_job_queue_reports_capacity_and_cancels_waiting_work(pg_db: Database) ->
         return payload
 
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         calculate,
         max_queued_jobs=1,
     )
@@ -107,11 +117,11 @@ def test_job_queue_reports_capacity_and_cancels_waiting_work(pg_db: Database) ->
 
 
 def test_job_queue_retries_transient_claim_failure_and_processes_work(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -141,11 +151,11 @@ def test_job_queue_retries_transient_claim_failure_and_processes_work(
 
 
 def test_job_queue_backs_off_and_reports_persistent_claim_failure(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.02,
         storage_retry_max_seconds=0.02,
@@ -174,11 +184,11 @@ def test_job_queue_backs_off_and_reports_persistent_claim_failure(
 
 
 def test_job_queue_retries_transient_cancellation_check_failure(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -208,11 +218,11 @@ def test_job_queue_retries_transient_cancellation_check_failure(
 
 
 def test_job_queue_retries_transient_finalization_failure(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -242,11 +252,11 @@ def test_job_queue_retries_transient_finalization_failure(
 
 
 def test_job_queue_recovers_health_after_storage_recovers(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.01,
@@ -282,11 +292,11 @@ def test_job_queue_recovers_health_after_storage_recovers(
 
 
 def test_storage_retry_uses_exponential_progression_and_cap(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=0.01,
         storage_retry_max_seconds=0.04,
@@ -315,11 +325,11 @@ def test_storage_retry_uses_exponential_progression_and_cap(
 
 
 def test_job_queue_shutdown_interrupts_storage_backoff(
-    pg_db: Database,
+    job_store: Database | LocalJobStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
         storage_retry_initial_seconds=5,
         storage_retry_max_seconds=5,
@@ -342,9 +352,9 @@ def test_job_queue_shutdown_interrupts_storage_backoff(
     assert worker is not None and not worker.is_alive()
 
 
-def test_job_queue_reports_worker_unavailable_when_not_running(pg_db: Database) -> None:
+def test_job_queue_reports_worker_unavailable_when_not_running(job_store: Database | LocalJobStore) -> None:
     queue = DetailedSpeciesJobQueue(
-        pg_db,
+        job_store,
         lambda payload, _is_cancelled: payload,
     )
 
