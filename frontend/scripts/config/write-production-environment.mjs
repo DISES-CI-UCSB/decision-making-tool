@@ -30,7 +30,15 @@ const TEST_SITE_FIREBASE_WEB_CONFIG = {
   appId: '1:961351909896:web:81b07cc64cfe0ad7e4c7bd',
   measurementId: 'G-EGXWGXG26X',
 };
-const firebaseFallback = process.argv.includes('--test-site') ? TEST_SITE_FIREBASE_WEB_CONFIG : {};
+const isTestSite = process.argv.includes('--test-site');
+const firebaseFallback = isTestSite ? TEST_SITE_FIREBASE_WEB_CONFIG : {};
+
+// The test site uses UCSB's Google sign-in client until Parques creates one. GOOGLE_CLIENT_ID replaces it.
+// The API must accept the same ID (DMT_GOOGLE_OAUTH_CLIENT_ID). Client IDs are public, not secrets.
+const TEST_SITE_GOOGLE_CLIENT_ID =
+  '961351909896-3t59j9n1h5ub60l9uqpq619s5ajehnpr.apps.googleusercontent.com';
+const googleClientId =
+  readOptionalEnv('GOOGLE_CLIENT_ID') || (isTestSite ? TEST_SITE_GOOGLE_CLIENT_ID : '');
 
 // Sign-in runs through the backend's Postgres + Google OAuth + TOTP auth; Firebase stays off unless FIREBASE_ENABLED=true.
 const firebaseEnabled = readBooleanEnv('FIREBASE_ENABLED', false);
@@ -66,7 +74,7 @@ export const environment = {
     enabled: ${firebaseEnabled},
     config: ${toTsObjectLiteral(firebaseConfig, 4)},
   },
-  googleClientId: ${toTsString(readOptionalEnv('GOOGLE_CLIENT_ID'))},
+  googleClientId: ${toTsString(googleClientId)},
   catalogReleaseIndexBlobUrl: ${toTsString(
     readOptionalEnv('CATALOG_RELEASE_INDEX_BLOB_URL') || RUNTIME_CATALOG_RELEASE_INDEX_BLOB_URL,
   )},
@@ -124,6 +132,14 @@ function readRequiredEnv(key, fallback = '') {
 
 function readOptionalEnv(key) {
   return process.env[key]?.trim() ?? '';
+}
+
+function readBooleanEnv(key, fallback) {
+  const value = readOptionalEnv(key).toLowerCase();
+  if (!value) {
+    return fallback;
+  }
+  return ['1', 'true', 'yes'].includes(value);
 }
 
 function resolveDefaultLanguage() {
